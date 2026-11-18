@@ -1357,4 +1357,8 @@
     <string name="game_fast_fp16_shader_math">Hızlı FP16 gölgelendirici matematiği</string>
     <string name="game_fp16_on_turnip_faster">Turnip\'te 16 bit yarım duyarlık: daha hızlı gölgelendirme, daha az ısı</string>
     <string name="game_fp16_default_precision">Varsayılan duyarlık</string>
+    <string name="thor_preparing_driver">Grafik sürücüsü hazırlanıyor…</string>
+    <string name="thor_quiet_screen">Alt ekranı karart</string>
+    <string name="thor_quiet_detail">Oyun sırasında alt ekranı siyah göster.</string>
+    <string name="thor_lower_screen_default">Alt ekranda her zamanki uygulamayı göster.</string>
 </resources>

@@ -1364,4 +1364,8 @@
     <string name="game_fast_fp16_shader_math">Matemáticas de sombreado FP16 rápidas</string>
     <string name="game_fp16_on_turnip_faster">Media precisión de 16 bits en Turnip: sombreado más rápido y menos calor</string>
     <string name="game_fp16_default_precision">Precisión predeterminada</string>
+    <string name="thor_preparing_driver">Preparando el controlador gráfico…</string>
+    <string name="thor_quiet_screen">Oscurecer la pantalla inferior</string>
+    <string name="thor_quiet_detail">Muestra la pantalla inferior en negro durante el juego.</string>
+    <string name="thor_lower_screen_default">Muestra la aplicación habitual en la pantalla inferior.</string>
 </resources>

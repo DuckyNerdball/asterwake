@@ -1455,4 +1455,8 @@
         <item>SGSR 1</item>
         <item>Пристрій (економія енергії)</item>
     </string-array>
+    <string name="thor_preparing_driver">Підготовка графічного драйвера…</string>
+    <string name="thor_quiet_screen">Затемнити нижній екран</string>
+    <string name="thor_quiet_detail">Під час гри нижній екран залишається чорним.</string>
+    <string name="thor_lower_screen_default">Показувати звичну програму на нижньому екрані.</string>
 </resources>

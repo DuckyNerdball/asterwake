@@ -1350,4 +1350,8 @@
         <item>SGSR 1</item>
         <item>기기(절전)</item>
     </string-array>
+    <string name="thor_preparing_driver">그래픽 드라이버 준비 중…</string>
+    <string name="thor_quiet_screen">아래쪽 화면 어둡게</string>
+    <string name="thor_quiet_detail">게임 중에 아래쪽 화면을 검게 표시합니다.</string>
+    <string name="thor_lower_screen_default">아래쪽 화면에 평소 사용하던 앱을 표시합니다.</string>
 </resources>

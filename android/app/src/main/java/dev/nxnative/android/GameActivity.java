@@ -591,17 +591,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private boolean readinessHold(String id) {
         if (readinessDone) return false;
         File files = getExternalFilesDir(null);
+        if (installingThorDriver) return true;
         if (ThorProfile.needsDriver(this, id)) {
-            if (!installingThorDriver) {
-                installingThorDriver = true;
-                overlay.setText(Tx.s(R.string.thor_preparing_driver));
-                new Thread(() -> {
-                    try { ThorProfile.installDriver(this); }
-                    catch (IOException err) { android.util.Log.e("nxnative", "Bundled driver preparation failed", err); }
-                    ui.post(() -> { if (!isFinishing() && !isDestroyed()) start(); });
-                }, "thor-driver-install").start();
-                return true;
-            }
+            installingThorDriver = true;
+            overlay.setText(Tx.s(R.string.thor_preparing_driver));
+            new Thread(() -> {
+                try { ThorProfile.installDriver(this); }
+                catch (IOException err) {
+                    android.util.Log.e("nxnative", "Bundled driver preparation failed", err);
+                    ui.post(() -> overlay.setText(Tx.s(R.string.err_cannot_start_reason, err.getMessage())));
+                    return;
+                }
+                ui.post(() -> {
+                    installingThorDriver = false;
+                    if (!isFinishing() && !isDestroyed()) start();
+                });
+            }, "thor-driver-install").start();
+            return true;
         }
         Prefs.pinDriver(this, id);   // a recommended driver stays the one this check probes for the whole start (Prefs.pinDriver)
         // the game's environment as start() will set it (the launcher's settings, then the user's lines, which win), less the paths start() sets: the check makes the
