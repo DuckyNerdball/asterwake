@@ -10,6 +10,8 @@ On the tested Thor, the player selects the included Turnip driver and uses a nat
 
 The initial library selection names 4,939 shader keys. The renderer has 4,293 starter pipeline recipes and 47 optimized shader transformations. It verifies the original and resulting module digests before applying an edit. New shaders and pipeline combinations can still appear as play progresses. The driver compiles its own cache for this device. Scene streaming and expensive draws can still cause slow frames.
 
+The Thor profile prewarms known pipelines in the background. If the game needs a pipeline before it is ready, the default waits so that terrain, characters and hit effects are drawn. A first visit can pause while the driver compiles an unfamiliar effect. An explicit change to the game's Background pipelines setting takes precedence.
+
 ## Build
 
 Use the upstream launcher’s [Android build prerequisites](android/README.md). Build the native preparation stage with `android/ondevice/build.sh /path/to/work all`. The stage contains Python for Android, the shader translator, validator, and packer. The release build checks that the translator matches the source tree.
@@ -21,7 +23,7 @@ Set `NX_SIGN_STORE`, `NX_SIGN_ALIAS`, and `NX_SIGN_PASS` in the build environmen
 ```sh
 cd android/app
 ./gradlew -PnxGames=0400486024DEC000 -PnxLive=true -PnxLsfg=false \
-  -PnxVersion=0.3.43-aw3 -PnxVersionCode=3 apk
+  -PnxVersion=0.3.43-aw4 -PnxVersionCode=4 apk
 ```
 
 The APK appears in `android/app/out`. Increment the Android version code for each update. Asterwake does not offer upstream APKs as player updates.
