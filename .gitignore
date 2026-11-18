@@ -15,6 +15,14 @@ dm/games/*/cb_extent.tsv
 # The packer environment scripts/bananative.command / .bat uses (a local path)
 /.bananative-env
 
+# Local Android release signing material
+*.p12
+*.pfx
+*.jks
+*.keystore
+signing-password
+keystore.properties
+
 # Internal notes: kept in the private repository only
 /internal/
 HANDOFF*.md

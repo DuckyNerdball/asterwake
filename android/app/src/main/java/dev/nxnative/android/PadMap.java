@@ -31,6 +31,11 @@ final class PadMap {
     final int[] target = new int[SOURCES.length];
     final boolean[] set = new boolean[SOURCES.length];
 
+    /** The Thor's built-in Odin controller reports Android face keys by their printed labels. */
+    static boolean thorByLabel(String model, int vendor, int product) {
+        return "AYN Thor".equals(model) && vendor == 0x2020 && product == 0x0111;
+    }
+
     /** The default the host applies without a map: by position, or with labelled 2 (Xbox button label swap's "swap buttons A/B") A and B by label */
     static PadMap defaults(int labelled) {
         PadMap m = new PadMap();
@@ -100,15 +105,15 @@ final class PadMap {
     static String label(int src) { String n = SOURCES[src]; return n.startsWith("BUTTON_") ? n.substring(7) : n; }
 
     /** A game's Button mapping row: its own mapping's summary, or for a game without one Settings' mapping named as such ("As in Settings: no buttons moved"), so the row never reads "Default · Default" */
-    static String gameLabel(boolean own, String spec) {
-        String s = summary(spec);
+    static String gameLabel(boolean own, String spec, int labelled) {
+        String s = summary(spec, labelled);
         return own ? s : "As in Settings: " + (s.equals("Default") ? "no buttons moved" : s);
     }
 
     /** A spec as the settings row shows it */
-    static String summary(String spec) {
+    static String summary(String spec, int labelled) {
         if (spec == null || spec.isEmpty()) return "Default";
-        PadMap m = parse(spec, 0), d = defaults(0);
+        PadMap m = parse(spec, labelled), d = defaults(labelled);
         int changed = 0;
         for (int i = 0; i < SOURCES.length; i++) if (m.target[i] != d.target[i]) changed++;
         return changed == 0 ? "Custom (as the default)" : "Custom (" + changed + " button" + (changed == 1 ? "" : "s") + " moved)";

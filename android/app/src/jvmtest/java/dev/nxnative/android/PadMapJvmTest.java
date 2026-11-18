@@ -11,6 +11,16 @@ public final class PadMapJvmTest {
         check(!d.edited() && d.spec().isEmpty(), "the default is no map");
         PadMap l = PadMap.defaults(2);
         check(l.target[0] == 0 && l.target[1] == 1 && l.target[2] == 3, "labelled 2: A / B by label, X / Y by position");
+        check(PadMap.thorByLabel("AYN Thor", 0x2020, 0x0111), "built-in Thor pad uses labels");
+        check(!PadMap.thorByLabel("AYN Thor", 0x045e, 0x0b13)
+                && !PadMap.thorByLabel("AYN Thor", 0x2020, 0x0112)
+                && !PadMap.thorByLabel("AYN Odin", 0x2020, 0x0111), "other inputs keep their defaults");
+        PadMap thor = PadMap.defaults(1);
+        for (int i = 0; i < 4; i++) check(thor.target[i] == i, "built-in Thor maps " + PadMap.SOURCES[i] + " by label");
+        for (int i = 4; i < PadMap.SOURCES.length; i++) check(thor.target[i] == d.target[i], "same default for " + PadMap.SOURCES[i]);
+        PadMap thorCustom = PadMap.parse("BUTTON_A=ZL,BUTTON_X=NONE", 1);
+        check(thorCustom.target[0] == 8 && thorCustom.target[1] == 1 && thorCustom.target[2] == PadMap.NONE && thorCustom.target[3] == 3,
+                "custom bindings win and unassigned inputs keep the Thor defaults");
         for (int i = 0; i < PadMap.KEYCODES.length; i++) check(PadMap.sourceOfKey(PadMap.KEYCODES[i]) == i, "keycode of " + PadMap.SOURCES[i]);
         check(PadMap.sourceOfKey(4) == -1 && PadMap.sourceOfKey(110) == -1, "Back and Home are not sources");
 
@@ -31,11 +41,13 @@ public final class PadMapJvmTest {
         check(e.target[PadMap.source("BUTTON_L2")] == 8 && !e.set[16] && !e.spec().contains("BUTTON_C"), "C unlisted: " + e.spec());
         check(e.pressedBy(0).equals("A") && e.pressedBy(9).equals("R2"), "pressedBy: " + e.pressedBy(0) + " " + e.pressedBy(9));
 
-        check(PadMap.summary("").equals("Default"), "summary default");
-        check(PadMap.summary("BUTTON_A=A,BUTTON_B=B").equals("Custom (2 buttons moved)"), PadMap.summary("BUTTON_A=A,BUTTON_B=B"));
-        check(PadMap.summary("BUTTON_A=B").equals("Custom (as the default)"), "summary unchanged");
-        check(PadMap.gameLabel(false, "").equals("As in Settings: no buttons moved") && PadMap.gameLabel(false, "BUTTON_A=A,BUTTON_B=B").equals("As in Settings: Custom (2 buttons moved)")
-              && PadMap.gameLabel(true, "").equals("Default"), "a game's row names where its mapping comes from, never Default · Default");
+        check(PadMap.summary("", 0).equals("Default"), "summary default");
+        check(PadMap.summary("BUTTON_A=A,BUTTON_B=B", 0).equals("Custom (2 buttons moved)"), "summary by position");
+        check(PadMap.summary("BUTTON_A=A,BUTTON_B=B", 1).equals("Custom (as the default)"), "summary by label");
+        check(PadMap.summary("BUTTON_A=B", 0).equals("Custom (as the default)"), "summary unchanged");
+        check(PadMap.gameLabel(false, "", 0).equals("As in Settings: no buttons moved")
+                && PadMap.gameLabel(false, "BUTTON_A=A,BUTTON_B=B", 0).equals("As in Settings: Custom (2 buttons moved)")
+                && PadMap.gameLabel(true, "", 0).equals("Default"), "a game's row names where its mapping comes from, never Default · Default");
         System.out.println("ok");
     }
 }

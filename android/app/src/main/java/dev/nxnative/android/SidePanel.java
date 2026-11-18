@@ -50,7 +50,8 @@ final class SidePanel extends FrameLayout {
     private static final int FOCUS = 0xFFFFD54F;   // the tab bar's selected tab and the focus frame: a banana yellow, dark text on it
 
     // A controller: its confirm and back keys (padButtons), the held direction and its repeat
-    private int confirm = KeyEvent.KEYCODE_BUTTON_B, back = KeyEvent.KEYCODE_BUTTON_A;
+    private int[] padButtons = {KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_A};
+    private int[] thorButtons = {KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B};
     private int heldDir = PadPanel.NONE, stickHeld = PadPanel.NONE, repeats;
     private final Runnable repeat = this::repeatTick;
     private View lit;   // the view with the focus frame
@@ -109,7 +110,11 @@ final class SidePanel extends FrameLayout {
     }
 
     /** The controller's confirm and back keys (PadPanel.confirmBack: the buttons that are the Switch's A and B in this game) */
-    void padButtons(int[] cb) { confirm = cb[0]; back = cb[1]; }
+    void padButtons(int[] cb, int[] thor) { padButtons = cb; thorButtons = thor; }
+
+    private int[] buttonsFor(KeyEvent e) {
+        return GameActivity.usesThorLabels(e.getDevice()) ? thorButtons : padButtons;
+    }
 
     boolean isOpen() { return open; }
     void toggle() { if (open) close(); else open(); }
@@ -151,9 +156,10 @@ final class SidePanel extends FrameLayout {
         if (dir != PadPanel.NONE) { if (press) press(dir); else if (up) release(dir); return true; }
         if (!press) return true;
         boolean lost = findFocus() == null || isInTouchMode();
-        if (k == back) close();
+        int[] buttons = buttonsFor(e);
+        if (k == buttons[1]) close();
         else if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) { if (lost) ensureFocus(); showTab(PadPanel.tab(tab, k == KeyEvent.KEYCODE_BUTTON_L1 ? -1 : 1, TAB_NAMES.length)); }
-        else if (k == confirm || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) { if (lost) ensureFocus(); else activate(); }   // the first press only shows where the focus is
+        else if (k == buttons[0] || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) { if (lost) ensureFocus(); else activate(); }   // the first press only shows where the focus is
         return true;
     }
 
@@ -259,9 +265,10 @@ final class SidePanel extends FrameLayout {
      */
     private AlertDialog padDialog(AlertDialog d) {
         d.setOnKeyListener((di, k, e) -> {
-            if (k != confirm && k != back) return false;
+            int[] buttons = buttonsFor(e);
+            if (k != buttons[0] && k != buttons[1]) return false;
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-                if (k == back) di.cancel();
+                if (k == buttons[1]) di.cancel();
                 else { d.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)); d.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)); }
             }
             return true;
