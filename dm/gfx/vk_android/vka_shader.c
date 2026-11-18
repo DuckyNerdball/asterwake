@@ -790,28 +790,8 @@ int vka_shader_variant_key(uint64_t key) {
     int ok = lib_ready();
     return ok && !vka_shlib_find(&g_lib, key) && vka_shlib_find(&g_lib, key ^ VKA_INST_KEY_XOR);
 }
-vka_shader *vka_shader_by_key(uint64_t key) {
-    int ok = lib_ready();
-    if (ok && V.memu && !vka_shlib_find(&g_lib, key)) { vka_shader *d = vka_memu_by_key(key); if (d) return d; }   // a task / mesh shader's compute or vertex form (the prewarm list's)
-    if (ok && g_lib_empty) {   // no library: the layer's shader, as every stage of every program comes from it (vka_prog_shaders); NULL while the layer lacks it
-        vka_lyh *LH = vka_ly_get(&g_ly);
-        vka_shader *s = LH ? layer_make(LH->obj, key) : NULL;
-        vka_ly_put(&g_ly, LH);
-        return s;
-    }
-    return ok ? vka_shader_make(&g_lib, key) : NULL;
-}
-int vka_shader_lib_has(uint64_t key) { int ok = lib_ready(); return ok && vka_shlib_find(&g_lib, key) != NULL; }
-int vka_shader_memu_key(uint64_t key) {
-    int ok = lib_ready();
-    if (!ok || vka_shlib_find(&g_lib, key)) return 0;
-    static const uint64_t tag[3] = {VKA_MEMU_KEY_CS, VKA_MEMU_KEY_CS ^ VKA_MEMU_KEY_GL, VKA_MEMU_KEY_VS};
-    for (int i = 0; i < 3; i++) {
-        const dmsh_vk_entry *e = vka_shlib_find(&g_lib, key ^ tag[i]);
-        if (e && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) return 1;
-    }
-    return 0;
-}
+#include "vka_pwshader.inc"
+
 // The pipeline cache's stamp (vka_pso.c, vka_pckeep.h): key's entry in the game's library as a hash of its bytes (vka_shlib_entry_hash); with no library (the empty one),
 // its entry in the run-time layer mapped now (lib_load maps an earlier run's before the cache opens). 0 = not there, or no library. With a real library the layer's
 // shaders are not counted, as before (its layer is mapped only at the first poll, after the cache opened)

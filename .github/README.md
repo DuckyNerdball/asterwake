@@ -1,6 +1,10 @@
+# Asterwake
+
+An Android fork of Banana Native for Ocarina of Time on the AYN Thor. The first import prepares graphics from the player’s game file. The renderer learns more as the player explores. [Install, build and maintain Asterwake](../ASTERWAKE.md).
+
 <p align="center"><img src="../android/images/logo.svg" alt="Banana Native logo" width="128"></p>
 
-# Banana Native
+## About Banana Native
 
 Banana Native runs Switch 2 games from your own dumps on Android phones. Like Wine, it emulates no hardware: the
 game's own ARM64 code runs on the phone's CPU, Banana Native supplies the system services it calls and translates its

@@ -1,5 +1,10 @@
 // The Vulkan shader library reader (vka_shlib.h). Every offset in the file is checked once at open, so lookups afterwards index the tables without further checks
 #include "vka_shlib.h"
+#ifdef NX_PROFILE_EDITS
+#include "plat/plat.h"
+#include "vka_profile_edits.h"
+extern const uint8_t nx_shader_edits[], nx_shader_edits_end[];
+#endif
 #include "vka_abi_compat.h"
 #include <fcntl.h>
 #include <stdarg.h>
@@ -193,7 +198,18 @@ uint32_t *vka_shlib_spirv(const vka_shlib *L, const dmsh_vk_module *m, size_t *n
         if (ZSTD_isError(r) || r != m->size) { fail(err, errn, "zstd: %s (%zu of %u bytes)", ZSTD_isError(r) ? ZSTD_getErrorName(r) : "short frame", ZSTD_isError(r) ? 0 : r, m->size); free(w); return NULL; }
     }
     if (w[0] != 0x07230203u) { fail(err, errn, "not SPIR-V (first word %#x)", w[0]); free(w); return NULL; }
-    size_t nb = m->size; w = spv_override(w, &nb);
+    size_t nb = m->size;
+#ifdef NX_PROFILE_EDITS
+    const char *enable = getenv("DM_VK_PROFILE_EDITS");
+    if (enable && !strcmp(enable, "1")) {
+        uint32_t *edited = vka_profile_edit(nx_shader_edits, (uintptr_t)nx_shader_edits_end - (uintptr_t)nx_shader_edits, w, nb, &nb, plat_sha256);
+        if (edited) {
+            free(w); w = edited;
+            fprintf(stderr, "[dm] validated shader optimization applied (%u -> %zu bytes)\n", m->size, nb);
+        }
+    }
+#endif
+    w = spv_override(w, &nb);
     if (nbytes) *nbytes = nb;
     return w;
 }

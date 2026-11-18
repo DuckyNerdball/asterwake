@@ -345,3 +345,7 @@ For a run past the opening, copy the committed save folder to the new run's `DM_
 [Full vegetation](../../../docs/reference/rendering.md#dense-vegetation-in-the-kokiri-forest) is on by default in Game settings. Turning it off removes some grass and tree foliage at the next launch. The profile lists seven depth and colour pairs. Three other pairs include shaders that declare guest writes and stay active.
 
 In the warmed Kokiri Forest view on an Odin 3 with Qualcomm 891.14, four alternating 112-frame samples on the compute-mesh integration build gave 30.29/33.36/30.30/33.39 FPS (full/lower/full/lower). The median GPU times were 31.23/28.77/31.23/28.76 ms. The scene was 960x540 with 1280x720 output through SGSR1 and frame generation off. Foliage density changes visibly. The screenshots retained fog, particles and the characters in the sampled view. The native path on another driver and broader areas remain to be measured.
+
+## Asterwake on Adreno 740
+
+The AYN Thor test profile uses Turnip, a native 30 FPS cap, and 960 × 540 rendering with SGSR1 output at 1280 × 720. On the warmed development build the Hyrule Field Peahat fight averaged 19.2 FPS with a slowest one-second interval of 15 FPS. Two Kakariko entry and walking runs averaged 19.2 and 22.3 FPS with slowest one-second intervals of 16 and 17 FPS. These runs used a prepared cache. Additional areas may introduce new pipeline states, and a cap cannot enforce a minimum frame rate.

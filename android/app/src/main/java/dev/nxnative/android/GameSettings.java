@@ -527,6 +527,12 @@ final class GameSettings {
                 .says(Tx.s(R.string.game_busy_threads_off_the_small), Tx.s(R.string.game_android_places_the_threads)));
         advanced.add(new Ui.Setting(a, "⏸️", Tx.s(R.string.game_pause_on_return), null).toggle(a, Prefs.pauseOnReturn(a, id), (b, on) -> Prefs.pauseOnReturn(a, id, on))
                 .says(Tx.s(R.string.game_back_from_the_background_paused), Tx.s(R.string.game_back_from_the_background_runs)));
+        if (ThorLowerScreen.supported(id)) {
+            String lowerKey = Prefs.gameKey("quiet_lower_screen", id);
+            advanced.add(new Ui.Setting(a, "▣", Tx.s(R.string.thor_quiet_screen), null)
+                    .toggle(a, Prefs.of(a).getBoolean(lowerKey, true), (b, on) -> Prefs.of(a).edit().putBoolean(lowerKey, on).apply())
+                    .says(Tx.s(R.string.thor_quiet_detail), Tx.s(R.string.thor_lower_screen_default)));
+        }
         Ui.Setting advRow = new Ui.Setting(a, "🛠️", Tx.s(R.string.game_advanced_switches), null).chevron(a);   // every switch for this game, by area, with search (AdvancedPage.java)
         advRow.view.setOnClickListener(v -> AdvancedPage.show(a, id, g.name, again));
         advRow.value(AdvancedSettings.count(a, id) == 0 ? Tx.s(R.string.common_search_every_switch_each_starts) : Tx.n(R.plurals.common_n_set, AdvancedSettings.count(a, id), AdvancedSettings.count(a, id)));

@@ -104,6 +104,8 @@ recommend	driver.id=8,driver.version>=0x80320000	driver=system
 # Qualcomm phones"); a player who never chose Resolution gets Performance (Prefs.resolutionChoice takes the recommended preset), an explicit choice stays. Not changed: the Upscaler
 # (Native 48.7 ms, Bilinear no change, so SGSR stays), Max resolution and Texture pool x2 (more work and memory, off), Unlocked frame rate (no fps gain). No Hold 60 fps: fps_steps is not set
 recommend	any	res_preset=performance	vegetation=off
+# AYN Thor with Turnip, measured in field combat and town traversal. See README.md "Asterwake on Adreno 740".
+recommend	gpu.vendor=0x5143,gpu.device=0x43050a01,driver.id=18	fps_cap=30	upscaler=sgsr1	option.DM_OOT_FPS_UNLOCK=on
 # Advanced › 3D scene (testers): fixed scales, labelled by scale (the launcher adds the size at the Advanced window where it has an output row). Names kept from before the
 # presets: a stored choice keeps working (ResPresets.current maps it to a preset where one matches)
 scene_scale	720p	0.6133	fixed	Fixed 0.6133

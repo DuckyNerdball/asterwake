@@ -1440,4 +1440,8 @@
     <string name="game_fast_fp16_shader_math">Fast FP16 shader math</string>
     <string name="game_fp16_on_turnip_faster">16-bit half precision on Turnip: faster shader math, lower heat</string>
     <string name="game_fp16_default_precision">Default precision</string>
+    <string name="thor_preparing_driver">Preparing the graphics driver…</string>
+    <string name="thor_quiet_screen">Quiet lower screen</string>
+    <string name="thor_quiet_detail">Keep the lower display quiet while the game is open.</string>
+    <string name="thor_lower_screen_default">Show the usual lower screen app.</string>
 </resources>

@@ -1015,7 +1015,8 @@ final class Ondevice {
                     a.error(Tx.s(R.string.err_cannot_start_reason, e.getMessage()));
                 }
             };
-            if (start) go.accept(false);
+            if (ThorProfile.testedBuild(r.titleId, r.build) && !r.untested) go.accept(true);
+            else if (start) go.accept(false);
             else askPrepare(r, prof, text, where, covered, go);
         }
 
@@ -1098,11 +1099,13 @@ final class Ondevice {
 
         void startService(Job j) {
             if (userAsked) { userAsked = false; if (!sheetShowing()) h.post(() -> sheet(a)); }
-            // Android 13+: the progress notification needs the user's yes; the job runs either way (without it the notification shows only in the task manager)
-            if (android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            Intent start = new Intent(a, PackService.class).setAction(PackService.ACTION_START).putExtra(PackService.EXTRA_JOB, j.file.getPath());
+            a.startForegroundService(start);
+            if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, Context.BIND_AUTO_CREATE);
+            // Allow Android to start the job while the launcher is foreground. Notifications are optional.
+            if (android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    && !ThorProfile.testedBuild(j.titleId(), j.version()))
                 a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
-            a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_START).putExtra(PackService.EXTRA_JOB, j.file.getPath()));
-            if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, 0);
             resumedAt = SystemClock.elapsedRealtime();
         }
 

@@ -409,7 +409,7 @@ public final class MainActivity extends Activity {
         selectedTile = null;
         LinearLayout top = Ui.row(this);   // the logo alone, small, at the left; the dock (the user, Add game, the wiki, Settings) in the top right corner
         ImageView logo = Ui.badge(this, 36);   // as big as the dock's buttons
-        logo.setContentDescription(Tx.s(R.string.home_banana_native));
+        logo.setContentDescription(getString(R.string.app_name));
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         top.addView(logo);
         top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -914,7 +914,7 @@ public final class MainActivity extends Activity {
     /** The settings rows' current values (after a dialog, on resume) */
     private void refreshSettings() {
         if (overlayRow == null) return;
-        updateRow.value(Tx.s(R.string.settings_banana_native_version, Updater.version(this)) + (Updater.available(this) ? "" : Tx.s(R.string.home_release_app_only)));
+        updateRow.value(getString(R.string.app_name) + " " + Updater.version(this) + (Updater.available(this) ? "" : Tx.s(R.string.home_release_app_only)));
         boolean ov = Prefs.overlay(this);
         if (overlayRow.toggle.isChecked() != ov) overlayRow.toggle.setChecked(ov);
         int n = 0;

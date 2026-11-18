@@ -237,6 +237,7 @@ final class Prefs {
     static String recommendedDriver(Context c, String titleId) {
         if (titleId == null) return null;
         if (titleId.equals(pinnedFor)) return pinnedDriver;
+        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.DRIVER;
         Profile p = Profile.of(titleId);
         if (p == null || p.recommend.isEmpty()) return null;
         java.util.Map<String, String> sys = facts(c, Recommend.SYSTEM);

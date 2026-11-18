@@ -494,6 +494,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     private static boolean has(List<String> lines, String key) { for (String kv : lines) if (kv.substring(0, kv.indexOf('=')).trim().equals(key)) return true; return false; }
 
+
     /**
      * The environment the launcher's settings give the game, in start()'s order before the user's lines (which come after and win): Game resolution, frame generation,
      * FSR, the frame rate cap, the GPU driver, GPU timing, the button labels, the two Vulkan options and the game language. start() and the readiness check (readinessHold) both take it.
@@ -579,8 +580,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String lang = GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
         if (lang != null) env.add(lang);
         env.addAll(Users.env(this));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
+        if (ThorProfile.tuned(this, id)) ThorProfile.addDefaults(env);
         return gpuNote;
     }
+    private boolean installingThorDriver;
     private String readinessLine;
     private static final long READINESS_WAIT_MS = 8000;
 
@@ -588,6 +591,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private boolean readinessHold(String id) {
         if (readinessDone) return false;
         File files = getExternalFilesDir(null);
+        if (ThorProfile.needsDriver(this, id)) {
+            if (!installingThorDriver) {
+                installingThorDriver = true;
+                overlay.setText(Tx.s(R.string.thor_preparing_driver));
+                new Thread(() -> {
+                    try { ThorProfile.installDriver(this); }
+                    catch (IOException err) { android.util.Log.e("nxnative", "Bundled driver preparation failed", err); }
+                    ui.post(() -> { if (!isFinishing() && !isDestroyed()) start(); });
+                }, "thor-driver-install").start();
+                return true;
+            }
+        }
         Prefs.pinDriver(this, id);   // a recommended driver stays the one this check probes for the whole start (Prefs.pinDriver)
         // the game's environment as start() will set it (the launcher's settings, then the user's lines, which win), less the paths start() sets: the check makes the
         // process's first Vulkan device, and a driver reads some variables only then (FD_DEV_FEATURES, TU_DEBUG: GitHub #40)
@@ -1342,6 +1357,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onStart() {
         super.onStart();
+        if (ThorLowerScreen.supported(titleId())
+                && Prefs.of(this).getBoolean(Prefs.gameKey("quiet_lower_screen", titleId()), true)) {
+            ThorLowerScreen.showFor(this);
+        }
         if (!started) return;
         // back from the background: stays suspended (4 before 2, so the host never lets it run in between) until the tap
         if (stopped && !paused && Prefs.pauseOnReturn(this, titleId()) && !getIntent().getBooleanExtra("no_pause", false)) {
@@ -1372,6 +1391,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         super.onPause();
     }
     @Override protected void onStop() {
+        ThorLowerScreen.release(this);
         if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); }
         super.onStop();
     }

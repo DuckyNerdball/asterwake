@@ -1,0 +1,13 @@
+// Immutable optimization recipes, embedded once in the host for the selected game.
+.section .rodata
+.balign 4
+.global nx_shader_edits
+.hidden nx_shader_edits
+.type nx_shader_edits,%object
+nx_shader_edits:
+.incbin "@EDIT_FILE@"
+.global nx_shader_edits_end
+.hidden nx_shader_edits_end
+nx_shader_edits_end:
+.size nx_shader_edits, nx_shader_edits_end-nx_shader_edits
+.section .note.GNU-stack,"",%progbits
