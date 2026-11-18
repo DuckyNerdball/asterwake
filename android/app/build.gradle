@@ -28,6 +28,15 @@ def nxVersionCode = providers.gradleProperty('nxVersionCode').getOrElse('1') as 
 def signStore = System.getenv('NX_SIGN_STORE'), signAlias = System.getenv('NX_SIGN_ALIAS'), signPass = System.getenv('NX_SIGN_PASS')
 if (nxLive && !(signStore && signAlias && signPass && new File(signStore).isFile()))
     throw new GradleException('nxLive needs the release key: NX_SIGN_STORE (an existing keystore), NX_SIGN_ALIAS and NX_SIGN_PASS')
+if (nxLive) {
+    // Preserve the installed player's Android update identity across release machines.
+    def store = java.security.KeyStore.getInstance(new File(signStore), signPass.toCharArray())
+    def certificate = store.getCertificate(signAlias)
+    def published = '86c2e8eda842acc227dd09b954921f5f6fdd52f66935470636e8d0b2d280f6b0'
+    if (certificate == null || java.security.MessageDigest.getInstance('SHA-256').digest(certificate.encoded).encodeHex().toString() != published)
+        throw new GradleException('Asterwake release signing certificate differs from the installed app. Use the original release keystore.')
+}
+
 // -PnxMinSdk=31 lowers the APK's minSdk from 33 to 31 (Android 12/12L) for an experimental test build (internal android12 note); the default stays 33. Only 31..33 are accepted.
 def nxMinSdk = (providers.gradleProperty('nxMinSdk').getOrElse('33') as int)
 if (nxMinSdk < 31 || nxMinSdk > 33) throw new GradleException("nxMinSdk must be 31, 32 or 33, not $nxMinSdk")

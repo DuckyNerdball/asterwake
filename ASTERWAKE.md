@@ -16,7 +16,7 @@ Use the upstream launcher’s [Android build prerequisites](android/README.md). 
 
 Set `NX_PACK_STAGE` to the stage directory and `NX_THOR_DRIVER` to the [tested Turnip release zip](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261117-r3). Gradle checks the driver’s SHA-256 before packaging it. The zip is The412Banner’s build of Mesa Turnip at Mesa commit `01638af`. See the [Mesa licensing information](https://docs.mesa3d.org/license.html).
 
-Set `NX_SIGN_STORE`, `NX_SIGN_ALIAS`, and `NX_SIGN_PASS` in the build environment. Keep the release keystore and password outside the repository and use the same key for later Android updates.
+Set `NX_SIGN_STORE`, `NX_SIGN_ALIAS`, and `NX_SIGN_PASS` in the build environment. Keep the release keystore and password outside the repository and maintain a protected backup. Official builds verify that the signing certificate matches the first published APK. Its public SHA-256 fingerprint is `86c2e8eda842acc227dd09b954921f5f6fdd52f66935470636e8d0b2d280f6b0`. Keep the package ID and signer across releases so Android can update the app in place.
 
 ```sh
 cd android/app
