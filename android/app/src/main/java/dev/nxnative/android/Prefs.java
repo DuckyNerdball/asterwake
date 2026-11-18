@@ -632,7 +632,11 @@ final class Prefs {
      * tree had changes. The play app adds " · official" when the release key signed the APK, else " · unofficial build" (Signer). The main screen shows it and it
      * is the first line of every game log ("[nxlaunch] build ...").
      */
-    static String buildTag(Context ctx) { return Signer.tag(buildTag(), BuildConfig.NX_PLAY, signers(ctx)); }
+    static String buildTag(Context ctx) {
+        if ("dev.asterwake.android".equals(ctx.getPackageName()))
+            return ctx.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME + " · " + BuildConfig.NX_COMMIT;
+        return Signer.tag(buildTag(), BuildConfig.NX_PLAY, signers(ctx));
+    }
 
     private static String[] signers;
 

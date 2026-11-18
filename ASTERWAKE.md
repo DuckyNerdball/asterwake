@@ -21,7 +21,7 @@ Set `NX_SIGN_STORE`, `NX_SIGN_ALIAS`, and `NX_SIGN_PASS` in the build environmen
 ```sh
 cd android/app
 ./gradlew -PnxGames=0400486024DEC000 -PnxLive=true -PnxLsfg=false \
-  -PnxVersion=0.3.43-aw2 -PnxVersionCode=2 apk
+  -PnxVersion=0.3.43-aw3 -PnxVersionCode=3 apk
 ```
 
 The APK appears in `android/app/out`. Increment the Android version code for each update. Asterwake does not offer upstream APKs as player updates.
