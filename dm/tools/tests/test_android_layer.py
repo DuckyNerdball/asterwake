@@ -201,10 +201,10 @@ class Pending(unittest.TestCase):
         self.assertNotIn('LayerStatus.shown', ga.split('private void layerShow')[0])
         show = ga.split('private void layerShow(String text)')[1].split('private void skipShow')[0]
         overlay = (main / 'Overlay.java').read_text(encoding='utf-8')
-        self.assertIn('R.string.compiling_shaders', show)
+        self.assertIn('Compiling shaders', show)
         self.assertIn('stats.tick(layerMessage)', ga)
         self.assertIn('Native.prepareProgress()', overlay)
-        self.assertIn('R.string.building_pipelines', overlay)
+        self.assertIn('Building pipelines', overlay)
         self.assertIn('line(s, layerMessage)', overlay)
         self.assertNotIn('overlayItem', show)
         self.assertIn('Prefs.layerLabel(act, w)', (main / 'SidePanel.java').read_text(encoding='utf-8'))
