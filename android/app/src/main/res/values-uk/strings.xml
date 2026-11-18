@@ -1459,5 +1459,6 @@
     <string name="thor_quiet_screen">Затемнити нижній екран</string>
     <string name="thor_quiet_detail">Під час гри нижній екран залишається чорним.</string>
     <string name="thor_lower_screen_default">Показувати звичну програму на нижньому екрані.</string>
-    <string name="prepare_graphics">Підготовка графіки · %1$s</string>
+    <string name="building_pipelines">Створення конвеєрів · %1$s</string>
+    <string name="compiling_shaders">Компіляція шейдерів · %1$s</string>
 </resources>

@@ -244,7 +244,7 @@ final class Overlay {
                 s.setSpan(new ForegroundColorSpan(DOT[2]), s.length() - 3, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
-        if (preparing) line(s, Tx.s(R.string.prepare_graphics, java.text.NumberFormat.getPercentInstance().format(prep / 100.0)));
+        if (preparing) line(s, Tx.s(R.string.building_pipelines, java.text.NumberFormat.getPercentInstance().format(prep / 100.0)));
         else if (layerMessage != null) line(s, layerMessage);
         return s;   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read
     }

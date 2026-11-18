@@ -1354,5 +1354,6 @@
     <string name="thor_quiet_screen">下屏黑屏</string>
     <string name="thor_quiet_detail">游戏运行时让下屏保持黑屏。</string>
     <string name="thor_lower_screen_default">在下屏显示平时使用的应用。</string>
-    <string name="prepare_graphics">准备图形 · %1$s</string>
+    <string name="building_pipelines">构建管线 · %1$s</string>
+    <string name="compiling_shaders">编译着色器 · %1$s</string>
 </resources>

@@ -339,7 +339,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (text == null || layer.pausedReason() != null) return;
         int done = Math.max(0, layer.built() - shaderBatchStart);
         String fraction = java.text.NumberFormat.getPercentInstance().format((double)done / (done + (long)layer.pending()));
-        layerMessage = Prefs.layerLabel(this) == LayerStatus.LABEL_FULL ? text + " · " + fraction : Tx.s(R.string.prepare_graphics, fraction);
+        layerMessage = Prefs.layerLabel(this) == LayerStatus.LABEL_FULL ? text + " · " + fraction : Tx.s(R.string.compiling_shaders, fraction);
     }
     private void skipShow(int pct) {
         String drv = SkipNotice.driverName(runDriverLine, dir -> { for (GpuDriver.Info i : GpuDriver.installed(this)) if (i.dir.getPath().equals(dir)) return i.label(); return null; });   // the run's driver, not the settings' pick

@@ -1361,5 +1361,6 @@
     <string name="thor_quiet_screen">Alt ekranı karart</string>
     <string name="thor_quiet_detail">Oyun sırasında alt ekranı siyah göster.</string>
     <string name="thor_lower_screen_default">Alt ekranda her zamanki uygulamayı göster.</string>
-    <string name="prepare_graphics">Grafikler hazırlanıyor · %1$s</string>
+    <string name="building_pipelines">Grafik hatları oluşturuluyor · %1$s</string>
+    <string name="compiling_shaders">Gölgelendiriciler derleniyor · %1$s</string>
 </resources>

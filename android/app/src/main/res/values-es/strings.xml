@@ -1368,5 +1368,6 @@
     <string name="thor_quiet_screen">Oscurecer la pantalla inferior</string>
     <string name="thor_quiet_detail">Muestra la pantalla inferior en negro durante el juego.</string>
     <string name="thor_lower_screen_default">Muestra la aplicación habitual en la pantalla inferior.</string>
-    <string name="prepare_graphics">Preparando gráficos · %1$s</string>
+    <string name="building_pipelines">Creando canalizaciones · %1$s</string>
+    <string name="compiling_shaders">Compilando sombreadores · %1$s</string>
 </resources>

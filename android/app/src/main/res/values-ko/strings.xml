@@ -1354,5 +1354,6 @@
     <string name="thor_quiet_screen">아래쪽 화면 어둡게</string>
     <string name="thor_quiet_detail">게임 중에 아래쪽 화면을 검게 표시합니다.</string>
     <string name="thor_lower_screen_default">아래쪽 화면에 평소 사용하던 앱을 표시합니다.</string>
-    <string name="prepare_graphics">그래픽 준비 중 · %1$s</string>
+    <string name="building_pipelines">파이프라인 생성 · %1$s</string>
+    <string name="compiling_shaders">셰이더 컴파일 · %1$s</string>
 </resources>

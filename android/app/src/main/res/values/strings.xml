@@ -1444,5 +1444,6 @@
     <string name="thor_quiet_screen">Quiet lower screen</string>
     <string name="thor_quiet_detail">Keep the lower display quiet while the game is open.</string>
     <string name="thor_lower_screen_default">Show the usual lower screen app.</string>
-    <string name="prepare_graphics">Preparing graphics · %1$s</string>
+    <string name="building_pipelines">Building pipelines · %1$s</string>
+    <string name="compiling_shaders">Compiling shaders · %1$s</string>
 </resources>
