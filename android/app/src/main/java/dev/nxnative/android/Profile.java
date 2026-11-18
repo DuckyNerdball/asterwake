@@ -42,6 +42,10 @@ final class Profile {
     boolean mods;   // game.tsv mods 1: Game settings › Mods, folders of replacement files laid over the RomFS (Mods, ModsUi)
     boolean timeOfDay;   // game.tsv time_of_day 1: a day/night cycle that follows the user clock; the Game tab gets the Time of day row (TimeOfDay)
     boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
+    static boolean switch2(String id) { return id != null && id.startsWith("0400"); }
+    boolean prepareOnImport(long version) {
+        return switch2(titleId) && buildMap().containsKey(version);
+    }
     String cameraAspects = "";   // game.tsv aspect rows (build.gradle aspectsOf): "21:9,4:3", ',' between them; picture shapes the host's own 3D camera patch follows, with no module variant (Game settings › Aspect ratio)
     String variants = "";   // game.tsv variant rows (build.gradle variantsOf): "<name>=<label>", ',' between them; a native 4:3 mod is "43=4:3" (Game settings › Aspect ratio)
 

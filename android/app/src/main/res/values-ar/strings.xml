@@ -1389,4 +1389,5 @@
     <string name="thor_quiet_screen">تعتيم الشاشة السفلية</string>
     <string name="thor_quiet_detail">اعرض شاشة سفلية سوداء أثناء اللعب.</string>
     <string name="thor_lower_screen_default">اعرض التطبيق المعتاد على الشاشة السفلية.</string>
+    <string name="prepare_graphics">تجهيز الرسومات · %1$s</string>
 </resources>

@@ -1368,4 +1368,5 @@
     <string name="thor_quiet_screen">Assombrir l’écran inférieur</string>
     <string name="thor_quiet_detail">L’écran inférieur reste noir pendant le jeu.</string>
     <string name="thor_lower_screen_default">Afficher l’application habituelle sur l’écran inférieur.</string>
+    <string name="prepare_graphics">Préparation graphique · %1$s</string>
 </resources>

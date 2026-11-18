@@ -1375,4 +1375,5 @@
     <string name="thor_quiet_screen">Przyciemnij dolny ekran</string>
     <string name="thor_quiet_detail">Podczas gry dolny ekran pozostaje czarny.</string>
     <string name="thor_lower_screen_default">Pokaż zwykłą aplikację na dolnym ekranie.</string>
+    <string name="prepare_graphics">Przygotowanie grafiki · %1$s</string>
 </resources>

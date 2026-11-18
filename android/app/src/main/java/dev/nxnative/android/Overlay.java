@@ -201,11 +201,15 @@ final class Overlay {
     private static final int[] DOT = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};
 
     /** The text for the top-right view, or null when no item there is on */
-    CharSequence tick() {
+    private boolean checkPipelines = true;
+    CharSequence tick(String layerMessage) {
         ticks++;
         boolean fps = Prefs.overlayItem(ctx, "fps"), dot = Prefs.overlayItem(ctx, "throttle"), gpu = Prefs.overlayItem(ctx, "gpu"),
                 cpu = Prefs.overlayItem(ctx, "cpu"), bat = Prefs.overlayItem(ctx, "battery"), mem = Prefs.overlayItem(ctx, "memory");
-        if (!fps && !dot && !gpu && !cpu && !bat && !mem) return null;
+        int prep = checkPipelines ? Native.prepareProgress() : -1;
+        if (prep != -2 && (prep < 0 || prep >= 100)) checkPipelines = false;
+        boolean preparing = prep >= 0 && prep < 100 && Prefs.layerLabel(ctx) != LayerStatus.LABEL_OFF;
+        if (!fps && !dot && !gpu && !cpu && !bat && !mem && !preparing && layerMessage == null) return null;
         if (mem) askMemory();
         if (dot || cpu) readCpu();
         if (dot) { readThermal(); level = level(); note(); }
@@ -240,6 +244,8 @@ final class Overlay {
                 s.setSpan(new ForegroundColorSpan(DOT[2]), s.length() - 3, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
+        if (preparing) line(s, Tx.s(R.string.prepare_graphics, java.text.NumberFormat.getPercentInstance().format(prep / 100.0)));
+        else if (layerMessage != null) line(s, layerMessage);
         return s;   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read
     }
 

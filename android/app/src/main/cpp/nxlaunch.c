@@ -625,6 +625,11 @@ void nxhost_drs_set(int min_pct, int max_pct);   // probe.c: Donkey Kong Bananza
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_drsSet(JNIEnv *env, jclass cls, jint lo, jint hi) { (void)env; (void)cls; if (nxhost_drs_set) nxhost_drs_set(lo, hi); }
 // The in-game panel's Upscaler rows (SidePanel, GameUpscaler.shown): whether the running game dispatched a network DM_VK_NDSR can replace; -1 when this host cannot say
 #pragma weak nxhost_ndsr_status
+extern int nxhost_prepare_progress(void) __attribute__((weak));
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_prepareProgress(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return nxhost_prepare_progress ? nxhost_prepare_progress() : -1;
+}
 int nxhost_ndsr_status(void);   // vka_draw.c
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_ndsrStatus(JNIEnv *env, jclass cls) { (void)env; (void)cls; return nxhost_ndsr_status ? nxhost_ndsr_status() : -1; }
 // The skipped-work notice (SkipNotice): "<percent> <causes>" once the replay's warning fired (DM_VK_SKIP_WARN), else ""

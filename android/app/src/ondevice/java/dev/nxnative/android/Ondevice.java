@@ -1015,7 +1015,7 @@ final class Ondevice {
                     a.error(Tx.s(R.string.err_cannot_start_reason, e.getMessage()));
                 }
             };
-            if (ThorProfile.testedBuild(r.titleId, r.build) && !r.untested) go.accept(true);
+            if (!r.untested && prof.prepareOnImport(r.build)) go.accept(true);
             else if (start) go.accept(false);
             else askPrepare(r, prof, text, where, covered, go);
         }
@@ -1103,8 +1103,9 @@ final class Ondevice {
             a.startForegroundService(start);
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, Context.BIND_AUTO_CREATE);
             // Allow Android to start the job while the launcher is foreground. Notifications are optional.
+            Profile profile = Profile.of(j.titleId());
             if (android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    && !ThorProfile.testedBuild(j.titleId(), j.version()))
+                    && (profile == null || !profile.prepareOnImport(j.version())))
                 a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
             resumedAt = SystemClock.elapsedRealtime();
         }

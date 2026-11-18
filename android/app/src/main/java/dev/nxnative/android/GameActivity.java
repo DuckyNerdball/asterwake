@@ -308,11 +308,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (!skipShown) ui.postDelayed(skipRun, 30000);
     }
     /**
-     * The shader layer (LayerWatch): shaders the game asked for and its prepared library lacks are built while it runs; "Building shaders (N)" is shown small and see-through at the very top middle
+     * The shader layer (LayerWatch) builds shaders missing from the prepared library and reports the active batch beside the GPU readings
      * while requests are pending (Prefs.layerLabel: Off, the count alone, or the full words). One watcher; a recreated screen starts it again
      */
     private LayerWatch layer;
-    private TextView layerView;
+    private String layerMessage;
+    private int shaderBatchStart = -1;
     // The run's own values, static like runCtl (a screen that attaches to the running game has them): the layer's folder (LayerDir: the pack's shaders/layer, told to the host as DM_VK_LAYER_DIR;
     // else DM_TEMP/shader_layer), whether the host started with the layer (Prefs.layerBuild at the start: the host reads DM_VK_LAYER once, so a later change of the switch is for the next start),
     // and whether the game started with a shader library
@@ -332,26 +333,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (seedDump != null) layer.seed(seedDump, seedVersion);   // a first start with no library: the starter set is built while the title loads
     }
     private void layerShow(String text) {
-        if (rootView == null) return;
-        if (text == null) { if (layerView != null) { rootView.removeView(layerView); layerView = null; } return; }
-        if (layerView == null) {
-            TextView h = new TextView(this);
-            h.setTextColor(0xB3FFFFFF);   // small and see-through: it says the game is still filling its shaders, and stays out of the picture
-            h.setTextSize(10);
-            float dp = getResources().getDisplayMetrics().density;
-            int p = Math.round(5 * dp);
-            h.setPadding(p, 0, p, 0);
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setColor(0x33000000);
-            bg.setCornerRadii(new float[] {0, 0, 0, 0, 6 * dp, 6 * dp, 6 * dp, 6 * dp});   // hangs from the top edge
-            h.setBackground(bg);
-            h.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = 0;   // the very top; it takes no touch (a TextView), the hide-the-controls button under it still works
-            rootView.addView(h, panel != null ? rootView.indexOfChild(panel) : rootView.getChildCount(), lp);
-            layerView = h;
-        }
-        layerView.setText(text);
+        layerMessage = text;
+        if (layer == null || layer.pending() == 0) { shaderBatchStart = -1; return; }
+        if (shaderBatchStart < 0) shaderBatchStart = layer.built();
+        if (text == null || layer.pausedReason() != null) return;
+        int done = Math.max(0, layer.built() - shaderBatchStart);
+        String fraction = java.text.NumberFormat.getPercentInstance().format((double)done / (done + (long)layer.pending()));
+        layerMessage = Prefs.layerLabel(this) == LayerStatus.LABEL_FULL ? text + " · " + fraction : Tx.s(R.string.prepare_graphics, fraction);
     }
     private void skipShow(int pct) {
         String drv = SkipNotice.driverName(runDriverLine, dir -> { for (GpuDriver.Info i : GpuDriver.installed(this)) if (i.dir.getPath().equals(dir)) return i.label(); return null; });   // the run's driver, not the settings' pick
@@ -386,7 +374,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private void fpsTick() {
         if (stopped || paused) { ui.postDelayed(this::fpsTick, 2000); return; }   // nothing to show: no readings (thermal, battery, the host's counters) while suspended
         boolean on = overlayOn();
-        CharSequence t = on ? stats.tick() : null, g = on && Prefs.overlayItem(this, "tag") ? tag.getText() : null;
+        CharSequence t = on ? stats.tick(layerMessage) : null, g = on && Prefs.overlayItem(this, "tag") ? tag.getText() : null;
         boolean host = tagBlock.host(g) & fpsBlock.host(t);   // both every time: a block that is off empties its corner
         fps.setVisibility(!host && t != null ? View.VISIBLE : View.GONE);
         tag.setVisibility(!host && g != null ? View.VISIBLE : View.GONE);

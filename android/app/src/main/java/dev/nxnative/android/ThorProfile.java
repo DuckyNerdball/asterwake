@@ -14,7 +14,6 @@ final class ThorProfile {
     private static boolean hardware(String title) {
         return TITLE.equals(title) && "AYN Thor".equals(Build.MODEL) && ("QCS8550".equalsIgnoreCase(Build.SOC_MODEL) || "SM8550".equalsIgnoreCase(Build.SOC_MODEL));
     }
-    static boolean testedBuild(String title, long version) { return TITLE.equals(title) && version == 131072; }
     private static boolean present(Context c) {
         File driver = new File(GpuDriver.root(c), DRIVER);
         return new File(driver, "meta.json").isFile() && new File(driver, "libvulkan_freedreno.so").isFile();

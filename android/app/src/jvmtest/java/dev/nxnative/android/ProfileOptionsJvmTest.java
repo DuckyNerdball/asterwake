@@ -80,6 +80,9 @@ public final class ProfileOptionsJvmTest {
         String oldLine = "0400486024DEC000\tThe Legend of Zelda: Ocarina of Time\t22852\tabcdef012345\t131072 main=aa\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t1";
         Profile pOld = Profile.parse(oldLine).get(0);
         check(pOld.options.isEmpty(), "old line has empty options");
+        Profile other = Profile.parse("0400000000001000\tSecond game\t0\t\t65536 main=ab").get(0);
+        check(other.prepareOnImport(65536) && !other.prepareOnImport(0), "registered Switch 2 game build");
+        check(!Profile.switch2(null) && !Profile.switch2("0100000000001000"), "other platforms");
 
         // Profile.hasFixupMarker & isSupported
         check(!Profile.hasFixupMarker(null, "OOT_PATCHES"), "hasFixupMarker null");
