@@ -22,6 +22,9 @@ if (nxApp && nxPlay) throw new GradleException('nxApp and nxPlay build different
 // -PnxLive=true builds the public release (dev.bananative.android, "Banana Native"): the play app's behaviour (saves/<id>, no test switches), not debuggable, signed
 // with the release key named by the environment (NX_SIGN_STORE, NX_SIGN_ALIAS, NX_SIGN_PASS; the key never lives in this repository). -PnxVersion sets its version
 def nxLive = providers.gradleProperty('nxLive').getOrElse('false') == 'true'
+def thorDriverPath = providers.gradleProperty('nxThorDriver').orElse(providers.environmentVariable('NX_THOR_DRIVER')).getOrNull()
+if (nxLive && !thorDriverPath) throw new GradleException('Set nxThorDriver or NX_THOR_DRIVER to the pinned Turnip zip in ASTERWAKE.md')
+if (thorDriverPath && !file(thorDriverPath).isFile()) throw new GradleException('The requested Thor driver archive is missing.')
 if (nxLive && (nxPlay || nxApp)) throw new GradleException('nxLive builds the release app: give neither nxPlay nor nxApp')
 def nxVersion = providers.gradleProperty('nxVersion').getOrElse('0.1-bringup')
 def nxVersionCode = providers.gradleProperty('nxVersionCode').getOrElse('1') as int
@@ -259,6 +262,7 @@ android {
         buildConfigField 'int', 'NX_MIN_SDK', "$nxMinSdk"
         // The play app and the release behave alike (saves/<id>, the user's build tag, no test switches); every other app is a test app
         buildConfigField 'boolean', 'NX_PLAY', "${nxPlay || nxLive}"
+        buildConfigField 'boolean', 'NX_THOR_DRIVER', "${!!thorDriverPath}"
         // The public release (dev.bananative.android) alone checks GitHub for a newer release at start (Updater; a test app only through its update.txt)
         buildConfigField 'boolean', 'NX_LIVE', "false"
         // The shader library the host loads: <pack>/shaders/v-<DMSH_VK_CHAIN>/dmsh_vk.lib (vka_shader.c); the launcher checks a pack has it before starting the game
@@ -283,7 +287,7 @@ android {
             cmake {
                 arguments "-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
                 // a host and its shim per game, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
-                targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook']))
+                targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxhost_generic', 'nxlaunch_generic', 'nxadreno', 'hook_impl', 'main_hook']))
             }
         }
     }
@@ -388,10 +392,8 @@ tasks.register('apk', Copy) {
 }
 
 // Use the same driver that was tested with the Thor renderer settings.
-if (nxLive) {
-    def driverPath = providers.gradleProperty('nxThorDriver').orElse(providers.environmentVariable('NX_THOR_DRIVER')).getOrNull()
-    if (!driverPath) throw new GradleException('Set nxThorDriver or NX_THOR_DRIVER to the pinned Turnip zip in ASTERWAKE.md')
-    def archive = file(driverPath)
+if (thorDriverPath) {
+    def archive = file(thorDriverPath)
     def expected = '16043976f3874bbfa68a83bd964e577e0c36de3383e2b8be5f57afe113619bf3'
     def driverAssets = layout.buildDirectory.dir('generated/thorDriver/assets')
     def driverTask = tasks.register('thorDriverAssets', Sync) {
@@ -453,10 +455,35 @@ if (nxPackEngine == 'native') {
         preserveFileTimestamps = false
         reproducibleFileOrder = true
     }
+    def hooksFile = nxPack.map { it.file('generated/dm/games/host_hooks.txt') }
+    def hostHooks = tasks.register('nxPackHostHooks', Exec) {
+        workingDir repo
+        inputs.files(fileTree(repo) {
+            include 'dm/games/profile_guess.py', 'dm/tools/nso_syms.py'
+            include 'dm/host/*.c', 'dm/gfx/*.c', 'dm/gfx/nvn/*.c', 'dm/gfx/vk/*.m'
+        })
+        outputs.file(hooksFile)
+        doFirst { hooksFile.get().asFile.parentFile.mkdirs() }
+        commandLine 'python3', 'dm/games/profile_guess.py', '--write-host-hooks', hooksFile.get().asFile
+    }
     def toolsZip = tasks.register('nxPackTools', Zip) {
+        includeEmptyDirs = false
+        dependsOn hostHooks
+        from(nxPack.map { it.dir('generated') }) { include 'dm/games/host_hooks.txt' }
+        // An app with the generic host needs the identities for every available starter.
+        // Keep these rows under prewarm/ so an omitted native profile is never mistaken for a named host.
+        from(new File(repo, 'dm/games')) {
+            include '*/game.tsv'
+            eachFile { file ->
+                if (!new File(file.file.parentFile, 'prewarm').isDirectory()) file.exclude()
+                else file.path = "dm/games/${file.file.parentFile.name}/prewarm/game.tsv"
+            }
+            filter { line -> line.startsWith('build\t') || line.startsWith('title_id\t') ? line : null }
+        }
         from(repo) {
             include 'scripts/*.py', 'dm/tools/*.py', 'dm/games/*.py', 'dm/gfx/nvn/*.h'
             include 'dm/tools/rewriter_equiv/*'   // earlier rewriter files of identical output: their pack keys still count (pack_android.py EQUIV, RewriteKey)
+            include 'dm/games/*/prewarm/*.keys'
             nxGames.each { include "dm/games/$it/**" }   // the profile of each game the APK runs
             include 'dm/games/*/patches.py'   // every profile's rewriter patches: patch_nso.py lists them all in build_src.sha256, as on the Mac
             include 'dm/gfx/tools/*.py', 'dm/gfx/tools/*.lock', 'dm/gfx/tools/*.metal', 'dm/gfx/tools/*.tsv', 'dm/gfx/tools/dmsh_xlate/Program.cs', 'dm/gfx/tools/dmsh_xlate/*.csproj'
@@ -471,6 +498,12 @@ if (nxPackEngine == 'native') {
         destinationDirectory = nxPack.map { it.dir('zips') }
         preserveFileTimestamps = false
         reproducibleFileOrder = true
+        doLast {
+            new java.util.zip.ZipFile(archiveFile.get().asFile).withCloseable { archive ->
+                def entry = archive.getEntry('dm/games/host_hooks.txt')
+                if (entry == null || entry.size == 0) throw new GradleException('tools.zip is missing the shared host hooks')
+            }
+        }
     }
     def assets = tasks.register('nxPackAssets') {
         dependsOn pyZip, toolsZip

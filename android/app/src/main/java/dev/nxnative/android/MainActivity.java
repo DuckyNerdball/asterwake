@@ -110,6 +110,8 @@ public final class MainActivity extends Activity {
     /** Home shows (not Settings, not a game's settings page) */
     private boolean onHome() { return !settingsPage && !usersPage && settingsGame == null; }
 
+    boolean homeForeground() { return resumed && onHome() && !advancedOpen; }
+
     /** Home ↔ Settings */
     /** The Advanced page in place of the current one (AdvancedPage); Back returns to it */
     void openAdvanced(String titleId, String name) {
@@ -1631,14 +1633,19 @@ public final class MainActivity extends Activity {
             if (restamped != null) android.util.Log.i("nxnative", g.titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
             Problem problem = problem(g);
             Boolean ok = null;
-            if (problem == null || problem.onDemand) try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
+            if (problem == null || problem.onDemand || problem.playable || problem.legacy)
+                try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
             Boolean code = ok;
+            Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
             boolean own = Boolean.FALSE.equals(ok) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
             runOnUiThread(() -> {
                 if (info.getParent() == null) return;
+                if (gpu != null) Ondevice.queueGpuRecheck(this, gpu);
                 // An APK update's new shaders: made in the background with no question when the pack's older library is one the delta manifest knows (Ondevice.autoUpdate)
-                if (problem != null && problem.shadersOnly && problem.prepare) Ondevice.autoUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId);
-                if (problem == null) state(st, Tx.s(R.string.home_ready), R.color.bn_leaf, ST_HIDDEN);
+                if (!own && problem != null && problem.shadersOnly && problem.prepare) Ondevice.autoUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId);
+                if (problem == null && Profile.dumpKey(new File(g.gameDir), g.titleId) != null)
+                    state(st, Tx.s(R.string.prepare_generated_ready), R.color.bn_accent, 0);
+                else if (problem == null) state(st, Tx.s(R.string.home_ready), R.color.bn_leaf, ST_HIDDEN);
                 else if (problem.onDemand) state(st, problem.label, R.color.bn_leaf, ST_HIDDEN);   // Play starts it; the layer builds the shaders as it runs
                 else if (problem.playable && !problem.prepare) state(st, PrepareText.READY_OLDER(), R.color.bn_leaf, ST_SOFT);   // not a dump: nothing is updated on the phone (the page says where new ones come from)
                 else if (problem.playable && Ondevice.sampling(new File(g.packDir))) { state(st, PrepareText.CHECKING_SHADERS(), R.color.bn_leaf, ST_SOFT | ST_WORKING); updating.put(st, g); updateTick(); updateUi.removeCallbacks(sampleRun); updateUi.postDelayed(sampleRun, 2000); }   // the quick check of the older library (Ondevice.sampledKeep): the card follows it
@@ -1774,6 +1781,11 @@ public final class MainActivity extends Activity {
         Ui.Details info = Ui.details(this, Tx.s(R.string.home_game_details, g.titleId,
                 PickedNup.is(this, g.gameDir) ? Tx.s(R.string.home_nup_in_place, new File(g.gameDir).getName()) : g.gameDir + (Nup.isNup(new File(g.gameDir)) ? Tx.s(R.string.home_nup) : ""),
                 g.packDir, lp == null ? Tx.s(R.string.home_shaders_present, BuildConfig.NX_DMSH_VK_CHAIN) : lp, save != null ? save.getPath() : Tx.s(R.string.home_not_set)));
+        Profile selected = Pack.profileFor(new File(g.packDir), g.titleId);
+        if (selected != null) {
+            ComputeProgress compute = ComputeProgress.forBuild(this, g.titleId, selected.buildKey);
+            if (compute != null) info.set(info.text.getText() + "\n" + compute.detail());
+        }
         info.text.setTextSize(12);
         Ui.add(content, info, 8);
         Ui.add(content, Ui.divider(this), 12, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
@@ -1875,12 +1887,20 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             String id = null, err;
             try { id = Pack.playableIdOf(game); err = GameFile.relinkProblem(g.titleId, g.name, id, game.getName()); } catch (IOException e) { err = e.getMessage(); }
+            String pack = g.packDir;
+            Profile p = Profile.of(g.titleId);
+            if (err == null && p != null && p.generated) {
+                DumpLayout.Found found = DumpLayout.find(game);
+                err = found.error;
+                String previous = Profile.dumpKey(new File(g.gameDir), g.titleId);
+                if (err == null && !found.profile.buildKey.equals(previous)) pack = AppStorage.pack(this, game, g.titleId).getPath();
+            }
             if (err == null) {
                 synchronized (Game.class) {
                     List<Game> list = Game.load(this);
                     int i = GameFile.index(list, g.gameDir);
-                    if (i >= 0) list.set(i, new Game(g.titleId, g.name, game.getPath(), g.packDir, list.get(i).used));
-                    else list.add(new Game(g.titleId, g.name, game.getPath(), g.packDir, g.used));
+                    if (i >= 0) list.set(i, new Game(g.titleId, g.name, game.getPath(), pack, list.get(i).used));
+                    else list.add(new Game(g.titleId, g.name, game.getPath(), pack, g.used));
                     Game.save(this, list);
                 }
                 if (!game.getPath().equals(g.gameDir)) PickedNup.forget(this, new File(g.gameDir));   // the old .nup's permission, when it was one used where it is
@@ -2046,6 +2066,10 @@ public final class MainActivity extends Activity {
                     android.util.Log.w("nxnative", "[RED] Add game: " + g.getName() + ": " + e);
                     continue;
                 }
+                if (Profile.curated(k.id) == null && Profile.canGenerate(k.id)) {
+                    k.found = DumpLayout.find(g);
+                    if (k.found.error != null) { k.error = k.found.error; continue; }
+                }
                 String why = Profile.missing(k.id, single ? null : g.getName());
                 if (why != null) { k.unsupported = true; k.error = why; continue; }
                 k.name = Profile.of(k.id).name;
@@ -2054,7 +2078,9 @@ public final class MainActivity extends Activity {
                 File pd = pp == null ? null : new File(pp);
                 try { if (pd != null && !Pack.read(pd).titleId.equals(k.id)) pd = null; } catch (IOException e) { pd = null; }
                 k.pack = Folders.find(this, pd, g, k.id);
-                if (k.pack == null) k.found = DumpLayout.find(g);   // no pack: whether Prepare can start from it (any layout), or why not (another build, incomplete)
+                if (k.pack == null) {
+                    if (k.found == null) k.found = DumpLayout.find(g);
+                }   // no pack: whether Prepare can start from it (any layout), or why not (another build, incomplete)
                 else if (!k.pack.pack.gameVersion(g).equals(k.pack.pack.version))   // the pack's build under another version number of this dump: the same code, played as it is
                     android.util.Log.i("nxnative", "Add game: " + g.getName() + " keeps the pack's build (version " + k.pack.pack.version + ") as version " + k.pack.pack.gameVersion(g) + ": same build IDs, same code");
                 k.key = Game.key(g.getPath(), k.id);   // read here, off the main thread: the add takes the keys from the cache
@@ -2160,7 +2186,7 @@ public final class MainActivity extends Activity {
         List<Integer> same = GameList.matches(list, id, game.getPath(), Game.key(game.getPath(), id), Game::key);
         if (!same.isEmpty()) return list.get(same.get(0));
         Profile p = Profile.of(id);
-        Game g = Game.put(this, new Game(id, p == null ? id : p.name, game.getPath(), AppStorage.pack(this, id).getPath()));
+        Game g = Game.put(this, new Game(id, p == null ? id : p.name, game.getPath(), AppStorage.pack(this, game, id).getPath()));
         refresh();
         return g;
     }
@@ -2198,6 +2224,11 @@ public final class MainActivity extends Activity {
         if (!pack.titleId.equals(id)) return "The pack is for " + pack.titleId + ", the game " + (Nup.isNup(game) ? ".nup" : "folder") + " holds " + id + ".";
         String why = Profile.missing(id, pack.name.isEmpty() ? null : pack.name);
         if (why != null) return why;
+        Profile profile = Profile.of(id);
+        if (profile != null && profile.generated) {
+            String mismatch = PackCheck.blocking(this, pack, game);
+            if (mismatch != null) return mismatch;
+        }
         if (Nup.isNup(game)) {
             String romfs;
             try { romfs = pack.romfsPath(game); } catch (IOException e) { return Tx.s(R.string.err_game_cannot_be_used, game.getName(), e.getMessage()); }

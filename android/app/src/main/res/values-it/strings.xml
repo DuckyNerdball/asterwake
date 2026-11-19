@@ -1370,4 +1370,27 @@
     <string name="thor_lower_screen_default">Mostra la solita app sullo schermo inferiore.</string>
     <string name="building_pipelines">Creazione pipeline · %1$s</string>
     <string name="compiling_shaders">Compilazione shader · %1$s</string>
+    <string name="prepare_generated_ready">Preparato · compatibilità da verificare</string>
+    <string name="prepare_generated_split_missing">Questa versione richiede una scansione completa degli shader. Preparala dal dump importato.</string>
+    <string name="prepare_gpu">Preparazione della GPU</string>
+    <string name="prepare_gpu_handoff">Avvio del gioco · in attesa che si liberi la cache della GPU</string>
+    <string name="prepare_gpu_wait_game">La preparazione della GPU riprenderà alla chiusura del gioco</string>
+    <string name="prepare_gpu_failed">La preparazione facoltativa della GPU non è stata completata. Puoi giocare ora o riprovare.</string>
+    <string name="err_imported_pack_mismatch">Questo pacchetto non corrisponde alla versione importata e ai suoi moduli. Prepara di nuovo questo dump.</string>
+    <string name="prepare_imported_changed">La build importata è cambiata. Aggiungi di nuovo questo dump.</string>
+    <string name="prepare_imported_profile_missing">Il profilo della build importata è mancante. Aggiungi di nuovo questo dump.</string>
+    <string name="prepare_imported_full_required">Questa build richiede una preparazione completa.</string>
+    <string name="prepare_imported_rewrite_profile_missing">La riscrittura del codice non ha pubblicato il profilo generato per questa build.</string>
+    <string name="prepare_imported_incomplete_shader_scan">La scansione non ha pubblicato tutti i dati di input degli shader.</string>
+    <string name="compute_cache_report">Pipeline di calcolo create durante il rendering dei fotogrammi · %1$s corrispondenze nella cache · %2$s mancate corrispondenze · %3$s risultati sconosciuti · %4$s varianti immagine · %5$s ms di creazione · %6$s errori di creazione</string>
+    <string name="compute_tile">Calcolo fuori dal gioco · %1$s</string>
+    <string name="source_ready">Preriscaldamento degli shader · 100%</string>
+    <string name="source_incomplete">Preriscaldamento degli shader incompleto</string>
+    <string name="loading_shaders">Caricamento shader · %1$s</string>
+    <string name="compute_empty">Questa libreria non contiene pipeline di calcolo</string>
+    <string name="compute_checkpoint">Calcolo fuori dal gioco · %1$s · %2$s di %3$s salvate</string>
+    <string name="compute_paused">Calcolo in pausa · %1$s</string>
+    <string name="pipelines_ready">Preriscaldamento completato · 100%</string>
+    <string name="pipelines_incomplete">Preriscaldamento delle pipeline incompleto</string>
+    <string name="pipelines_unsaved">Pipeline pronte · salvataggio della cache non riuscito</string>
 </resources>

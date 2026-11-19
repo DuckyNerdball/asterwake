@@ -20,6 +20,7 @@ public final class NxApp extends Application {
                 return id == 0 ? null : getResources().getQuantityText(id, count).toString();
             }
         };
+        Profile.registry = new java.io.File(getNoBackupFilesDir(), "generated-profiles");
         PickedNup.install(this);
         ShaderLibs.appFiles = getExternalFilesDir(null);   // where the games' temporary folders are: the shader layer's fallback (ShaderLibs.layerWritable)
         Readiness.minSdk = BuildConfig.NX_MIN_SDK;

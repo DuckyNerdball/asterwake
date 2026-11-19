@@ -51,4 +51,26 @@ static int vksm_del_im(vksm *m, const VKA_SMAP_IM *im) {
     for (size_t i = 0; i < m->cap; i++) if (m->e[i].serial && m->e[i].serial != VKSM_TOMB && m->e[i].im == im) { vksm_del_ent(m, &m->e[i]); n++; }
     return n;
 }
+// Each mapped serial owns one image reference. The presentation queue, pending writes,
+// and mip children can retain others after a pool or a cache entry has gone away.
+static int vksm_cache_only(const vksm *m, const VKA_SMAP_IM *im, int refs) {
+    for (size_t i = 0; i < m->cap; i++) if (m->e[i].im == im) refs--;
+    return refs == 0;
+}
+static void vksm_release_image(vksm *m, VKA_SMAP_IM *im, void (*release)(VKA_SMAP_IM *)) {
+    int n = vksm_del_im(m, im);
+    while (n-- > 0) release(im);
+}
+static size_t vksm_release_pool(vksm *m, const void *pool, void (*release)(VKA_SMAP_IM *)) {
+    size_t removed = 0;
+    for (size_t i = 0; i < m->cap; i++) {
+        VKA_SMAP_IM *im = m->e[i].im;
+        if (im && im->pool == pool) {
+            vksm_del_ent(m, &m->e[i]);
+            release(im);
+            removed++;
+        }
+    }
+    return removed;
+}
 #endif

@@ -68,7 +68,7 @@ final class DumpLayout {
      */
     static List<Item> contents(File dump, Profile prof) {
         List<Item> out = new ArrayList<>();
-        java.util.Set<Long> supported = prof == null ? java.util.Set.of() : prof.buildMap().keySet();
+        java.util.Set<Long> supported = prof == null || prof.generated ? java.util.Set.of() : prof.buildMap().keySet();
         try {
             if (Nup.isNup(dump)) {
                 List<Nup> all = new ArrayList<>();
@@ -289,6 +289,7 @@ final class DumpLayout {
     /** What {@link #find} found: the game and the version Prepare starts from with its modules' build IDs, or why there is none (error, a sentence) */
     static final class Found {
         String titleId, error;
+        Profile profile;
         long version = -1;
         long build = -1;   // the profile's build row (its version key) whose build IDs the version's modules have: another number than version when the dump keeps that code under another version
         final Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (64 hex digits)
@@ -336,7 +337,20 @@ final class DumpLayout {
         } catch (IOException e) {
             return e.getMessage();
         }
-        Profile prof = Profile.of(f.titleId);
+        Profile prof = Profile.curated(f.titleId);
+        if (prof == null && Profile.canGenerate(f.titleId)) {
+            try {
+                long version = have.get(have.size() - 1);
+                f.profile = discover(dump, f.titleId, version, f.buildIds);
+                f.version = f.build = version;
+                if (nup) f.dlc = Nup.open(dump).of(Nup.ADDON).size();
+                else {
+                    File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
+                    f.dlc = dlc == null ? 0 : dlc.length;
+                }
+                return null;
+            } catch (IOException e) { return e.getMessage(); }
+        }
         if (prof == null) {
             // a dump whose program n > 0 this APK runs (Pack.playableIdOf) holds that program: Profile.missing's sentence for a Switch 1-only dump does not apply
             String other;
@@ -436,6 +450,63 @@ final class DumpLayout {
         Nup.Node x = p == null ? null : n.lookup(p, "exefs/main.npdm");
         if (x == null || x.dir) throw new IOException("no exefs/main.npdm");
         return Pack.programId(n.read(x, -1), dump.getName() + ":" + sel + "/exefs/main.npdm");
+    }
+
+    /** A generated build uses the latest version's own complete ExeFS and the RomFS available to that version. */
+    private static Profile discover(File dump, String id, long version, Map<String, String> modules) throws IOException {
+        if (version < 0 || version > 0xffffffffL || !hasRomfs(dump, version)) throw new IOException("The selected version has no usable RomFS or version number.");
+        byte[] npdm;
+        List<String> names = new ArrayList<>();
+        String label = null;
+        if (Nup.isNup(dump)) {
+            String selector = Nup.versionSelector(version);
+            Nup n = Nup.open(Nup.holder(dump, selector));
+            Nup.Pkg pkg = n.find(selector);
+            long title = Long.parseUnsignedLong(id, 16);
+            if (pkg == null || pkg.titleId != title && !(pkg.kind == Nup.UPDATE && pkg.titleId == (title | 0x800)))
+                throw new IOException("The package title ID differs from the program ID.");
+            Nup.Node meta = n.lookup(pkg, "exefs/main.npdm");
+            if (meta == null || meta.dir || meta.size > (4L << 20)) throw new IOException("Invalid or missing exefs/main.npdm.");
+            npdm = n.read(meta, -1);
+            for (Nup.Node node : n.children(n.dir(pkg.exefsDir))) if (!node.dir) names.add(node.name);
+            label = n.gameMeta().title;
+        } else {
+            File exe = new File(dir(dump, version), "exefs");
+            File meta = new File(exe, "main.npdm");
+            if (!meta.isFile() || meta.length() > (4L << 20)) throw new IOException("Invalid or missing exefs/main.npdm.");
+            npdm = java.nio.file.Files.readAllBytes(meta.toPath());
+            File[] files = exe.listFiles(File::isFile);
+            if (files == null) throw new IOException("Cannot read " + exe);
+            for (File file : files) names.add(file.getName());
+        }
+        if (!Pack.programId(npdm, "main.npdm").equals(id)) throw new IOException("The selected version belongs to another title.");
+        java.nio.ByteBuffer header = java.nio.ByteBuffer.wrap(npdm).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        long aciOffset = Integer.toUnsignedLong(header.getInt(0x70)), aciSize = Integer.toUnsignedLong(header.getInt(0x74));
+        if (aciOffset < 0x80 || aciSize < 0x18 || aciOffset + aciSize > npdm.length) throw new IOException("Invalid ACI0 section in main.npdm.");
+        if ((npdm[0xc] & 1) == 0) throw new IOException("This program uses 32-bit instructions. The Android host requires AArch64.");
+        if (label == null) {
+            int end = 0x20;
+            while (end < 0x30 && npdm[end] != 0) end++;
+            label = new String(npdm, 0x20, end - 0x20, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        for (String name : names) {
+            if (name.equals("main.npdm")) continue;
+            if (name.isEmpty() || name.contains("/") || name.contains("\\") || name.equals(".") || name.equals(".."))
+                throw new IOException("Invalid ExeFS file name.");
+            boolean module = name.matches("main|rtld|sdk|subsdk[0-9]");
+            byte[] head = BuildCheck.mod(dump, String.valueOf(version), name).head(module ? 0x100 : 4);
+            if (!module) {
+                if (java.util.Arrays.equals(head, new byte[]{'N', 'S', 'O', '0'}))
+                    throw new IOException("Unsupported ExeFS module " + name);
+                continue;
+            }
+            if (head.length < 0x100) throw new IOException("Truncated NSO header in " + name);
+            String build = BuildCheck.nsoBuildId(head, name);
+            if (build.substring(0, 32).matches("0+")) throw new IOException("Missing build ID in " + name);
+            if (modules.put(name, build) != null) throw new IOException("Duplicate ExeFS module " + name);
+        }
+        if (!modules.containsKey("main")) throw new IOException("The selected version has no main NSO.");
+        return Profile.register(dump, id, label, version, modules);
     }
 
     /** A version's main build ID (32 hex digits, lower case), null when it cannot be read */

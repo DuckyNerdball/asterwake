@@ -47,8 +47,8 @@ def pct(xs, p):   # nearest-rank percentile
     s = sorted(xs); return s[min(len(s) - 1, max(0, math.ceil(p / 100 * len(s)) - 1))]
 
 
-def frames(tsv, t0, t1):
-    """The per-frame rows of one run (frame / @name / value), the frames whose @t_s lies in [t0, t1): frame time, on-screen interval, GPU time"""
+def frame_rows(tsv):
+    """Read a timing capture keyed by frame number. Later GPU/display rows can refer to earlier frames."""
     rows = {}
     with open(tsv, errors='replace') as fh:
         for ln in fh:
@@ -56,7 +56,12 @@ def frames(tsv, t0, t1):
             if len(c) != 3 or not c[1].startswith('@'): continue
             try: rows.setdefault(int(c[0]), {})[c[1]] = float(c[2])
             except ValueError: continue
-    sel = [r for f, r in sorted(rows.items()) if '@t_s' in r and t0 <= r['@t_s'] < t1]
+    return rows
+
+
+def frames(tsv, t0, t1):
+    """The frame time, on-screen interval and GPU time of frames whose @t_s lies in [t0, t1)."""
+    sel = [r for f, r in sorted(frame_rows(tsv).items()) if '@t_s' in r and t0 <= r['@t_s'] < t1]
     ft = [r['@frame_ms'] for r in sel if r.get('@frame_ms', 0) > 0]
     shown = [r['@presented_ms'] for r in sel if r.get('@presented_ms', 0) > 0]
     gpu = [r['@gpu_ms'] for r in sel if r.get('@gpu_ms', -1) >= 0]

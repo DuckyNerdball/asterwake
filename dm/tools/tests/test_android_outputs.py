@@ -69,7 +69,7 @@ class ShaderResultsInAppStorage(unittest.TestCase):
         self.assertIn('xlate = j.results(this)', s)
         self.assertIn('PackEngine.setenv("DMSH_VK_RESULTS", xlate.getPath())', s)
         job = (SRC.parent / 'Job.java').read_text(encoding='utf-8')
-        self.assertIn('Outputs.results(dir(), c.getNoBackupFilesDir(), titleId())', job)
+        self.assertIn('Outputs.results(dir(), c.getNoBackupFilesDir(), cacheKey())', job)
         ondevice = (SRC.parent / 'Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('j.deleteResults(a)', ondevice, "Delete working files deletes them too")
 

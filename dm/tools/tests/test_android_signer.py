@@ -51,10 +51,10 @@ class Stamp(unittest.TestCase):
 
     def test_build_id(self):
         """Home's build identifier and the overlay's build tag come from one function: the tag is the app's name and the identifier"""
-        self.assertEqual(self.java('build', 0, '0.1.1-test', '4a150670aa', '-', 'android-launcher-2'),
-                         'launcher-2@4a15067|Banana Native test · launcher-2@4a15067')
-        self.assertEqual(self.java('build', 0, '0.1.1', 'unknown', '+dirty', 'int'), 'int@unknown+dirty|Banana Native test · int@unknown+dirty')
-        self.assertEqual(self.java('build', 1, '0.1-release', '6a6448d123', '-', 'main'), '0.1 · 6a6448d|' + TAG)
+        self.assertEqual(self.java('build', 0, '0.1.1-test', '4a150670aa', '-', 'android-launcher-2', 'Asterwake OOT Test'),
+                         'launcher-2@4a15067|Asterwake OOT Test · launcher-2@4a15067')
+        self.assertEqual(self.java('build', 0, '0.1.1', 'unknown', '+dirty', 'int', 'Banana Native test'), 'int@unknown+dirty|Banana Native test · int@unknown+dirty')
+        self.assertEqual(self.java('build', 1, '0.1-release', '6a6448d123', '-', 'main', 'Banana Native'), '0.1 · 6a6448d|' + TAG)
 
     def test_short_id(self):
         other = hashlib.sha256(b'x').hexdigest()

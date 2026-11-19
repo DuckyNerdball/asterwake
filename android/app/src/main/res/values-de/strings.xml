@@ -1363,4 +1363,27 @@
     <string name="thor_lower_screen_default">Die gewohnte App auf dem unteren Bildschirm anzeigen.</string>
     <string name="building_pipelines">Pipelines erstellen · %1$s</string>
     <string name="compiling_shaders">Shader kompilieren · %1$s</string>
+    <string name="prepare_generated_ready">Vorbereitet · Kompatibilität ungeprüft</string>
+    <string name="prepare_generated_split_missing">Für diese Version müssen alle Shader gescannt werden. Bereite sie aus dem importierten Dump vor.</string>
+    <string name="prepare_gpu">GPU wird vorbereitet</string>
+    <string name="prepare_gpu_handoff">Spiel wird gestartet · Warte auf GPU-Cache</string>
+    <string name="prepare_gpu_wait_game">Die GPU-Vorbereitung wird fortgesetzt, sobald du das Spiel schließt</string>
+    <string name="prepare_gpu_failed">Die optionale GPU-Vorbereitung wurde nicht abgeschlossen. Du kannst jetzt spielen oder die Vorbereitung erneut versuchen.</string>
+    <string name="err_imported_pack_mismatch">Dieses Paket passt nicht zur importierten Version und ihren Modulen. Bereite diesen Dump erneut vor.</string>
+    <string name="prepare_imported_changed">Der importierte Build hat sich geändert. Füge diesen Dump erneut hinzu.</string>
+    <string name="prepare_imported_profile_missing">Das Profil des importierten Builds fehlt. Füge diesen Dump erneut hinzu.</string>
+    <string name="prepare_imported_full_required">Dieser Build muss vollständig vorbereitet werden.</string>
+    <string name="prepare_imported_rewrite_profile_missing">Beim Umschreiben des Codes wurde das für diesen Build erzeugte Profil nicht veröffentlicht.</string>
+    <string name="prepare_imported_incomplete_shader_scan">Der Scan hat die Shader-Eingabedaten nicht vollständig bereitgestellt.</string>
+    <string name="compute_cache_report">Während der Frame-Verarbeitung erstellte Compute-Pipelines · %1$s Cachetreffer · %2$s Cache-Fehlzugriffe · %3$s unbekannt · %4$s Bildvarianten · %5$s ms Erstellungszeit · %6$s fehlgeschlagen</string>
+    <string name="compute_tile">Offline-Compute · %1$s</string>
+    <string name="source_ready">Shader vorbereitet · 100 %</string>
+    <string name="source_incomplete">Shader-Vorbereitung unvollständig</string>
+    <string name="loading_shaders">Shader laden · %1$s</string>
+    <string name="compute_empty">Diese Bibliothek enthält keine Compute-Pipelines</string>
+    <string name="compute_checkpoint">Offline-Compute · %1$s · %2$s von %3$s gespeichert</string>
+    <string name="compute_paused">Compute pausiert · %1$s</string>
+    <string name="pipelines_ready">Vorbereitung abgeschlossen · 100 %</string>
+    <string name="pipelines_incomplete">Pipeline-Vorbereitung unvollständig</string>
+    <string name="pipelines_unsaved">Pipelines bereit · Cache konnte nicht gespeichert werden</string>
 </resources>

@@ -76,7 +76,7 @@ DM_FPS	developer	Performance			text			both
 DM_FPS_DECOUPLE	developer	Performance			text			both							
 DM_FPS_HOLD	developer	Performance			text			both							
 DM_FPS_HOLD60	developer	Performance			text			both							
-DM_FPS_LIMIT	advanced	Performance	Frame rate cap		toggle			game		Game settings > Frame rate cap					
+DM_FPS_LIMIT	advanced	Performance	Presentation frame limit	Frame timing varies while the game is running above the desired rate.	choice	15 fps=15;20 fps=20;30 fps=30;40 fps=40;45 fps=45;60 fps=60	Game pacing	game	A lower cap can slow games that advance time once per frame.						live
 DM_FPS_PATIENCE	developer	Performance			text			both							
 DM_FPS_PIN	developer	Performance			text			both							
 DM_FPS_RETRY	developer	Performance			text			both							
@@ -378,6 +378,7 @@ DM_RESOURCE_SHADERS	internal	Diagnostics			text			both						Mac or iOS only
 DM_RESOURCE_TITLE	developer	Game			text			both							
 DM_RESOURCE_VERSION	developer	Game			text			both							
 DM_RES_CHECK	developer	Diagnostics			text			both							
+DM_REWRITE_EMBEDDED	internal	Packing			text			both						Set by the importer	
 DM_REWRITE_J	developer	Game			text			both							
 DM_ROMFS	internal	Diagnostics			text			both						Mac or iOS only	
 DM_ROMFS_OVERLAY	developer	Diagnostics			text			both							
@@ -404,6 +405,7 @@ DM_SHADER_SAMPLE_SEED	developer	Packing			number	0..2147483647		both
 DM_SHAKE_G	internal	Game			text			both						Mac or iOS only	
 DM_SHARED_FONT	developer	Diagnostics			text			both							
 DM_SHARED_FONT_EXT	developer	Diagnostics			text			both							
+DM_SHARED_PATCHES_ONLY	internal	Packing			text			both						Set by the importer	
 DM_SHOW_FPS	internal	Performance			text			both						Mac or iOS only	
 DM_SLOWFRAME	developer	Diagnostics			text			both							
 DM_SPIN	developer	Performance			text			both							
@@ -474,6 +476,7 @@ DM_VK_CHUNK	developer	Graphics			text			both
 DM_VK_CHUNK_PASS	developer	Graphics			text			both							
 DM_VK_CLASSIC_RP	advanced	Performance	Classic render passes		toggle			game		Game settings > Classic render passes					
 DM_VK_COALESCE_PCT	developer	Graphics			text			both							
+DM_VK_CRASH_TRACE	developer	Diagnostics			text			both							
 DM_VK_CS_ASYNC	developer	Graphics			text			both							
 DM_VK_CS_SHARED_OVER	developer	Diagnostics			text			both							
 DM_VK_DEVICE_FAULT	developer	Graphics			text			both							
@@ -573,6 +576,7 @@ DM_VK_IMG_RESERVE_MB	developer	Memory			text			both
 DM_VK_IMG_RETYPE	developer	Memory			text			both							
 DM_VK_IMG_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_IMG_UPGRADE	developer	Memory			text			both							
+DM_VK_IMPORT_PROGRESS	internal	Packing			text			both						Set by the importer	
 DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game settings > Instanced draws					
 DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both							
 DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game settings > Shaders while playing					

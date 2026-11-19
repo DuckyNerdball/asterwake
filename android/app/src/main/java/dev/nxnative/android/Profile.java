@@ -16,12 +16,16 @@ import java.util.Map;
  * A game this APK runs: its profile (dm/games/&lt;title ID&gt;) was compiled into a host of its own, libnxhost_&lt;title ID&gt;.so (build.gradle nxGames,
  * src/main/cpp/CMakeLists.txt), and what the launcher needs of it comes from build.gradle as BuildConfig.NX_PROFILES: one line per game, tab-separated: title ID,
  * name, the shader count Prepare translates, the shader inputs digest, the builds (game.tsv build rows, "version module=build ID …", ';' between builds), and, when the APK has them, the readiness rows (the profile's readiness.tsv: "level|fact|min|what", ';' between rows: Readiness.parseReqs), its status row (playable or bring-up; dm/games/README.md "Readiness rows"), the shader delta rows (vk_delta.tsv's "from" rows: "version=count", ',' between them), its "stamp" rows ("version:old SHA-256:new SHA-256", ';' between them), what Game resolution sets (resolutionEnv), the RomFS checks (romfsChecks), the GPU timestamp mode (gpuTs), the default Game resolution (window), whether the game is paced or skips late frames (decoupled, frameSkip: "1" or "skip"), dynamic resolution (drs), the default frame limit (fpsLimit) and whether the game's DLSS runs on the host's stand-in (dlss), and, after the vegetation flag and the option rows, the 3D scene overlays (scenes), the Resolution presets (presets), the Speedhack's layers (skipLayers) and the recommended settings (recommend).
- * A game without a profile here cannot run in this APK (its host has no profile for it): the launcher says so instead of starting it.
+ * Unlisted Switch 2 imports use the generic host. Their minimal launcher records and generated shader inputs are persisted per build in app-private storage.
  * No Android classes: the JVM test (android/app/src/jvmtest) runs it on the Mac.
  */
 final class Profile {
     final String titleId, name, shaderInputs, builds, reqs, status;
     final int shaderTotal;
+    boolean generated;
+    static volatile File registry;
+    String buildKey;
+    File gamesDir;
     String delta = "";   // the shader delta manifest's "from" rows: "version=shaders to translate", ',' between them (ShaderLibs.toTranslate)
     String stamp = "";   // its "stamp" rows: "version:old SHA-256:new SHA-256", ';' between them (ShaderLibs.restamp)
     String resolution = "";   // what Game resolution sets (build.gradle resolutionOf): "window", "scale:<choice>=<scale>/<console|handheld>,…" or "" (nothing: not offered)
@@ -44,7 +48,7 @@ final class Profile {
     boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
     static boolean switch2(String id) { return id != null && id.startsWith("0400"); }
     boolean prepareOnImport(long version) {
-        return switch2(titleId) && buildMap().containsKey(version);
+        return generated || switch2(titleId) && buildMap().containsKey(version);
     }
     String cameraAspects = "";   // game.tsv aspect rows (build.gradle aspectsOf): "21:9,4:3", ',' between them; picture shapes the host's own 3D camera patch follows, with no module variant (Game settings › Aspect ratio)
     String variants = "";   // game.tsv variant rows (build.gradle variantsOf): "<name>=<label>", ',' between them; a native 4:3 mod is "43=4:3" (Game settings › Aspect ratio)
@@ -539,19 +543,137 @@ final class Profile {
         return all;
     }
 
-    /** This APK's profile of a title ID, null when it has none */
-    static Profile of(String titleId) {
+    static Profile curated(String titleId) {
         for (Profile p : all()) if (p.titleId.equals(titleId)) return p;
         return null;
+    }
+
+    /** Only registration after an actual import makes the generic host available for this title. */
+    static Profile of(String id) {
+        Profile p = curated(id);
+        if (p != null || !canGenerate(id)) return p;
+        File title = new File(registry, id);
+        try {
+            String name = new String(Files.readAllBytes(new File(title, "title").toPath()), StandardCharsets.UTF_8);
+            return provisional(id, name, "", null);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static boolean canGenerate(String id) {
+        return registry != null && id != null && id.matches("0400[0-9A-F]{12}");
+    }
+
+    /** A stable path component for this version and its exact module set. Pack manifests store the first 16 bytes of each NSO ID. */
+    static String buildKey(long version, Map<String, String> modules) {
+        if (version < 0 || !modules.containsKey("main")) return null;
+        StringBuilder identity = new StringBuilder();
+        for (Map.Entry<String, String> module : new java.util.TreeMap<>(modules).entrySet()) {
+            String id = module.getValue();
+            if (!module.getKey().matches("main|rtld|sdk|subsdk[0-9]") || id == null || !id.matches("[0-9a-f]{32}([0-9a-f]{32})?")) return null;
+            identity.append(module.getKey()).append('=').append(id, 0, 32).append('\n');
+        }
+        return version + "-" + digest(identity.toString());
+    }
+
+    private static String digest(String value) {
+        try {
+            byte[] bytes = java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder key = new StringBuilder();
+            for (byte b : bytes) key.append(String.format(Locale.ROOT, "%02x", b & 255));
+            return key.toString();
+        } catch (java.security.NoSuchAlgorithmException e) { throw new AssertionError(e); }
+    }
+
+    static String dumpKey(File dump, String id) {
+        if (!canGenerate(id) || curated(id) != null) return null;
+        File record = new File(new File(registry, id), "dump-" + digest(dump.getAbsolutePath()));
+        try {
+            String key = new String(Files.readAllBytes(record.toPath()), StandardCharsets.US_ASCII);
+            return gamesDir(id, key) == null ? null : key;
+        } catch (IOException e) { return null; }
+    }
+
+    static File gamesDir(String id, String key) {
+        if (!canGenerate(id) || key == null || !key.matches("[0-9]+-[0-9a-f]{64}")) return null;
+        return new File(new File(new File(registry, id), key), "games");
+    }
+
+    private static Profile provisional(String id, String name, String builds, File games) {
+        String inputs = "";
+        int total = 0;
+        if (games != null) {
+            File stamp = new File(new File(games, id), "split.tsv");
+            try {
+                Map<String, String> rows = new LinkedHashMap<>();
+                for (String line : Files.readAllLines(stamp.toPath(), StandardCharsets.US_ASCII)) {
+                    String[] row = line.split("\t", -1);
+                    if (row.length == 2) rows.put(row[0], row[1]);
+                }
+                if (id.equalsIgnoreCase(rows.get("game")) && rows.getOrDefault("inputs", "").matches("[0-9a-f]{12}")) {
+                    total = Integer.parseInt(rows.getOrDefault("count", "0"));
+                    if (total > 0) inputs = rows.get("inputs");
+                }
+            } catch (IOException | NumberFormatException e) {
+                // The split publishes its marker last. It may still be preparing or need a retry.
+            }
+        }
+        Profile p = new Profile(id, name, Math.max(total, 0), inputs, builds, "", "bring-up");
+        p.generated = true;
+        p.gamesDir = games;
+        p.buildKey = games == null ? null : games.getParentFile().getName();
+        return p;
+    }
+
+    static Profile forBuild(String id, String key) {
+        Profile p = curated(id);
+        if (p != null) return p;
+        File games = gamesDir(id, key);
+        if (games == null) return null;
+        try {
+            List<String> data = Files.readAllLines(new File(games.getParentFile(), "import.tsv").toPath(), StandardCharsets.UTF_8);
+            if (data.size() != 2) return null;
+            return provisional(id, data.get(0), data.get(1), games);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static Profile register(File dump, String id, String name, long version, Map<String, String> modules) throws IOException {
+        if (curated(id) != null) return curated(id);
+        String key = buildKey(version, modules);
+        File games = gamesDir(id, key);
+        if (games == null) throw new IOException("Invalid title or module build IDs");
+        StringBuilder row = new StringBuilder().append(version);
+        for (Map.Entry<String, String> entry : new java.util.TreeMap<>(modules).entrySet())
+            row.append(' ').append(entry.getKey()).append('=').append(entry.getValue());
+        File build = games.getParentFile();
+        Files.createDirectories(build.toPath());
+        String label = name == null || name.trim().isEmpty() ? id : name.replaceAll("[\\p{Cntrl}]", " ").trim();
+        writeRegistry(new File(build, "import.tsv"), label + "\n" + row + "\n");
+        writeRegistry(new File(build.getParentFile(), "dump-" + digest(dump.getAbsolutePath())), key);
+        writeRegistry(new File(build.getParentFile(), "title"), label);
+        return provisional(id, label, row.toString(), games);
+    }
+
+    private static void writeRegistry(File file, String value) throws IOException {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        if (file.isFile() && java.util.Arrays.equals(Files.readAllBytes(file.toPath()), bytes)) return;
+        java.nio.file.Path tmp = Files.createTempFile(file.getParentFile().toPath(), ".import-", ".tmp");
+        try {
+            Files.write(tmp, bytes);
+            Files.move(tmp, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
     /** The default game (the first): the graphics self-test runs its host */
     static Profile first() { return all().get(0); }
 
     /**
-     * Why this APK cannot run a title, in one plain sentence (null when it has its profile). Nothing inside this app can fix it (the host has the profile compiled in),
-     * so the sentence says what to get and no button offers Prepare or Retry. name: the game's name when known (a pack's, a job's), else null. The title IDs this app
-     * runs are in Settings › About
+     * Why the launcher cannot select a host for this title. Add game registers a validated unlisted Switch 2 build before calling this method.
      */
     static String missing(String titleId, String name) {
         if (of(titleId) != null) return null;

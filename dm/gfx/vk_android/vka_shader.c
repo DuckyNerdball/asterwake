@@ -13,6 +13,7 @@
 #include "game_profile.h"
 #include "vka_spvpatch.h"
 #include "vka_layerreq.h"
+#include "vka_cachefile.h"
 #include "plat/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +22,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <time.h>
+#include "vka_mixed_binding.h"
 
 static vka_shlib g_lib; static int g_lib_state;   // 0 not tried, 1 loaded, -1 none
 static int g_lib_empty; static dmsh_vk_header g_lib_empty_h;   // no library in the pack: an empty one played, every shader from the run-time layer (lib_load)
@@ -426,9 +428,17 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
     }
     return w;
 }
-static VkShaderModule spv_module_(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp) {
+static VkShaderModule spv_module_(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, dmsh_vk_bind *legacy, int deferred) {
+    if (deferred && !legacy) return VK_NULL_HANDLE;
     size_t nb = 0; uint32_t *w = lib_words(L, e, m, &nb, err, errn);
     if (!w) { *why = err; return VK_NULL_HANDLE; }
+    if (legacy) {
+        int fixed = vka_mixed_bindings(w, nb / sizeof *w, legacy, e->bind_count);
+        static _Atomic unsigned reports;
+        if (fixed && atomic_fetch_add(&reports, 1) < 32)
+            VLOG("shader %016llx: recovered %d uniform-buffer texture bindings with separate samplers", (unsigned long long)key, fixed);
+    }
+    if (deferred) { free(w); return VK_NULL_HANDLE; }
     if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
     prep_words(e, key, &w, &nb);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
@@ -437,7 +447,7 @@ static VkShaderModule spv_module_(const vka_shlib *L, const dmsh_vk_entry *e, co
     if (r) { snprintf(err, errn, "vkCreateShaderModule %d (variant %u of %016llx)", r, m->variant, (unsigned long long)key); *why = err; return VK_NULL_HANDLE; }
     return mod;
 }
-static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn) { return spv_module_(L, e, m, key, why, err, errn, NULL); }
+static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn) { return spv_module_(L, e, m, key, why, err, errn, NULL, NULL, 0); }
 // An instanced variant (vka_draw.c's instanced runs): the base module with the uniform block at `binding` read at data[i + d] (vka_spv_instance), made from the
 // library's SPIR-V; the caller caches it. VK_NULL_HANDLE (the reason logged a few times) when the shader cannot take it
 VkShaderModule vka_shader_inst_module(vka_shader *s, uint32_t binding, uint32_t loc) {
@@ -719,19 +729,24 @@ int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask) {
 }
 // A new shader of key from L (not in the table yet)
 static vka_shader *make_new(const vka_shlib *L, uint64_t key) {
-    vka_shader *s = calloc(1, sizeof *s); if (!s) return NULL;
-    s->key = key; s->lib = L;
     const dmsh_vk_entry *e = vka_shlib_find(L, key);
+    const dmsh_vk_bind *binds = e ? vka_shlib_binds(L, e) : NULL;
+    size_t copy_bytes = 0;
+    for (unsigned i = 0; e && i < e->bind_count; i++)
+        if (vka_mixed_candidate(&binds[i])) { copy_bytes = e->bind_count * sizeof *binds; break; }
+    vka_shader *s = calloc(1, sizeof *s + copy_bytes); if (!s) return NULL;
+    dmsh_vk_bind *legacy = copy_bytes ? memcpy(s + 1, binds, copy_bytes) : NULL;
+    s->key = key; s->lib = L;
     const char *why = NULL; char err[256] = "";
     if (!e) why = "not in the shader library";
     else {
-        s->e = e; s->b = vka_shlib_binds(L, e); s->chash = vka_shlib_entry_hash(L, e);
+        s->e = e; s->b = legacy ? legacy : binds; s->chash = vka_shlib_entry_hash(L, e);
         why = refusal(L, e);
         const dmsh_vk_module *m = why ? NULL : vka_shlib_module(L, e, DMSH_VK_MOD_BASE);
         if (!why && !m) why = "no base module";
         memset(s->fcomp, 0xf, sizeof s->fcomp);
-        if (m && V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) {}   // drawn through compute: its converted modules are made at its first draw (vka_memu.c)
-        else if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module_(L, e, m, key, &why, err, sizeof err, e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL);
+        int deferred = V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS); // converted at first draw, with the same binding records
+        if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module_(L, e, m, key, &why, err, sizeof err, e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, legacy, deferred);
         if (!why && e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_CLAIM", 1)) {   // memory writes: made once per primitive (vka_spv_gs_claim)
             char e2[256] = ""; s->gs_fx = gs_words(s, NULL, NULL, e2, sizeof e2);
             if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);
@@ -792,6 +807,18 @@ int vka_shader_variant_key(uint64_t key) {
 }
 #include "vka_pwshader.inc"
 
+// A decoded source program names its stages, but contains no attachment or vertex state.
+int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment) {
+    if (!lib_ready() || g_lib_empty) return 0;
+    const dmsh_vk_entry *vs = vka_shlib_find(&g_lib, vertex), *fs = vka_shlib_find(&g_lib, fragment);
+    if (!vs || !fs || vs->stage != DMSH_VK_STAGE_VS || fs->stage != DMSH_VK_STAGE_FS) return 0;
+    vka_shader *sh[VKA_NSTAGE] = {0};
+    sh[0] = vka_shader_make(&g_lib, vertex);
+    sh[1] = vka_shader_make(&g_lib, fragment);
+    vka_layout layout;
+    return sh[0] && sh[1] && vka_layout_of(sh, 0, &layout);
+}
+
 // The pipeline cache's stamp (vka_pso.c, vka_pckeep.h): key's entry in the game's library as a hash of its bytes (vka_shlib_entry_hash); with no library (the empty one),
 // its entry in the run-time layer mapped now (lib_load maps an earlier run's before the cache opens). 0 = not there, or no library. With a real library the layer's
 // shaders are not counted, as before (its layer is mapped only at the first poll, after the cache opened)
@@ -842,6 +869,72 @@ int vka_shlib_check_all(const vka_shlib *L) {
          n, made, refused, nolayout, cs, csfail, (now_ns() - t0) / 1e9);
     vka_pso_save(1);
     return (int)(nolayout + csfail);
+}
+
+// Import uses a separate process with its per-build cache lease held. No surface, draws,
+// guest memory or title-specific recipe is needed for an unspecialized compute pipeline.
+// Graphics and binding-mask specializations remain exact-state work learned during play.
+extern int plat_maps_count(int *max);
+static int import_has_room(void) {
+    FILE *f = fopen("/proc/meminfo", "r"); char line[128]; unsigned long long kb = 0;
+    while (f && fgets(line, sizeof line, f))
+        if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1) break;
+    if (f) fclose(f);
+    int max = 0, maps = plat_maps_count(&max);
+    // Import has no waiting frame: leave the same memory reserve as background prewarm.
+    return kb >= (unsigned long long)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048) * 1024 && max > 0 && maps < max * 3 / 4;
+}
+// Publish the cursor only after the corresponding driver cache is durable. The play
+// lease may end this process between any two shaders, including during a checkpoint.
+static int compute_cursor_save(const char *path, uint64_t id, unsigned done, unsigned total, unsigned skipped) {
+    char record[120];
+    int n = snprintf(record, sizeof record, "1 %016llx %u %u %u\n", (unsigned long long)id, done, total, skipped);
+    return vka_cache_replace(path, record, (size_t)n) != 0;
+}
+
+__attribute__((visibility("default"))) int nxhost_vk_prepare_compute(void) {
+    vka_fp_host("vk-import");
+    if (!vka_init() || !lib_ready() || g_lib_empty) return -1;
+    unsigned total = 0, made = 0, failed = 0, skipped = 0; int partial = 0;
+    for (unsigned i = 0; i < g_lib.h->entry_count; i++) total += g_lib.ent[i].stage == DMSH_VK_STAGE_CS;
+    const char *progress = getenv("DM_VK_IMPORT_PROGRESS");
+    int accepted;
+    uint64_t identity = vka_compute_cache_id(&accepted);
+    unsigned resume = 0, ordinal = 0;
+    FILE *mark = accepted && progress ? fopen(progress, "r") : NULL;
+    if (mark) {
+        unsigned long long id; unsigned done, count, unused;
+        if (fscanf(mark, "1 %llx %u %u %u", &id, &done, &count, &unused) == 4 &&
+                id == identity && count == total && done <= total && unused <= done) {
+            resume = done; skipped = unused; made = done - unused;
+        }
+        fclose(mark);
+    }
+    if (progress && !compute_cursor_save(progress, identity, resume, total, skipped)) return -3;
+    VLOG("import GPU preparation: starting at %u/%u verified compute pipelines", resume, total);
+    for (unsigned i = 0; i < g_lib.h->entry_count; i++) {
+        const dmsh_vk_entry *e = &g_lib.ent[i];
+        if (e->stage != DMSH_VK_STAGE_CS || ++ordinal <= resume) continue;
+        if (!import_has_room()) { partial = 1; break; }
+        vka_shader *sh[VKA_NSTAGE] = {0}; sh[5] = vka_shader_make(&g_lib, e->key);
+        vka_layout layout;
+        int result = sh[5] && vka_layout_of(sh, 1, &layout) ? vka_prepare_compute_pipeline(sh[5], &layout) : -1;
+        if (result > 0) made++;
+        else if (result < 0) failed++;
+        else skipped++;
+        if ((made + failed + skipped) % 25 == 0) {
+            VLOG("import GPU preparation: %u/%u compute pipelines, %u failed", made + failed + skipped, total, failed);
+        }
+        if (progress && !failed && ordinal % 100 == 0 &&
+                (!vka_pso_checkpoint() || !compute_cursor_save(progress, identity, ordinal, total, skipped))) return -3;
+    }
+    int saved = !made || vka_pso_checkpoint();
+    if (progress && saved && !failed)
+        saved = compute_cursor_save(progress, identity, made + skipped, total, skipped);
+    VLOG("import GPU preparation: %u/%u compute pipelines made, %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
+         made, total, failed, skipped, partial, saved);
+    vka_compute_report_log();
+    return failed ? -2 : !saved ? -3 : partial ? 1 : 0;
 }
 
 // ---------- Programs ----------

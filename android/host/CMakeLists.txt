@@ -103,27 +103,45 @@ target_include_directories(dav1d PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dav1d_confi
 target_compile_options(dav1d PRIVATE -O2 -w -fvisibility=hidden)
 target_compile_definitions(dav1d PRIVATE _GNU_SOURCE)
 
-# One host: target <tgt> with the profile of <game> compiled in. The game profile header, as dm/host/Makefile makes it (game.py header), goes into gen/<game>
+# A named host compiles its title profile. The generic host loads the selected pack at runtime. The game profile header, as dm/host/Makefile makes it (game.py header), goes into gen/<game>
 function(nxhost_add tgt game)
   set(GAME_H ${GEN}/${game}/game_profile.h)
-  add_custom_command(OUTPUT ${GAME_H}
-    COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py header ${game} ${GAME_H}
-    DEPENDS ${ROOT}/dm/games/${game}/game.tsv ${ROOT}/dm/games/game.py
-    COMMENT "game profile ${game}")
-  # The profile's prewarm seed list (vk_prewarm.bin, when it has one) as bytes for the Vulkan replay (vka_pso.c pw_load; dm/gfx/vk_android/vka_pwlist.h). A target that runs at
-  # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
-  set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
-  add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
-  add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H})
-  set(EDIT_FILE ${ROOT}/dm/games/${game}/shader_edits.bin)
-  if(EXISTS "${EDIT_FILE}")
-    set(EDIT_ASM ${GEN}/${game}/profile_edits.S)
-    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/profile_edits.S.in" "${EDIT_ASM}" @ONLY)
-    set_source_files_properties("${EDIT_ASM}" PROPERTIES OBJECT_DEPENDS "${EDIT_FILE}")
-    target_sources(${tgt} PRIVATE "${EDIT_ASM}")
-    target_compile_definitions(${tgt} PRIVATE NX_PROFILE_EDITS=1)
+  set(sources ${HOST_C})
+  if(game STREQUAL "generic")
+    # Game-specific Android files register observation gates in their constructors.
+    # Only the common platform interface belongs in the shared host.
+    list(REMOVE_ITEM sources ${HOST_ANDROID_C})
+    list(APPEND sources ${HOST}/android/aac_android.c ${HOST}/android/input_android.c
+                        ${HOST}/android/input_map.c ${HOST}/android/jni_android.c)
   endif()
-  add_dependencies(${tgt} ${tgt}_seed)
+  add_library(${tgt} SHARED ${sources} ${GFX_C} ${ASM_OUT} ${GAME_H})
+  if(game STREQUAL "generic")
+    set(defaults ${CMAKE_CURRENT_SOURCE_DIR}/generic)
+    add_custom_command(OUTPUT ${GAME_H}
+      COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py generic-header ${defaults} ${GAME_H}
+      DEPENDS ${defaults}/game.tsv ${ROOT}/dm/games/game.py)
+    target_sources(${tgt} PRIVATE ${defaults}/generic_profile.c)
+    target_compile_definitions(${tgt} PRIVATE DM_GENERIC_HOST=1)
+    target_include_directories(${tgt} PRIVATE ${defaults})
+  else()
+    add_custom_command(OUTPUT ${GAME_H}
+      COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py header ${game} ${GAME_H}
+      DEPENDS ${ROOT}/dm/games/${game}/game.tsv ${ROOT}/dm/games/game.py
+      COMMENT "game profile ${game}")
+    # The profile's prewarm seed list (vk_prewarm.bin, when it has one) as bytes for the Vulkan replay (vka_pso.c pw_load; dm/gfx/vk_android/vka_pwlist.h). A target that runs at
+    # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
+    set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
+    add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
+    set(EDIT_FILE ${ROOT}/dm/games/${game}/shader_edits.bin)
+    if(EXISTS "${EDIT_FILE}")
+      set(EDIT_ASM ${GEN}/${game}/profile_edits.S)
+      configure_file("${CMAKE_CURRENT_SOURCE_DIR}/profile_edits.S.in" "${EDIT_ASM}" @ONLY)
+      set_source_files_properties("${EDIT_ASM}" PROPERTIES OBJECT_DEPENDS "${EDIT_FILE}")
+      target_sources(${tgt} PRIVATE "${EDIT_ASM}")
+      target_compile_definitions(${tgt} PRIVATE NX_PROFILE_EDITS=1)
+    endif()
+    add_dependencies(${tgt} ${tgt}_seed)
+  endif()
   target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
   target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
@@ -139,6 +157,7 @@ function(nxhost_add tgt game)
 endfunction()
 
 if(NX_GAMES)
+  nxhost_add(nxhost_generic generic)
   foreach(g ${NX_GAME_LIST})
     if(NOT g MATCHES "^[0-9A-F]+$" OR NOT EXISTS ${ROOT}/dm/games/${g}/game.tsv)
       message(FATAL_ERROR "NX_GAMES: ${g} is not a profile in dm/games")

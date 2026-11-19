@@ -56,7 +56,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('runLayer ? LayerGuard.dropCovered(layerRoot, hostLib, id) : 0', ga); self.assertIn('ShaderLibs.hostLibrary(', ga)
         sp = (main / 'SidePanel.java').read_text(encoding='utf-8')
         self.assertIn('Advanced › Shaders while playing', sp); self.assertNotIn('CheckBox', sp[sp.index('private void shaderRows'):sp.index('private void general')]); self.assertIn('layerShown()', sp)
-        self.assertIn('new LayerWatch(this, titleId(), root,', ga)   # the layer folder itself (LayerWatch no longer adds shader_layer to it)
+        self.assertIn('new LayerWatch(this, titleId(), layerRoot,', ga)   # the layer folder itself (LayerWatch no longer adds shader_layer to it)
+        self.assertIn('layer.profile(runProfileKey);', ga)
         self.assertIn('"--max-bytes"', svc); self.assertIn('LayerWatch.pauseReason(this, ', svc); self.assertIn('LayerPending.markerText(', svc); self.assertIn('LayerPending.BUILDING', svc)
         self.assertIn('Integer.toString(procs)', svc)
         for f in ('GameSettings', 'MainActivity', 'Folders', 'PackUi', 'FrontendLaunch'):   # the rules that decide Play read the switch
@@ -200,11 +201,13 @@ class Pending(unittest.TestCase):
         self.assertLess(lw.index('LayerStatus.shown('), lw.index('if (LayerStatus.buildDue('), 'the label is decided before, and apart from, the build condition')
         self.assertNotIn('LayerStatus.shown', ga.split('private void layerShow')[0])
         show = ga.split('private void layerShow(String text)')[1].split('private void skipShow')[0]
-        overlay = (main / 'Overlay.java').read_text(encoding='utf-8')
+        with (main / 'Overlay.java').open(encoding='utf-8') as source:
+            overlay = source.read()
         self.assertIn('Compiling shaders', show)
         self.assertIn('stats.tick(layerMessage)', ga)
         self.assertIn('Native.prepareProgress()', overlay)
-        self.assertIn('Building pipelines', overlay)
+        self.assertIn('R.string.building_pipelines', overlay)
+        self.assertEqual(javatext.english()[0]['building_pipelines'], 'Building pipelines · %1$s')
         self.assertIn('line(s, layerMessage)', overlay)
         self.assertNotIn('overlayItem', show)
         self.assertIn('Prefs.layerLabel(act, w)', (main / 'SidePanel.java').read_text(encoding='utf-8'))

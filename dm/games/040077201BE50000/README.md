@@ -2,6 +2,10 @@
 
 A Switch 2 game: update v458752 (display version 1.3.3), SDK 20.5.26 built for the Switch 2 (`Ounce`), NVN2. The engine's namespace is `phx`, its platform layer `Aurora` (`WindApplication`); PhysX 5.2 and NPLN for online play. Modules `main`, `subsdk0` (CUDA), `sdk`; `subsdk1` (NGX) is shipped but `main` imports nothing from it. **Plays on the Mac** (M4 Pro, 48 GB): title, attract mode, menus, a lesson and Air Ride races from start to the results screen, on Floria Fields and other courses (the course is random), with scripted input and sound on. It holds 57 to 60 fps in races after the first run, at about 10 GB resident. No IPA has been built, and a player has not yet played it through a window on this build.
 
+## Android preview
+
+On a 16 GB AYN Thor with the bundled Turnip driver, Floria Fields ran from the menu through the finish and results. Further testing reproduced a menu crash and a dark strip on grass near the cave exit. The tested settings use bilinear upscaling with the game shader's output transfer, whole graphics pipelines, submission boundaries after 96 draws where a pass allows, and file-backed texture pools. The normal import prepares the 1.3.3 build with 3,805 observed pipeline recipes. New areas can still compile more.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -49,9 +53,16 @@ Moving objects get their ambient light from eight values per object in a storage
 - One key for the two forms of the Opus decoder: a crash at the first decoder finalized.
 - [Whether a vibration device is mounted](../../../docs/reference/services.md#whether-a-vibration-device-is-mounted): a crash soon after boot in a run with a window, not in the headless runs.
 - `nfp`'s extended application area.
-- `nvnTextureBuilderGetViewOffset`, `nvnTextureViewCompare`, `nvnBlendStateSetAdvancedNormalizedDst`.
+- A warm run opened a 968 MiB driver cache and checkpointed it after two pipelines. Android later recorded a foreground low-memory exit. [Driver cache loading and checkpoint memory](../../../docs/reference/memory.md#private-memory-during-driver-cache-loading-and-checkpoint-writes-android)
+- [Texture view comparison and builder offsets](../../../docs/reference/nvn-objects.md#texture-view-comparison-and-builder-offsets). The game also calls `nvnBlendStateSetAdvancedNormalizedDst`.
+
+## Android on Adreno 740
+
+On Turnip v27 the title menu, attract mode and Floria Fields can render, with incorrect lighting and long frame stalls. In one unattended title-screen test the demo reached the riders on the course, then Vulkan reported device loss at frame 532. The startup warmup checked 1,255 previously recorded pipeline configurations in 1.4 seconds on the same run. An earlier launch instead stopped on a CPU read at address `0x88` after the VP9 decoder started. The failure sites are distinct, and a shared cause has not been established.
 
 ## Open
+
+The Thor's completed offline pass checked 8,092 base compute programs. The next menu launch crashed again at the same CPU instruction. In a separate race, the driver reported 44 frame-thread compute cache misses and 1 hit before device loss at frame 1,274. The frame thread spent 13.37 seconds inside those 45 driver calls. During startup, 742 compute creations from recorded recipes reported cache hits. The GPU trace captured 502 submitted operations after its last confirmed completion, leaving the faulting operation unresolved. See [offline pipeline layout matching](../../../docs/reference/rendering.md#offline-compute-pipelines-missed-the-gameplay-cache-on-android).
 
 - A crash seen once in dozens of runs, in a run slowed by another game on the same GPU: the game's own wait at `main+0x2ecff24` (`ldarb` on a thread object at +0x285, in a loop that sleeps between reads) read an alias page just unmapped, right after `[mem] alias region mapped` fell. Not caused by the host's page protection, which does not unmap; whether the host unmaps earlier than Horizon would is not known.
 - The 12x12 cube the vertex shader mixes with the probe values holds 4 to 27 with `tex_flush_upload`, and read zeros without it.

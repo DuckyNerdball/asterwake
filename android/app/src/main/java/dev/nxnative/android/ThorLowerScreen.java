@@ -15,8 +15,8 @@ public final class ThorLowerScreen extends Activity {
     private static GameActivity game;
     private static ThorLowerScreen lower;
 
-    static boolean supported(String titleId) {
-        return "0400486024DEC000".equals(titleId) && "AYN Thor".equals(android.os.Build.MODEL);
+    static boolean supported() {
+        return "AYN Thor".equals(android.os.Build.MODEL);
     }
 
     static void showFor(GameActivity owner) {

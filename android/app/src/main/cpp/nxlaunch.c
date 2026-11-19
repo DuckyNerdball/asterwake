@@ -53,6 +53,7 @@ void nxhost_motion_sens(float factor);
 #pragma weak nxhost_audio_interrupt
 #pragma weak nxhost_audio_route_changed
 #pragma weak nxhost_fps
+#pragma weak nxhost_game_present
 #pragma weak nxhost_overlay_set
 #pragma weak nxhost_overlay_state
 #pragma weak nxhost_framegen_set
@@ -417,6 +418,7 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_lifecycle(JNIEnv *env, j
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_paused(JNIEnv *env, jclass cls) { (void)env; (void)cls; return nxhost_paused ? nxhost_paused() : -1; }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_audioInterrupt(JNIEnv *env, jclass cls, jboolean on) { (void)env; (void)cls; if (nxhost_audio_interrupt) nxhost_audio_interrupt(on); }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_audioRouteChanged(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (nxhost_audio_route_changed) nxhost_audio_route_changed(); }
+JNIEXPORT jlong JNICALL Java_dev_nxnative_android_Native_gamePresent(JNIEnv *env, jclass cls) { (void)env; (void)cls; return nxhost_game_present ? (jlong)nxhost_game_present() : 0; }
 
 // The overlay's frame rate (nxhost_fps): fills out (base fps, output fps, frame time ms, frame generation state, images per game frame, GPU ms a frame or -1); false = stale or not in this host
 JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_fps(JNIEnv *env, jclass cls, jfloatArray out) {
@@ -625,6 +627,27 @@ void nxhost_drs_set(int min_pct, int max_pct);   // probe.c: Donkey Kong Bananza
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_drsSet(JNIEnv *env, jclass cls, jint lo, jint hi) { (void)env; (void)cls; if (nxhost_drs_set) nxhost_drs_set(lo, hi); }
 // The in-game panel's Upscaler rows (SidePanel, GameUpscaler.shown): whether the running game dispatched a network DM_VK_NDSR can replace; -1 when this host cannot say
 #pragma weak nxhost_ndsr_status
+extern int nxhost_vk_prepare_compute(void);
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_prepareCompute(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return nxhost_vk_prepare_compute();
+}
+extern void nxhost_compute_feedback(uint64_t values[6]);
+JNIEXPORT jlongArray JNICALL Java_dev_nxnative_android_Native_computeCacheReport(JNIEnv *env, jclass cls) {
+    (void)cls;
+    uint64_t values[6];
+    nxhost_compute_feedback(values);
+    jlong result[6];
+    for (unsigned i = 0; i < 6; i++) result[i] = (jlong)values[i];
+    jlongArray array = (*env)->NewLongArray(env, 6);
+    if (array) (*env)->SetLongArrayRegion(env, array, 0, 6, result);
+    return array;
+}
+extern int nxhost_source_progress(void);
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_sourceProgress(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return nxhost_source_progress();
+}
 extern int nxhost_prepare_progress(void) __attribute__((weak));
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_prepareProgress(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;

@@ -100,7 +100,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         setShowWhenLocked(true);
         setTurnScreenOn(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        // This game's own host (libnxhost_<title ID>.so, with its profile compiled in): a game this APK has no profile for gets a sentence, not a crash
+        // Named profiles load their compiled host. Surveyed games use the shared host.
         String id = String.valueOf(getIntent().getStringExtra("title_id"));
         // The run's exit record and the uncaught-exception handler (ExitWatch): first, so even a failure below reaches the launcher's notice. A new record only for a new run
         ExitWatch.game(this, id, getIntent().getStringExtra("name"), saved == null && !hostRunning);
@@ -114,6 +114,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         FrameLayout root = new FrameLayout(this);
         rootView = root;
         SurfaceView surface = new SurfaceView(this);
+        if (ThorLowerScreen.supported()) thorGameSurface = surface;
         surface.getHolder().addCallback(this);
         root.addView(surface);
         // The log's last lines (tail()): bottom left, one block only as high as its text, so it stays clear of the build tag in the corner above
@@ -199,7 +200,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // The host starts once per process. A screen created again while it runs (Android recreated the activity: "Don't keep activities", a font or language
         // change while in the background) takes its window over; a screen restored into a new process (Android ended the old one while it was in the background)
         // has no game to show: the game was stopped, and the user starts it again
-        if (hostRunning) attach();
+        if (hostRunning) {
+            stats.offline = ComputeProgress.forBuild(this, id, runProfileKey);
+            attach();
+        }
         else if (saved == null) start();
         else {
             String why = ExitWatch.restoredCause(this);   // what Android said about the end, told here once (the launcher does not tell it again)
@@ -294,6 +298,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** The last DM_VK_DRIVER= line of the run's environment (null: none, the system driver): which driver runs, for the notice's log line */
     private static String runDriverLine;
     private FrameLayout rootView;
+    private SurfaceView thorGameSurface;
+    private long lastWindowPresent = -1, nextWindowSample;
+    private void refreshThorWindow() {
+        if (thorGameSurface == null) return;
+        if (!resumedNow || stopped || paused || !thorGameSurface.isShown() || !thorGameSurface.getHolder().getSurface().isValid()) {
+            lastWindowPresent = -1;
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now < nextWindowSample) return;
+        nextWindowSample = now + 1000;
+        long presented = Native.gamePresent();
+        // The Thor checks the fullscreen Activity window's frame stats. The SurfaceView's
+        // window drawing punches the transparent viewport through to the separate Vulkan layer.
+        if (lastWindowPresent >= 0 && presented > lastWindowPresent) thorGameSurface.invalidate();
+        lastWindowPresent = presented;
+    }
     private final Runnable skipRun = this::skipTick;
     private void skipTick() {
         if (skipShown || rootView == null) return;
@@ -318,6 +339,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // else DM_TEMP/shader_layer), whether the host started with the layer (Prefs.layerBuild at the start: the host reads DM_VK_LAYER once, so a later change of the switch is for the next start),
     // and whether the game started with a shader library
     private static java.io.File layerRoot;
+    private static String runProfileKey;
     private static boolean runLayer, runLibrary;
     /** The library the game plays when a sample kept it (ShaderLibs.kept): the layer verifies what is played against it (LayerWatch.keep), null otherwise */
     private static java.io.File runKept;
@@ -326,8 +348,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private void layerStart() {
         if (layer != null) { layer.stop(); layer = null; }
         if (!runLayer) return;   // Shaders while playing was off at the start (Game settings): the host has DM_VK_LAYER=0, nothing is requested; the in-game panel's switch is for the next start
-        java.io.File root = layerRoot != null ? layerRoot : new java.io.File(getExternalFilesDir(null), "temp/" + titleId() + "/" + LayerDir.TEMP_NAME);   // (DM_TEMP: the app's external files, as the host gets it)
-        layer = new LayerWatch(this, titleId(), root, this::layerShow);
+        layer = new LayerWatch(this, titleId(), layerRoot, this::layerShow);
+        layer.profile(runProfileKey);
         layer.keep(runKept, titleId());
         layer.start();
         if (seedDump != null) layer.seed(seedDump, seedVersion);   // a first start with no library: the starter set is built while the title loads
@@ -372,6 +394,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * views show them only while the present does not (not yet drawn, DM_VK_OVERLAY=0, a failure), the top-right one set again only when its text changed
      */
     private void fpsTick() {
+        refreshThorWindow();
         if (stopped || paused) { ui.postDelayed(this::fpsTick, 2000); return; }   // nothing to show: no readings (thermal, battery, the host's counters) while suspended
         boolean on = overlayOn();
         CharSequence t = on ? stats.tick(layerMessage) : null, g = on && Prefs.overlayItem(this, "tag") ? tag.getText() : null;
@@ -571,6 +594,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (lang != null) env.add(lang);
         env.addAll(Users.env(this));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
         if (ThorProfile.tuned(this, id)) ThorProfile.addDefaults(env);
+        else if (ThorProfile.kirbyTuned(this, id)) ThorProfile.addKirbyDefaults(this, id, env);
         return gpuNote;
     }
     private boolean installingThorDriver;
@@ -585,11 +609,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (ThorProfile.needsDriver(this, id)) {
             installingThorDriver = true;
             overlay.setText(Tx.s(R.string.thor_preparing_driver));
+            overlay.setVisibility(View.VISIBLE);
             new Thread(() -> {
-                try { ThorProfile.installDriver(this); }
+                try { ThorProfile.ensureDriver(this, id); }
                 catch (IOException err) {
                     android.util.Log.e("nxnative", "Bundled driver preparation failed", err);
-                    ui.post(() -> overlay.setText(Tx.s(R.string.err_cannot_start_reason, err.getMessage())));
+                    ui.post(() -> {
+                        if (!isFinishing() && !isDestroyed()) fail(Tx.s(R.string.err_cannot_start_reason, err.getMessage()));
+                    });
                     return;
                 }
                 ui.post(() -> {
@@ -769,8 +796,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         File files = getExternalFilesDir(null);
         try {
             Pack pack = Pack.read(packDir);
+            runProfileKey = Native.configure(pack);
             String romfs = pack.romfsPath(game);   // a folder's RomFS folder, or <file>.nup:<selector>/romfs (NUP.md)
             if (romfs == null) throw new IOException(Nup.isNup(game) ? game.getName() + " has no " + pack.romfsSelector() + " with a RomFS" : "no RomFS in " + game);
+            File temp = mkdirs(GpuCacheLease.cacheDirectory(files, id, runProfileKey));
+            if (!takeGpuCache(GpuCacheLease.scope(getNoBackupFilesDir(), id, runProfileKey))) return;
+            stats.offline = ComputeProgress.read(ComputeProgress.file(this, temp, id));
             if (readinessHold(id)) return;   // after the pack's own checks (a missing pack says so first), before the save is locked or anything is written
             // A .nup used where it is (PickedNup): the host gets a descriptor of it, fd:<n>/<name>, wherever it would get the file's path (DM_ROMFS, the add-on links);
             // it stays open for this process's life, and the host duplicates it for each image it opens (nup_image.h)
@@ -791,7 +822,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // the save is the application's: a program pack (a Switch 2 Edition's program 1, its pack.tsv's application row) keeps the game's save, as on the console;
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
             String saveId = pack.application.isEmpty() ? id : pack.application;
-            File save = saveDir(files, game, saveId), temp = mkdirs(new File(files, "temp/" + id)), root = mkdirs(new File(files, "root"));
+            File save = saveDir(files, game, saveId), root = mkdirs(new File(files, "root"));
             // The DLC links live in internal app storage: the external files folder is shared storage (FUSE), which refuses symbolic links (errno not yet confirmed on a phone; a refused link is now a [RED] line), so
             // every link failed there and no game saw its DLC (docs/reference/packing.md "DLC links in shared storage"). Their targets stay where they are
             File aoc = aocLinks(mkdirs(new File(getFilesDir(), "aoc/" + id)), game, pack, nupFd);
@@ -885,6 +916,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             controls.setAspect(picAspect);
             controls.setPicture(runStretch = stretch, runPictureSize = picSize);
             String[] args = {"nxhost", packDir.getPath()};
+            nativeStartAttempted = true;
             int r = Native.start(args, env.toArray(new String[0]), log.getPath(), files.getPath());
             if (r != 0) throw new IOException("the host did not start (" + r + (r == -1 ? ": a start was already tried in this process" : "") + ")");
             // Rumble (Game settings, Settings) once the host has its environment and the log (Native.start): its DM_RUMBLE / DM_RUMBLE_GAIN are read then, and the
@@ -900,7 +932,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     + ", pack " + packDir);
             Native.note("[nxlaunch] save: " + save + " (" + saveHow + ")" + (saveNote != null ? "; " + saveNote : ""));
             if (cheatNote != null) Native.note(cheatNote);
-            Native.note("nxnative " + BuildConfig.VERSION_NAME + " (" + BuildConfig.NX_COMMIT + "), host libnxhost_" + id + ".so; " + name + " " + id + " version " + pack.version);
+            Native.note("nxnative " + BuildConfig.VERSION_NAME + " (" + BuildConfig.NX_COMMIT + "), host libnxhost_" + Native.host() + ".so; " + name + " " + id + " version " + pack.version);
             Native.note("device " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), " + Build.SUPPORTED_ABIS[0]
                     + "; game " + game + "; pack " + packDir);
             if (envProblem != null) Native.note("[RED] env.txt: " + envProblem);
@@ -952,8 +984,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     boolean layerShown() { return ShaderLibs.layerCovers(titleId(), null); }
     String layerLine() {
-        if (layer == null || !runLayer) return LayerStatus.panelLine(false, runLibrary, 0, 0, null, false);
-        return LayerStatus.panelLine(true, runLibrary, layer.built(), layer.pending(), layer.pausedReason(), layer.gaveUp());
+        String shaders = layer == null || !runLayer ? LayerStatus.panelLine(false, runLibrary, 0, 0, null, false)
+                : LayerStatus.panelLine(true, runLibrary, layer.built(), layer.pending(), layer.pausedReason(), layer.gaveUp());
+        String warm = stats.pipelineDetails();
+        if (warm != null) shaders += "\n" + warm;
+        if (stats.offline != null) {
+            shaders += "\n" + stats.offline.detail();
+            if (stats.offline.done < stats.offline.total) shaders += "\n" + Tx.s(R.string.prepare_gpu_wait_game);
+        }
+        long[] cache = Native.computeCacheReport();
+        if (cache != null && (cache[0] + cache[1] + cache[2] + cache[5]) > 0) {
+            java.text.NumberFormat integer = java.text.NumberFormat.getIntegerInstance();
+            shaders += "\n" + Tx.s(R.string.compute_cache_report, integer.format(cache[0]), integer.format(cache[1]),
+                    integer.format(cache[2]), integer.format(cache[3]), integer.format(Math.round(cache[4] / 1e6)), integer.format(cache[5]));
+        }
+        return shaders;
     }
 
     /** Whether the running game takes live switches (DM_CTL): the in-game panel says "applies at the next start" otherwise */
@@ -1044,6 +1089,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * this game's host (the next Play of another game would land in it, Native.load) and the save's lock
      */
     private void fail(String why) {
+        releaseUnstartedGpu();
         new AlertDialog.Builder(this).setTitle(Tx.s(R.string.err_cannot_start_name, getIntent().getStringExtra("name"))).setMessage(why)
                 .setPositiveButton(android.R.string.ok, (d, w) -> end()).setCancelable(false).show();
     }
@@ -1065,6 +1111,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * The game itself is left as it is: onStop has suspended it
      */
     @Override protected void onDestroy() {
+        releaseUnstartedGpu();
         if (layer != null) { layer.stop(); layer = null; }
         TextInput.gone(this);
         UserPicker.gone(this);
@@ -1093,6 +1140,41 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // ---- The save's lock (SaveStore.Lock on <save>.lock): taken before the save is recovered and kept while this process lives, so a backup or restore of this save
     // never runs beside the game (SaveUi asks SaveStore.inUse); the process ending releases it ----
     private static SaveStore.Lock saveLock;
+    private static GpuCacheLease gpuCacheLease;
+    private static boolean nativeStartAttempted;
+    private boolean waitingForGpu;
+
+    private void releaseUnstartedGpu() {
+        if (!nativeStartAttempted && gpuCacheLease != null) {
+            gpuCacheLease.close();
+            gpuCacheLease = null;
+            waitingForGpu = false;
+            ui.removeCallbacks(gpuRetry);
+        }
+    }
+
+    private final Runnable gpuRetry = this::resumeWhenGpuFree;
+
+    private boolean takeGpuCache(File scope) throws IOException {
+        if (gpuCacheLease == null) gpuCacheLease = new GpuCacheLease(scope);
+        if (gpuCacheLease.tryPlay()) return true;
+        if (!waitingForGpu) {
+            waitingForGpu = true;
+            overlay.setText(Tx.s(R.string.prepare_gpu_handoff));
+            ui.postDelayed(gpuRetry, 80);
+        }
+        return false;
+    }
+
+    private void resumeWhenGpuFree() {
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            if (!gpuCacheLease.tryPlay()) { ui.postDelayed(gpuRetry, 80); return; }
+            waitingForGpu = false;
+            start();
+        } catch (IOException e) { fail(e.getMessage()); }
+    }
+
     private static File saveLocked;
 
     private static synchronized void holdLock(File save) throws IOException {
@@ -1297,6 +1379,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** The in-game panel's Pause */
     void pause() {
         if (!started || paused) return;
+        lastWindowPresent = -1;
         paused = true;
         Native.lifecycle(4);
         Native.motionStop();
@@ -1357,7 +1440,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onStart() {
         super.onStart();
-        if (ThorLowerScreen.supported(titleId())
+        if (ThorLowerScreen.supported()
                 && Prefs.of(this).getBoolean(Prefs.gameKey("quiet_lower_screen", titleId()), true)) {
             ThorLowerScreen.showFor(this);
         }
@@ -1387,6 +1470,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private boolean resumedNow;
     @Override protected void onPause() {
         resumedNow = false;
+        lastWindowPresent = -1;
         if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
         super.onPause();
     }
@@ -1404,7 +1488,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override public void surfaceCreated(SurfaceHolder h) { Native.setSurface(h.getSurface()); }
     // The replay letterboxes the game's 16:9 picture into the window (vka_present.c); TouchControls gives the host that rectangle (nxhost_touch_layout) with its own size
     @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { Native.setSurface(h.getSurface()); }
-    @Override public void surfaceDestroyed(SurfaceHolder h) { Native.setSurface(null); }
+    @Override public void surfaceDestroyed(SurfaceHolder h) { lastWindowPresent = -1; Native.setSurface(null); }
 
     private static boolean gamepad(int source) {
         return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK

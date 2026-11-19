@@ -950,12 +950,24 @@ NVN(nvnTextureViewSetTarget, void, NVNtextureView *v, NVNtextureTarget t) { VW(v
 NVN(nvnTextureViewGetLayers, NVNboolean, const NVNtextureView *v, int *min, int *n) {
     const view_t *o = (const view_t *)v; *min = o->min_layer; *n = o->nlayers; return o->set_layers;
 }
+// SetDefaults zeroes the view, and setters update the presence bits and their values together.
+NVN(nvnTextureViewCompare, NVNboolean, const NVNtextureView *a, const NVNtextureView *b) {
+    return memcmp(a, b, offsetof(view_t, _rsv)) == 0;
+}
+static ptrdiff_t texture_view_offset(const nvn_texdesc *desc, const view_t *view, uint64_t layer_size) {
+    if (!view) return 0;
+    uint64_t level = view->set_levels ? nvn_tex_level_offset(desc, view->base_level) : 0;
+    return (ptrdiff_t)(level + (view->set_layers ? view->min_layer * layer_size : 0));
+}
 NVN(nvnTextureGetViewOffset, ptrdiff_t, const NVNtexture *t, const NVNtextureView *v) {
-    const tex_t *o = CTX(t); const view_t *w = (const view_t *)v;
-    if (!w) return 0;
-    uint64_t off = w->set_levels ? nvn_tex_level_offset(&o->d, (unsigned)w->base_level) : 0;
-    if (w->set_layers) off += (uint64_t)w->min_layer * o->L.layer_size;
-    return (ptrdiff_t)off;
+    const tex_t *texture = CTX(t);
+    return texture_view_offset(&texture->d, (const view_t *)v, texture->L.layer_size);
+}
+NVN_NOPROTO(nvnTextureBuilderGetViewOffset, ptrdiff_t, const NVNtextureBuilder *b, const NVNtextureView *v) {
+    const tex_builder_t *builder = (const tex_builder_t *)b;
+    nvn_texlayout layout;
+    nvn_tex_layout(&builder->d, &layout);
+    return texture_view_offset(&builder->d, (const view_t *)v, layout.layer_size);
 }
 // CPU texture read (NVN ReadTexels): for packaged textures the pool memory is the ground truth (de-layout and read directly); GPU-written textures are read back from the MTLTexture (nvn_mtl.m)
 static void read_texels(const tex_t *o, const view_t *v, const NVNcopyRegion *r, uint8_t *dst, ptrdiff_t row, ptrdiff_t img) {

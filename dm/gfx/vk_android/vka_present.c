@@ -832,6 +832,8 @@ static VkFormat present_fmt(const pq_item *it, const vka_img *im) {
                                       (unsigned long long)it->t.serial, it->t.d.format, wf.vk, im->f.vk);
     return w;
 }
+static _Atomic uint64_t g_last_game_present;
+uint64_t nxhost_game_present(void) { return atomic_load_explicit(&g_last_game_present, memory_order_relaxed); }
 static int present_one(const pq_item *it) {
     if (!g_surf || vka_hung()) return 0;
     { static int rw = -1; int w = rot_wanted(); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_recreate = 1; } rw = w; }
@@ -995,6 +997,8 @@ static int present_one(const pq_item *it) {
     r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, g_fr[k].fence);
     uint64_t th1 = now_ns();
     VkResult pr = r ? r : vk.vkQueuePresentKHR(V.q, &pi);
+    if (it->ticket && (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR))
+        atomic_store_explicit(&g_last_game_present, it->ticket, memory_order_relaxed);
     vka_qhold_add(0, th1 - th0); vka_qhold_add(1, now_ns() - th1);
     pthread_mutex_unlock(&V.qmu);
     g_fr[k].held = im;

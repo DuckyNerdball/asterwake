@@ -11,6 +11,11 @@ module_t *g_mod; int g_nmod;                            // host symbols that cra
 void svc_thread_dump(void) {}
 int dm_guest_as_contains(uintptr_t address) { (void)address; return 0; } // Tests use host-thread stacks.
 void dm_vi_layer_crop(int c[4]) { c[0] = c[1] = c[2] = c[3] = 0; }   // no vi layer crop in unit tests (hle_vi.c)
+// This fixture has no guest address space, display history or host frame limiter.
+uint64_t dm_guest_unmapped(uintptr_t address, size_t size) { (void)address; (void)size; return 0; }
+void dm_vi_frame_queued(uint64_t frame) { (void)frame; }
+int nxhost_fps_limit_get(void) { return 0; }
+int dm_fps_hold60(void) { return 0; }
 void crash_install(void);
 void nvn_present_config(int hz, int display_mode);
 #include <fcntl.h>
@@ -267,6 +272,34 @@ int main(void) {
     // A cube array's depth counts layer-faces, as in OpenGL: 12 = two cubes, the size of a 12-layer 2D array (it used to be read as 12 cubes, six times the storage)
     EXPECT("64x64 RGBA8 cube array of depth 12 = 2D array of 12 layers", tex_size3(NVN_TEXTURE_TARGET_2D_ARRAY, NVN_FORMAT_RGBA8, 64, 64, 12),
            tex_size3(NVN_TEXTURE_TARGET_CUBEMAP_ARRAY, NVN_FORMAT_RGBA8, 64, 64, 12));
+
+    {
+        NVNtextureBuilder tb;
+        P(nvnTextureBuilderSetDefaults)(&tb);
+        P(nvnTextureBuilderSetTarget)(&tb, NVN_TEXTURE_TARGET_2D_ARRAY);
+        P(nvnTextureBuilderSetSize3D)(&tb, 64, 64, 4);
+        P(nvnTextureBuilderSetFormat)(&tb, NVN_FORMAT_RGBA8);
+        P(nvnTextureBuilderSetLevels)(&tb, 3);
+        NVNtextureView view, other;
+        P(nvnTextureViewSetDefaults)(&view);
+        P(nvnTextureViewSetDefaults)(&other);
+        EXPECT("two default views compare equal", 1, P(nvnTextureViewCompare)(&view, &other));
+        P(nvnTextureViewSetLevels)(&view, 1, 1);
+        P(nvnTextureViewSetLayers)(&view, 2, 1);
+        EXPECT("different subresources compare unequal", 0, P(nvnTextureViewCompare)(&view, &other));
+        P(nvnTextureViewSetLayers)(&other, 2, 1);
+        P(nvnTextureViewSetLevels)(&other, 1, 1);
+        EXPECT("equal views set in different order", 1, P(nvnTextureViewCompare)(&view, &other));
+        P(nvnTextureViewSetFormat)(&other, NVN_FORMAT_RGBA8);
+        EXPECT("explicit view format differs from inherited format", 0, P(nvnTextureViewCompare)(&view, &other));
+        ptrdiff_t (*offset)(const NVNtextureBuilder *, const NVNtextureView *) =
+            (ptrdiff_t (*)(const NVNtextureBuilder *, const NVNtextureView *))gpa(&dev, "nvnTextureBuilderGetViewOffset");
+        const nvn_texdesc *desc = &((const tex_builder_t *)&tb)->d;
+        nvn_texlayout layout;
+        nvn_tex_layout(desc, &layout);
+        EXPECT("builder whole texture starts at zero", 0, offset(&tb, NULL));
+        EXPECT("builder mip and layer offset", nvn_tex_level_offset(desc, 1) + 2 * layout.layer_size, offset(&tb, &view));
+    }
 
     // A channel change on the same storage must survive the game's descriptor
     // deduplication. Exercise the public builder/init/compare API, including

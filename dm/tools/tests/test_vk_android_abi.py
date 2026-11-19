@@ -1,5 +1,6 @@
 """The Android Vulkan shader library ABI (dm/gfx/nvn/dmsh_abi_vk.h): the C structs have the sizes the build packs, every binding kind the build may write has a number,
 the library version header is current, and the SPIR-V rewrites keep a module valid. No game files needed; the spirv-val check is skipped without SPIRV-Tools."""
+import ast
 import re
 import shutil
 import struct
@@ -236,6 +237,51 @@ OpFunctionEnd
 '''
 
 
+# A guest handle in the fourth word of row 19. The legacy table drops its low address bit
+# and clamps element 39 to 31. These descriptor names are produced by BindlessToArray.
+DYNAMIC_UBO = """OpCapability Shader
+OpCapability SampledImageArrayDynamicIndexing
+%glsl = OpExtInstImport "GLSL.std.450"
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main"
+OpExecutionMode %main LocalSize 1 1 1
+OpName %tex "cp_t2da_cb4_0"
+OpName %mix "cp_t2da_cb196612_10568000"
+OpDecorate %tex DescriptorSet 0
+OpDecorate %tex Binding 11
+OpDecorate %mix DescriptorSet 0
+OpDecorate %mix Binding 12
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%u = OpTypeInt 32 0
+%f = OpTypeFloat 32
+%one = OpConstant %u 1
+%row = OpConstant %u 19
+%lane = OpConstant %u 3
+%limit = OpConstant %u 31
+%n = OpConstant %u 32
+%image = OpTypeImage %f 2D 0 1 0 1 Unknown
+%sampled = OpTypeSampledImage %image
+%table = OpTypeArray %sampled %n
+%pt = OpTypePointer UniformConstant %table
+%pe = OpTypePointer UniformConstant %sampled
+%tex = OpVariable %pt UniformConstant
+%mix = OpVariable %pt UniformConstant
+%main = OpFunction %void None %fn
+%label = OpLabel
+%a = OpShiftLeftLogical %u %row %one
+%b = OpShiftRightLogical %u %lane %one
+%elt = OpIAdd %u %a %b
+%i = OpExtInst %u %glsl UMin %elt %limit
+%p = OpAccessChain %pe %tex %i
+%t = OpLoad %sampled %p
+%q = OpAccessChain %pe %mix %i
+%t2 = OpLoad %sampled %q
+OpReturn
+OpFunctionEnd
+"""
+
+
 @unittest.skipUnless(shutil.which('spirv-as') and shutil.which('spirv-val'), 'SPIRV-Tools not installed')
 class Rewrites(unittest.TestCase):
     def module(self, text):
@@ -250,6 +296,56 @@ class Rewrites(unittest.TestCase):
             r = subprocess.run(['spirv-val', '--target-env', 'vulkan1.3', str(p)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             return subprocess.run(['spirv-dis', str(p)], capture_output=True, text=True).stdout if shutil.which('spirv-dis') else ''
+
+    def test_dynamic_ubo_reads_original_words(self):
+        m = self.module(DYNAMIC_UBO)
+        self.valid(m)
+        self.assertEqual(spv.pool_ubo_textures(m), 2)
+        self.valid(m)
+        resources = m.resources()
+        banks = {r['id']: r['name'] for r in resources if r['desc'] == spv.VK_UNIFORM_BUFFER}
+        words = [(banks[x[3]], tuple(m.consts[i][1][0] for i in x[4:])) for x in m.ins
+                 if x[0] & 0xffff == spv.OP_ACCESS_CHAIN and x[3] in banks]
+        self.assertEqual(words, [('cp_c4', (0, 19, 3)), ('cp_c4', (0, 19, 3)), ('cp_c2', (0, 86, 2))])
+        self.assertEqual(sum(x[0] & 0xffff == spv.OP_BITWISE_OR for x in m.ins), 1)
+        self.assertEqual(sorted((r['desc'], r['count']) for r in resources if r['id'] not in banks),
+                         [(spv.VK_SAMPLER, 0), (spv.VK_SAMPLED_IMAGE, 0)])
+        # Run the production reflection and binding placement. A runtime array reports count zero
+        # in SPIR-V, but the ABI describes its whole pool on set 1. The two UBOs stay on set 0.
+        tree = ast.parse((TOOLS / 'vk_android_build.py').read_text())
+        needed = {'classify', 'place'}
+        ns = {'abi': abi, 'spv': spv, 're': re, 'VK': vk_values(), 'BIND_RANGE': {'cs': 0}}
+        parts = [x for x in tree.body if ((isinstance(x, ast.FunctionDef) and x.name in needed) or
+                 (isinstance(x, ast.Assign) and isinstance(x.targets[0], ast.Name) and x.targets[0].id in ('SLOT_KINDS', 'POOL_SUFFIX')))]
+        exec(compile(ast.Module(body=parts, type_ignores=[]), 'vk_android_build.py', 'exec'), ns)
+        records = [ns['classify']('cs', r, {}, m) for r in resources]
+        ns['place']('cs', records, m)
+        kinds = {r['kind']: (r['set'],r['binding'],r['count']) for r in records}
+        self.assertEqual(kinds[abi.KIND_TEX_POOL], (1, 0, 1 << 20))
+        self.assertEqual(kinds[abi.KIND_SAMP_POOL], (1, 1, 1 << 12))
+        self.assertTrue(all(r['set'] == 0 for r in records if r['id'] in banks))
+        self.valid(m)
+        result = m.data()
+        self.assertEqual(spv.pool_ubo_textures(m), 0)
+        self.assertEqual(m.data(), result)
+
+    def test_ubo_pool_scope(self):
+        storage = DYNAMIC_UBO.replace('0 1 Unknown', '0 2 Rgba32f').replace('%sampled = OpTypeSampledImage %image\n', '').replace('%sampled', '%image')
+        for description, source in {
+                'storage image': storage,
+                'driver c2': DYNAMIC_UBO.replace('cb4_0', 'cb2_0').replace('cb196612_', 'cb196610_'),
+                'scalar descriptors': DYNAMIC_UBO.replace('%n = OpConstant %u 32', '%n = OpConstant %u 1'),
+                'buffer textures': DYNAMIC_UBO.replace('OpCapability Shader', 'OpCapability Shader\nOpCapability SampledBuffer')
+                                               .replace('2D 0 1 0 1', 'Buffer 0 0 0 1'),
+                'unknown index': DYNAMIC_UBO.replace('%elt = OpIAdd', '%elt = OpISub'),
+                'unrelated bindings': DYNAMIC_UBO.replace('cp_t2da_cb4_0', 'cp_something').replace('cp_t2da_cb196612_10568000', 'cp_other')
+        }.items():
+            with self.subTest(description):
+                m = self.module(source)
+                self.valid(m)
+                original = m.data()
+                self.assertEqual(spv.pool_ubo_textures(m), 0)
+                self.assertEqual(m.data(), original)
 
     def test_vertex_rewrites(self):
         m = self.module(VS)

@@ -54,7 +54,7 @@ final class Folders {
         File picked = p != null && isPackOf(new File(p), id) ? new File(p) : null;   // a picked folder that lost its pack is not looked at
         PackFind.Found f = find(a, picked, game, id);
         if (f != null) return f.dir;
-        return picked != null ? picked : oldDefault(a, game, id);
+        return picked != null && Profile.dumpKey(game, id) == null ? picked : oldDefault(a, game, id);
     }
 
     /**
@@ -68,7 +68,7 @@ final class Folders {
         String picked = Prefs.folder(a, "pack_" + g.titleId);
         if (picked != null && !new File(picked).exists()) pickedPack(a, g.titleId, null);   // a picked pack folder that is gone: the search below takes over
         File found = packFor(a, new File(g.gameDir), g.titleId);
-        String fix = GameFile.packFix(g.packDir, false, found != null && isPackOf(found, g.titleId) ? found.getPath() : null, AppStorage.pack(a, g.titleId).getPath());
+        String fix = GameFile.packFix(g.packDir, false, found != null && isPackOf(found, g.titleId) ? found.getPath() : null, AppStorage.pack(a, new File(g.gameDir), g.titleId).getPath());
         if (fix == null) return g;
         android.util.Log.i("nxnative", g.titleId + ": the pack folder " + g.packDir + " is gone; using " + fix);
         Game n = new Game(g.titleId, g.name, g.gameDir, fix, g.used);
@@ -103,14 +103,14 @@ final class Folders {
 
     /** PackFind over this game's candidates, with PackCheck.blocking as the judge of the code */
     static PackFind.Found find(Context a, File picked, File game, String id) {
-        List<File> c = PackFind.candidates(picked, AppStorage.pack(a, id), game, id, PackFind.volumeRoot(game));
-        return PackFind.best(c, id, Pack.isDump(game), p -> PackCheck.blocking(a, p, game), ShaderLibs.layerCovers(id, Prefs.layerEnv(a, id)));   // (a game the shader layer covers plays with no library of this version)
+        List<File> c = PackFind.candidates(picked, AppStorage.pack(a, game, id), game, id, PackFind.volumeRoot(game));
+        return PackFind.best(c, id, Pack.isDump(game), p -> PackCheck.blocking(a, p, game), Profile.dumpKey(game, id) == null && ShaderLibs.layerCovers(id, Prefs.layerEnv(a, id)));   // (a game the shader layer covers plays with no library of this version)
     }
 
     /** The app's packs/&lt;id&gt; when it holds this title's pack, else the older places beside the game (Pack.find) */
     private static File oldDefault(Context a, File game, String id) {
-        File app = AppStorage.pack(a, id);
-        return isPackOf(app, id) ? app : Pack.find(game, id);
+        File app = AppStorage.pack(a, game, id);
+        return isPackOf(app, id) ? app : Profile.dumpKey(game, id) == null ? Pack.find(game, id) : null;
     }
 
     private static boolean isPackOf(File dir, String id) {
@@ -212,8 +212,12 @@ final class Folders {
     /** Every list entry of this title uses the pack folder from now on */
     static void setPack(MainActivity a, String id, File pack) {
         List<Game> list = Game.load(a);
+        Profile profile = Pack.profileFor(pack, id);
+        Profile title = Profile.of(id);
+        if (title != null && title.generated && profile == null) return;
         for (int i = 0; i < list.size(); i++) {
             Game x = list.get(i);
+            if (profile != null && profile.generated && !profile.buildKey.equals(Profile.dumpKey(new File(x.gameDir), id))) continue;
             if (x.titleId.equals(id)) list.set(i, new Game(x.titleId, x.name, x.gameDir, pack.getPath()));
         }
         Game.save(a, list);

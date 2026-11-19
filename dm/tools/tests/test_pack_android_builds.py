@@ -23,6 +23,42 @@ def nso(path, build_id):
     path.write_bytes(b'NSO0' + bytes(0x3c) + bytes.fromhex(build_id) + bytes(0x10))
 
 
+class PackStarters(unittest.TestCase):
+    def test_registered_and_generic_profiles_require_every_module_and_version(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            title = '0400000000000001'
+            known = root / 'dm/games' / title
+            private = root / 'generated' / title
+            seed = known / 'prewarm'
+            out = root / 'pack'
+            seed.mkdir(parents=True)
+            private.mkdir(parents=True)
+            out.mkdir()
+            profile = f'title_id\t{title}\nbuild\tv7\t1.0\tmain={A}\tsdk={B}\n'
+            (known / 'game.tsv').write_text(profile)
+            (private / 'game.tsv').write_text(f'title_id\t{title}\n')
+            (seed / f'v7-{A}.keys').write_bytes(b'observed recipes')
+            ids = {'main': A, 'sdk': B}
+            with patch.object(pa, 'REPO', root):
+                pa.place_prewarm(pa.game.Game(known), out, 7, ids)
+                packed = out / 'vk_prewarm.keys'
+                self.assertEqual(packed.read_bytes(), b'observed recipes')
+                # In a universal APK a foreign starter has only its compact manifest and list.
+                (known / 'game.tsv').rename(seed / 'game.tsv')
+                game = pa.game.Game(private)
+                for version, modules in ((8, ids), (7, dict(ids, sdk=C)), (7, {'main': A}),
+                                         (7, dict(ids, subsdk0=C))):
+                    pa.place_prewarm(game, out, 7, ids)
+                    self.assertEqual(packed.read_bytes(), b'observed recipes')
+                    pa.place_prewarm(game, out, version, modules)
+                    self.assertFalse(packed.exists())
+                (seed / 'game.tsv').write_text(profile.replace(title, '0400000000000002'))
+                pa.place_prewarm(game, out, 7, ids)
+                self.assertFalse(packed.exists())
+
+
 class DumpModules(unittest.TestCase):
     G = Profile('main subsdk0 subsdk1 sdk', {'v0': {'display': '1.0.0', 'main': A, 'subsdk0': B, 'sdk': C},
                                              'v524288': {'display': '1.8.0', 'main': D, 'subsdk0': C, 'subsdk1': B, 'sdk': A}})

@@ -2,14 +2,17 @@ package dev.nxnative.android;
 
 import android.view.Surface;
 
+import java.io.File;
+import java.io.IOException;
+
 /**
  * libnxlaunch.so (src/main/cpp/nxlaunch.c), which forwards to the C interface of libnxhost.so (dm/host/android/input_android.h, dm/gfx/vk_android/vk_android.h).
- * Loaded only in the game and selftest processes, and only one game's pair per process: {@link #load} before any other call (each game has its own host,
- * libnxhost_&lt;title ID&gt;.so, with its profile compiled in, and its own shim libnxlaunch_&lt;title ID&gt;.so; the JNI names are the same in each).
+ * {@link #load} selects one pair per process. Named profiles use their title ID as the library suffix.
+ * Imported profiles use the generic pair and bind their pack before GPU readiness and game startup.
  * Each call does nothing (false, -1) in a host without that entry point.
  */
 final class Native {
-    private static String loaded;
+    private static String loaded, host;
 
     private Native() {}
 
@@ -17,16 +20,40 @@ final class Native {
     static synchronized void load(String titleId) {
         if (titleId.equals(loaded)) return;
         if (loaded != null) throw new IllegalStateException("this process runs the host of " + loaded + ", not " + titleId);
-        String why = Profile.missing(titleId, null);
-        if (why != null) throw new IllegalStateException(why);
+        Profile profile = Profile.of(titleId);
+        if (profile == null) throw new IllegalStateException(Profile.missing(titleId, null));
+        host = profile.generated ? "generic" : titleId;
         try {
-            System.loadLibrary("nxhost_" + titleId);
-            System.loadLibrary("nxlaunch_" + titleId);
+            System.loadLibrary("nxhost_" + host);
+            System.loadLibrary("nxlaunch_" + host);
         } catch (UnsatisfiedLinkError e) {
             throw new IllegalStateException("The host of " + titleId + " cannot be loaded: " + e.getMessage());
         }
         loaded = titleId;
     }
+
+    static String host() { return host; }
+
+    /** Validates a shared host's pack against its selected title before GPU readiness or opening a save. */
+    static String configure(Pack pack) throws IOException {
+        if (!"generic".equals(host)) return null;
+        if (!loaded.equals(pack.titleId)) throw new IOException("the pack title differs from the selected game");
+        if (!pack.application.isEmpty() || pack.program != 0) {
+            // A secondary program may share only its own application's save. Switch 2 editions can change the platform byte.
+            String app = pack.application;
+            if (!app.matches("(01|04)[0-9A-F]{12}00") || !app.regionMatches(2, loaded, 2, 12) ||
+                    pack.program == 0 || pack.program != Profile.program(loaded))
+                throw new IOException("the pack names an unrelated save application");
+        }
+        Profile profile = Profile.forBuild(loaded, pack.generatedKey());
+        if (profile == null || profile.buildKey == null) throw new IOException("the pack does not match an imported build");
+        String error = configureGeneric(new File(pack.dir, "game.tsv").getPath(), loaded, String.join(" ", pack.modules),
+                "v" + pack.version + "\t" + String.join("\t", pack.builds));
+        if (error != null) throw new IOException(error);
+        return profile.buildKey;
+    }
+
+    private static native String configureGeneric(String profilePath, String titleId, String modules, String build);
 
     /** Starts nxhost_main(args) on a thread with an 8 MB stack after setting env (KEY=VALUE) and sending stdout / stderr to logPath. 0 = started. */
     static native int start(String[] args, String[] env, String logPath, String cwd);
@@ -92,6 +119,7 @@ final class Native {
     /** The overlay's frame rate (nxhost_fps): out[0] game frames a second, out[1] images presented a second, out[2] the game's frame time in ms, out[3] frame generation
      *  (0 off, 1 generating, 2 on and not generating, -1 unavailable), out[4] images per game frame, out[5] GPU ms a game frame (-1: none). False when stale (no present for 2.5 s) or not in this host. */
     static native boolean fps(float[] out);
+    static native long gamePresent();
 
     /** The overlay's block for the present to draw into the game's images (nxhost_overlay_set): slot 0 top left (the build tag), 1 top right (the frame rate and the other items);
      *  px a direct buffer with an ARGB_8888 bitmap's pixels (stride bytes a row), null to empty the slot. False: the present does not draw it, the launcher's views show it */
@@ -177,6 +205,10 @@ final class Native {
     /** Whether the running game has dispatched a neural upscaler network that the Upscaler can replace (vka_draw.c nxhost_ndsr_status): 1 yes, 0 not yet, -1 this host cannot say */
     static native int ndsrStatus();
     static native int prepareProgress();
+    static native int sourceProgress();
+    static native long[] computeCacheReport();
+    /** Headless import pass: compute pipelines only, graphics need actual draw state. */
+    static native int prepareCompute();
     /** The skipped-work warning (vka_exec.c nxhost_skip_status): "<percent> <causes>" once the replay skipped a large share of the game's draws for causes of the GPU driver or for shaders missing from the pack, "" before or when it is off; SkipNotice reads it */
     static native String skipStatus();
 }

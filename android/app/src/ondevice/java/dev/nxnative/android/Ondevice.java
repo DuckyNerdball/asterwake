@@ -375,16 +375,44 @@ final class Ondevice {
         }
     }
 
-    /** Whether a game runs now (the :game process): the background code update waits for it, as the pack's code must not change under a running game */
-    private static boolean gameRunning(Context c) {
+    /** Android can restore a secondary Activity into a new :game process after the actual game dies.
+     * Only GameActivity starts a run record; the replacement's PID cannot keep the packer paused. */
+    static boolean gameRunning(Context c) {
         android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         List<android.app.ActivityManager.RunningAppProcessInfo> ps = am == null ? null : am.getRunningAppProcesses();
-        if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo p : ps) if (p.processName.endsWith(":game")) return true;
+        if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo p : ps) {
+            if ((c.getPackageName() + ":game").equals(p.processName)) {
+                java.util.Map<String, String> run = ExitWatch.read(c);
+                return Integer.toString(p.pid).equals(run.get("pid")) && "running".equals(run.get("state"));
+            }
+        }
         return false;
     }
 
     /** Whether a job (any game's) runs now, so a background shader update of another card waits for it (autoUpdate starts none while one is alive) */
     static boolean busy(MainActivity a) { return panel != null && panel.a == a && panel.alive(); }
+
+    /** Called by the ready tile's background check, including tiles for generated builds. */
+    static Job gpuRecheck(MainActivity a, Game g) {
+        File dump = new File(g.gameDir);
+        if (!gpuAccess(a, g.gameDir, g.packDir)) return null;
+        File f = Job.fileOf(DumpCheck.workOf(dump, g.titleId));
+        try {
+            Job j = f.isFile() ? Job.read(f) : null;
+            return j != null && g.titleId.equals(j.titleId())
+                    && GameList.samePath(g.gameDir, j.dump().getPath()) && GameList.samePath(g.packDir, j.pack().getPath())
+                    && j.homeGpuPass(a) ? j : null;
+        } catch (IOException e) { return null; }
+    }
+
+    private static boolean gpuAccess(Context c, String dump, String pack) {
+        return android.os.Environment.isExternalStorageManager()
+                || CopyPlan.inApp(AppStorage.root(c), dump) && CopyPlan.inApp(AppStorage.root(c), pack);
+    }
+
+    static void queueGpuRecheck(MainActivity a, Job j) {
+        if (panel != null && panel.a == a && !j.file.equals(panel.gpuSent)) panel.gpuQueue.put(j.file, j);
+    }
 
     /** The shader update job of this game's card (its dump and pack): the card's job when it has one, else the remembered job.json; null when none is for this game */
     static Job cardJob(MainActivity a, Game g) {
@@ -409,7 +437,9 @@ final class Ondevice {
     /** The progress of the job the card shows, 0..1, or -1 when no card shows (a tile's ring; MainActivity.workTick) */
     static float progress() {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
-        return j == null ? -1f : (float) j.overall();
+        if (j == null) return -1f;
+        if (j.gpuPhase()) return panel.compute == null ? -1f : panel.compute.total == 0 ? 1f : (float)panel.compute.done / panel.compute.total;
+        return (float)j.overall();
     }
 
     /** The tile ring's states (MainActivity.workTick): the job runs, waits to start (the ring goes round), is paused (heat, battery, the user), failed, or done */
@@ -429,7 +459,11 @@ final class Ondevice {
     }
 
     /** What the job is doing, in words (the card's state line) */
-    static String progressLine() { return panel == null ? "" : panel.status.getText().toString(); }
+    static String progressLine() {
+        if (panel == null) return "";
+        if (panel.compute != null) return Tx.s(R.string.compute_tile, panel.compute.percent());
+        return panel.status.getText().toString();
+    }
 
     /** The job's game name */
     static String jobName() { return panel != null && panel.job != null ? panel.job.name() : ""; }
@@ -504,6 +538,7 @@ final class Ondevice {
         final MainActivity a;
         final LinearLayout view, card;
         final TextView head, title, status, detail, tile;
+        ComputeProgress compute;
         final ProgressBar bar;
         final Button go, goOn, anyway, update, skip;
         final Ui.Details why;   // a failed job's technical part (the tool's error, the folders, the logs), closed by default
@@ -517,6 +552,8 @@ final class Ondevice {
         boolean bound, resumed;
         long resumedAt;
         Job job;
+        final java.util.Map<File, Job> gpuQueue = new java.util.LinkedHashMap<>();
+        File gpuSent, silentGpu;
         private String placedFor;   // which job (dump and pack) the list was last built for
         private String metaLine;   // the game's version and publisher from its .nup, shown before the state
         boolean jobAlive;   // the service said its worker runs this job
@@ -604,9 +641,11 @@ final class Ondevice {
 
         void resume() {
             resumed = true;
+            gpuSent = null;
             resumedAt = SystemClock.elapsedRealtime();
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, 0);   // 0: only while the service runs; never starts it
             tick();
+            if (job != null && job.interruptedGpuPass()) queueGpuRecheck(a, job);
         }
 
         void pause() {
@@ -630,7 +669,31 @@ final class Ondevice {
             if (!resumed) return;
             if (service == null || !jobAlive) load();
             show();
+            drainGpuQueue();
             h.postDelayed(this::tick, 1000);
+        }
+
+        /** Look only at queued work. The service rereads the job and receipt before taking ownership. */
+        void drainGpuQueue() {
+            if (gpuQueue.isEmpty() || gpuSent != null || !a.homeForeground() || !resumed || alive()
+                    || sampleAny() || GameCopy.running()
+                    || SystemClock.elapsedRealtime() < sampleNotBefore || gameRunning(a)) return;
+            Job j = job != null && !"done".equals(job.state())
+                    ? (job.interruptedGpuPass() ? gpuQueue.get(job.file) : null) : gpuQueue.values().iterator().next();
+            if (j == null || PackUi.busy(j.titleId())) return;
+            gpuQueue.remove(j.file);
+            if (!listed(j) || !gpuAccess(a, j.dump().getPath(), j.pack().getPath())) return;
+            Intent i = new Intent(a, PackService.class).setAction(PackService.ACTION_GPU_RECHECK).putExtra(PackService.EXTRA_JOB, j.file.getPath())
+                    .putExtra(PackService.EXTRA_RECHECK_REPLY, new android.os.ResultReceiver(h) {
+                        @Override protected void onReceiveResult(int result, Bundle data) {
+                            if (j.file.equals(gpuSent)) gpuSent = null;
+                        }
+                    });
+            try {
+                a.startForegroundService(i);
+                gpuSent = silentGpu = j.file;
+                if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, 0);
+            } catch (IllegalStateException e) { android.util.Log.i("nxpack", "GPU recheck deferred: " + e); }
         }
 
         void load() {
@@ -653,6 +716,8 @@ final class Ondevice {
         @Override public void onServiceDisconnected(ComponentName n) {   // the :pack process died
             service = null;
             jobAlive = false;
+            gpuSent = null;
+            if (resumed && job != null && job.interruptedGpuPass()) queueGpuRecheck(a, job);
             show();
         }
 
@@ -692,6 +757,7 @@ final class Ondevice {
 
         /** A job that newly needs a tap while Home shows opens its sheet by itself (once per change; a job already waiting when Home was built does not, its tile shows the ring) */
         private void autoSheet(String need) {
+            if (job != null && (job.gpuRecheck() || job.file.equals(silentGpu))) need = null;
             boolean news = needBase && need != null && !need.equals(needSeen);
             needSeen = need;
             needBase = true;
@@ -702,9 +768,9 @@ final class Ondevice {
             boolean alive = job != null && alive();
             boolean ready = job != null && ready(job);
             // A finished job: its game goes into the list with its pack (once), and the card goes: Play is on the game's card
-            if (ready && !alive && !addedKey(job).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(job);
+            if (ready && (job.gpuPhase() || !alive) && !addedKey(job).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(job);
             boolean was = view.getVisibility() == View.VISIBLE;
-            if (job == null || ready && listed(job)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; needSeen = null; needBase = false; closeSheet(); if (was) a.refresh(); return; }
+            if (job == null || ready && !job.gpuPhase() && listed(job)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; needSeen = null; needBase = false; closeSheet(); if (was) a.refresh(); return; }
             view.setVisibility(View.VISIBLE);
             // The list puts this card where its game's card would be. When the card switches to another game's job, the list has to be rebuilt too.
             // That happens after an APK update: the card first shows another game's finished job, then a background shader update takes it over,
@@ -732,11 +798,17 @@ final class Ondevice {
             boolean failed = "failed".equals(st);
             title.setText((metaLine != null ? metaLine + " \u00b7 " : "") + (notIncluded != null ? Tx.s(R.string.common_not_in_this_app_version) : "done".equals(st) ? Tx.s(R.string.prepare_prepared) : "pending".equals(st) ? Tx.s(R.string.prepare_ready_to_prepare) : failed ? Tx.s(R.string.prepare_could_not_prepare)
                     : "paused".equals(st) ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.common_preparing)) + (job.tryAnyway() ? Tx.s(R.string.prepare_tried_anyway) : "") + sim);
-            status.setText(notIncluded != null ? notIncluded : job.statusText(alive));
             int pct = (int) Math.round(job.overall() * 1000);
+            boolean optionalGpu = job.gpuPhase() && "running".equals(st);
+            compute = job.gpuPhase() ? ComputeProgress.forBuild(a, job.titleId(), job.buildKey()) : null;
+            if (compute != null) pct = compute.total == 0 ? 1000 : (int)(compute.done * 1000L / compute.total);
+            status.setText(notIncluded != null ? notIncluded : optionalGpu ? job.gpuStepText() : job.statusText(alive));
+            boolean measuring = optionalGpu && compute == null;
+            bar.setIndeterminate(measuring);
             bar.setProgress(pct);
-            bar.setStateDescription((pct / 10) + " percent");
-            detail.setText(job.detailText());
+            String progress = compute != null ? compute.detail() : job.gpuPhase() ? job.stepText() : job.detailText();
+            bar.setStateDescription(progress);
+            detail.setText(progress);
             bar.setVisibility(notIncluded != null ? View.GONE : View.VISIBLE);
             detail.setVisibility(notIncluded != null ? View.GONE : View.VISIBLE);
             why.set(failed || notIncluded != null ? job.errorDetail() : "");
@@ -751,7 +823,7 @@ final class Ondevice {
             anyway.setVisibility(!alive && failed && !noFix && PrepareText.FIX_ANYWAY.equals(job.fix()) && !job.tryAnyway() ? View.VISIBLE : View.GONE);
             skip.setVisibility(notIncluded == null && !broken && canSkip(job) ? View.VISIBLE : View.GONE);
             keepScreen(running && Prefs.keepScreenPreparing(a));
-            play.setEnabled(ready && !running || !ready && playsOld(job));
+            play.setEnabled(ready && (!running || job.gpuPhase()) || !ready && playsOld(job));
             play.setVisibility(noFix ? View.GONE : View.VISIBLE);   // Play stays (disabled while it cannot start) so the card's layout does not jump; gone only when it never can
             autoSheet(needsTap(job, alive));
         }
@@ -800,7 +872,7 @@ final class Ondevice {
 
         /** A job of a game the layer covers that stopped in its shader translation: it may finish without it (Job.canSkipShaders) unless its pack already plays */
         boolean canSkip(Job j) {
-            return j != null && j.canSkipShaders() && !alive() && ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId())) && !playsOld(j);
+            return j != null && j.buildKey() == null && j.canSkipShaders() && !alive() && ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId())) && !playsOld(j);
         }
 
         /** Finish without the shader set: the job goes on with its pack step, packing with no library (Job.codeOnly); the game then builds its shaders as it plays */
@@ -834,26 +906,20 @@ final class Ondevice {
             Pack p;
             try { p = Pack.read(j.pack()); } catch (IOException e) { return; }
             if (p.simulated) return;
-            Game g = new Game(j.titleId(), p.name.isEmpty() ? j.name() : p.name, j.dump().getPath(), j.pack().getPath());
+            Game g = new Game(j.titleId(), p.name.isEmpty() || j.buildKey() != null && p.name.equals(j.titleId()) ? j.name() : p.name, j.dump().getPath(), j.pack().getPath());
             Game.put(a, g);   // one card per game: replaces the entries of the same file or the same title and build (GameList)
             String picked = Folders.pickedPack(a, g.titleId);
             if (picked != null && !picked.equals(g.packDir)) Folders.pickedPack(a, g.titleId, g.packDir);
             a.refresh();
             long[] miss = j.shadersMissing();   // Try anyway on a game version the profile was not made from: say briefly what it lacks and which version has it all
             Profile prof = Profile.of(j.titleId());
-            android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, g.name) + (j.codeOnly() ? Tx.s(R.string.prepare_it_builds_shaders_while_you) : "") + (miss[0] > 0 && prof != null ? " " + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort()) : ""),
+            android.widget.Toast.makeText(a, (prof != null && prof.generated ? Tx.s(R.string.prepare_generated_ready) : Tx.s(R.string.prepare_name_is_ready, g.name)) + (j.codeOnly() ? Tx.s(R.string.prepare_it_builds_shaders_while_you) : "") + (miss[0] > 0 && prof != null ? " " + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort()) : ""),
                     android.widget.Toast.LENGTH_LONG).show();
         }
 
         /** Play needs the pack (Pack.read: pack.tsv and its modules) and its shader library of this APK's version; a code-only job (Job.codeOnly) needs no library: the game builds its shaders while it plays */
         boolean ready(Job j) {
-            if (!"done".equals(j.state()) || j.apkChanged()) return false;
-            try {
-                Pack p = Pack.read(j.pack());
-                return (j.codeOnly() || Pack.libraryProblem(j.pack(), j.titleId()) == null) && p.unfinishedModule() == null && p.titleId.equals(j.titleId());
-            } catch (IOException e) {
-                return false;
-            }
+            return ("done".equals(j.state()) || j.gpuPhase()) && !j.apkChanged() && j.publishedPack();
         }
 
         /** What a background check found beside a picked dump */
@@ -897,11 +963,16 @@ final class Ondevice {
                     // DumpCheck says what is wrong
                 }
                 f.r = DumpCheck.check(dump, f.existing == null, any);
+                if (f.r.ok() && f.r.buildKey != null) {
+                    File jobFile = Job.fileOf(f.r.work);
+                    f.existing = jobFile.isFile() ? jobFile : null;
+                }
                 if (f.r.ok() && (packOverride == null || card)) {
                     f.packDir = card ? packOverride : Folders.packFor(a, f.r.dump, f.r.titleId);
                     try {
                         Pack p = f.packDir == null ? null : Pack.read(f.packDir);
-                        if (p != null && !p.simulated && p.titleId.equals(f.r.titleId)) {
+                        if (p != null && !p.simulated && p.titleId.equals(f.r.titleId)
+                                && (f.r.buildKey == null || f.r.buildKey.equals(p.generatedKey()))) {
                             f.pack = p;
                             f.build = PackCheck.blocking(a, p, f.r.dump);
                             if (f.build == null) f.code = PackCheck.code(a, p, f.r.dump);
@@ -929,6 +1000,15 @@ final class Ondevice {
                     Job j = Job.read(f.existing);
                     boolean same = j.dump().getPath().equals(r.dump.getPath()) && j.version() == r.version && (packOverride == null || packOverride.equals(j.pack()));
                     String s = j.state();
+                    if (same && s.equals("done") && j.needsPublishedGpuPass(a) && f.build == null
+                            && !Boolean.FALSE.equals(f.code) && f.packDir != null && f.packDir.equals(j.pack())) {
+                        if (alive()) return;
+                        Job.remember(a, f.existing);
+                        job = j;
+                        show();
+                        startService(j);
+                        return;
+                    }
                     if (same && (s.equals("running") || s.equals("paused") || s.equals("failed") || s.equals("pending"))) {
                         Job.remember(a, f.existing);
                         job = j;
@@ -964,8 +1044,11 @@ final class Ondevice {
             if (f.pack != null) {
                 File pd = f.packDir;
                 String lp = PackCheck.shaders(pd, r.titleId);
-                boolean covered = ShaderLibs.layerCovers(r.titleId, Prefs.layerEnv(a, r.titleId));   // the layer builds the shaders while the game plays: the whole set is optional
-                boolean code = f.build != null || again && !Boolean.TRUE.equals(f.code), shaders = lp != null;
+                boolean covered = r.buildKey == null && ShaderLibs.layerCovers(r.titleId, Prefs.layerEnv(a, r.titleId));   // the layer builds the shaders while the game plays: the whole set is optional
+                boolean code = f.build != null || again && !Boolean.TRUE.equals(f.code);
+                // An automatic code refresh keeps a playable older shader library in the pack.
+                boolean keepShaders = card && again && code && (Pack.playableLibrary(pd, r.titleId) != null || Pack.legacyLibrary(pd, r.titleId) != null);
+                boolean shaders = lp != null && !keepShaders;
                 if (!code && !shaders) { adopt(r, pd, false, false); return; }
                 String why = (f.build != null ? f.build + "\n\n" : again && code ? Tx.s(R.string.prepare_the_pack_s_game_code_2) : "") + (lp != null ? lp + "\n\n" : "");
                 if (covered && code && shaders && Pack.libraryOf(pd) == null) {
@@ -992,7 +1075,7 @@ final class Ondevice {
             Profile prof = Profile.of(r.titleId);   // DumpCheck refused a dump without one
             // A game the shader layer covers (ShaderLibs.layerCovers) is prepared without shaders: it plays when its code is done and builds shaders while it runs; the whole set
             // is a later, optional step (or "Also build all shaders now"). Any other game keeps the whole Prepare
-            boolean covered = ShaderLibs.layerCovers(r.titleId, Prefs.layerEnv(a, r.titleId));
+            boolean covered = r.buildKey == null && ShaderLibs.layerCovers(r.titleId, Prefs.layerEnv(a, r.titleId));
             // what it makes, how long, and the space it needs, plainly; where the files go is in Details
             String head = (r.version == 0 ? Tx.s(R.string.prepare_base_game) : "Update " + r.version) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : "") + ", " + r.dlc + " DLC.\n\n";
             String space = Tx.s(R.string.prepare_n_nneeds_about_1_5) + String.format(Locale.getDefault(), "%.1f", r.free / 1073741824.0) + Tx.s(R.string.prepare_gb_free_now);
@@ -1000,11 +1083,11 @@ final class Ondevice {
                     : String.format(Locale.getDefault(), "%s, %d DLC.\n\nThe app makes the game's pack from your dump: rewrites the game's code (a few minutes) and translates %,d shaders (%s in the background, best on the charger). You can pause any time.\n\nNeeds about 1.5 GB of free space (%.1f GB free now).",
                     (r.version == 0 ? Tx.s(R.string.prepare_base_game) : "Update " + r.version) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : ""), r.dlc, prof.shaderTotal,
                     ShaderLibs.jobMinutesText(prof.shaderTotal), r.free / 1073741824.0);
-            String where = "Dump: " + r.dump + "\nWorking files: " + r.work + "\nPack: " + AppStorage.pack(a, r.titleId)
+            String where = "Dump: " + r.dump + "\nWorking files: " + r.work + "\nPack: " + AppStorage.pack(a, r.dump, r.titleId)
                     + (r.build >= 0 && r.build != r.version ? Tx.s(R.string.prepare_nits_code_is) + prof.buildName(r.build) : "") + (r.buildIds.isEmpty() ? "" : "\nBuild IDs: " + r.buildIds);
             java.util.function.Consumer<Boolean> go = all -> {   // all: the whole shader set in the same job (the checkbox)
                 try {
-                    Job j = Job.create(r, AppStorage.pack(a, r.titleId), covered && !all);
+                    Job j = Job.create(r, AppStorage.pack(a, r.dump, r.titleId), covered && !all);
                     if (packOverride != null) j.pack(packOverride);
                     j.save();
                     Job.remember(a, j.file);
@@ -1069,11 +1152,11 @@ final class Ondevice {
                 if (code || shaders) { show(); startService(j); return; }
                 Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
                 Pack p = Pack.read(packDir);
-                Game g = new Game(r.titleId, p.name.isEmpty() ? j.name() : p.name, r.dump.getPath(), packDir.getPath());
+                Game g = new Game(r.titleId, p.name.isEmpty() || j.buildKey() != null && p.name.equals(j.titleId()) ? j.name() : p.name, r.dump.getPath(), packDir.getPath());
                 Game.put(a, g);   // one card per game (GameList)
                 a.refresh();
                 show();
-                new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_ready_to_play)).setMessage(Tx.s(R.string.prepare_pack_fits, packDir.toString())).setPositiveButton(android.R.string.ok, null).show();
+                new PadFocus.Builder(a).setTitle(Tx.s(r.buildKey != null ? R.string.prepare_generated_ready : R.string.prepare_ready_to_play)).setMessage(Tx.s(R.string.prepare_pack_fits, packDir.toString())).setPositiveButton(android.R.string.ok, null).show();
             } catch (Exception e) {
                 a.error(Tx.s(R.string.err_cannot_use_pack, packDir.toString(), e.getMessage()));
             }
@@ -1098,6 +1181,7 @@ final class Ondevice {
         private boolean userAsked;   // the player started this Prepare (Add game, Prepare again): its sheet opens when the job starts, an automatic update never opens it
 
         void startService(Job j) {
+            silentGpu = null;
             if (userAsked) { userAsked = false; if (!sheetShowing()) h.post(() -> sheet(a)); }
             Intent start = new Intent(a, PackService.class).setAction(PackService.ACTION_START).putExtra(PackService.EXTRA_JOB, j.file.getPath());
             a.startForegroundService(start);
@@ -1112,7 +1196,8 @@ final class Ondevice {
 
         /** from: who asked (PackService.EXTRA_FROM: launcher or adb), for the logs */
         void pauseJob(String from) {
-            a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_PAUSE).putExtra(PackService.EXTRA_FROM, from));
+            a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_PAUSE).putExtra(PackService.EXTRA_FROM, from)
+                    .putExtra(PackService.EXTRA_JOB, job == null ? null : job.file.getPath()));
         }
 
         /** Go on anyway (PackService.ACTION_GO_ON): the heat pause is lifted while the service runs this job; from: launcher or adb, for the logs */
@@ -1193,7 +1278,7 @@ final class Ondevice {
         File ownPack(Job j) {
             if (!j.ownsPack()) return null;   // a folder that was there before the job (a Mac pack, an adopted one) is the user's
             File p = j.pack(), w = j.work();
-            boolean ours = p.equals(AppStorage.pack(a, j.titleId())) || p.getParentFile() != null && (p.getParentFile().equals(w) || p.getParentFile().equals(j.dir()));
+            boolean ours = p.equals(AppStorage.pack(a, j.dump(), j.titleId())) || p.getParentFile() != null && (p.getParentFile().equals(w) || p.getParentFile().equals(j.dir()));
             return ours && new File(p, "pack.tsv").isFile() ? p : null;
         }
 

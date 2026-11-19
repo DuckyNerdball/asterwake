@@ -6,6 +6,7 @@
 #include "../../gfx/vk_android/vka_bind.h"
 #include "../../gfx/vk_android/vka_abi_compat.h"
 #include "../../gfx/vk_android/vka_gml.h"
+#include "../../gfx/vk_android/vka_mixed_binding.h"
 #include "../../gfx/nvn/dmsh_chain.h"
 #include "../../gfx/nvn/dmsh_chain_vk.h"
 #include <stdio.h>
@@ -162,6 +163,55 @@ static void test_extract(void) {
 // ---------- The walker ----------
 static uint8_t g_mem[4096];   // "guest memory" at address 0x10000 for the read callback
 static int rd(void *ctx, uint64_t a, void *out, size_t n) { (void)ctx; if (a < 0x10000 || a + n > 0x10000 + sizeof g_mem) return 0; memcpy(out, g_mem + (a - 0x10000), n); return 1; }
+
+// A real mixed-handle fragment descriptor: binding 267 queries dimensions of c[7]'s
+// handles; 268 samples those textures with the fixed separate sampler in c2 slot 3.
+static void test_mixed_bindings(void) {
+    const char name[] = "fp_t2ds_cb196615_10580000";
+    unsigned wc = 2 + (sizeof name + 3) / 4;
+    uint32_t module[40] = {0x07230203u, 0x10300, 0, 64, 0, wc << 16 | 5, 41};
+    memcpy(module + 7, name, sizeof name);
+    uint32_t tail[] = {4u << 16 | 71, 41, 34, 0, 4u << 16 | 71, 41, 33, 268, 4u << 16 | 59, 17, 41, 0};
+    memcpy(module + 5 + wc, tail, sizeof tail);
+    size_t end = 5 + wc + sizeof tail / sizeof *tail;
+    dmsh_vk_bind b[] = {
+        {.kind = DMSH_VK_KIND_TEX_UBO, .desc = 1, .binding = 267, .count = 32, .reg = 4, .skind = DMSH_VK_KIND_SAMP_UBO, .sreg = 4, .dim = 1},
+        {.kind = DMSH_VK_KIND_TEX, .desc = 1, .binding = 268, .flags = DMSH_VK_BF_NOSLOT, .count = 32, .reg = -1, .skind = DMSH_VK_KIND_SAMP, .dim = 33, .sreg = 3},
+    };
+    dmsh_vk_bind sizes = b[0];
+    CHECK(!vka_mixed_bindings(module, end - 1, b, 2), "truncated SPIR-V");
+    module[end - 1] = 2;
+    CHECK(!vka_mixed_bindings(module, end, b, 2), "not UniformConstant");
+    module[end - 1] = 0;
+    module[5 + wc + 3] = 1;
+    CHECK(!vka_mixed_bindings(module, end, b, 2), "wrong descriptor set");
+    module[5 + wc + 3] = 0;
+    b[1].sreg = 2;
+    CHECK(!vka_mixed_bindings(module, end, b, 2), "wrong separate sampler slot");
+    b[1].sreg = 3;
+    CHECK(vka_mixed_bindings(module, end, b, 2) == 1 && !memcmp(&b[0], &sizes, sizeof sizes), "repair only 268");
+    CHECK(b[1].reg == 4 && b[1].off == 0 && b[1].count == 32 && b[1].dim == 33 && !b[1].flags && b[1].skind == DMSH_VK_KIND_SAMP && b[1].sreg == 3, "keep shadow type and separate sampler");
+    CHECK(!vka_mixed_bindings(module, end, b, 2), "already repaired");
+    int bank, offset, sampler;
+    CHECK(vka_mixed_source("cp_t2da_cb196612_10570004", &bank, &offset, &sampler) && bank == 1 && offset == 16 && sampler == 1, "nonzero handle offset");
+    CHECK(!vka_mixed_source("fp_t2d_cb7_0", &bank, &offset, &sampler), "direct UBO");
+    CHECK(!vka_mixed_source("fp_t_cb196610_1056805A", &bank, &offset, &sampler), "both handles in c2");
+    vka_bstate state = {0};
+    state.tex_base = 100; state.samp_base = 200;
+    state.ubo[1][4] = (vka_range){0x10000, 256};
+    state.samp[1][3] = 211u << 20;   // already includes the active sampler-pool base
+    for (int i = 0; i < 32; i++) {
+        uint32_t pair[2] = {(uint32_t)(40 + i) | ((i & 1) ? 0u : 5u << 20), 999};
+        memcpy(g_mem + 8 * i, pair, sizeof pair);
+    }
+    dmsh_vk_entry e = {.stage = DMSH_VK_STAGE_FS, .bind_count = 2};
+    vka_res r[64]; char why[64] = "";
+    int n = vka_walk(&state, 1, &e, b, 0, 64, rd, NULL, r, 64, NULL, why, sizeof why);
+    CHECK(n == 64, "32 size and 32 shadow descriptors: %d", n);
+    for (int i = 0; i < 32 && n == 64; i++)
+        CHECK(r[i].tid == 140+i && r[i].sid == ((i & 1) ? 0 : 205) && r[32+i].tid == 140+i && r[32+i].sid == ((i & 1) ? 211 : 215) && r[32+i].elem == i, "both texture IDs and distinct sampler IDs at element %d", i);
+    memset(g_mem, 0, sizeof g_mem);
+}
 
 static void test_walk(void) {
     static vka_bstate s; memset(&s, 0, sizeof s);
@@ -442,6 +492,7 @@ static void test_gml(void) {
 }
 
 int main(void) {
+    test_mixed_bindings();
     test_made();
     test_entry_hash(); test_extract();
     test_compat();

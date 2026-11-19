@@ -72,6 +72,7 @@ final class Job {
         JSONObject o = new JSONObject().put("format", FORMAT).put("title_id", r.titleId).put("name", Profile.of(r.titleId) != null ? Profile.of(r.titleId).name : r.titleId).put("version", r.version)
                 .put("dump", r.dump.getPath()).put("work", r.work.getPath()).put("apk", apk()).put("state", "pending").put("reason", "").put("error", "")
                 .put("step", STEPS[0]).put("created", System.currentTimeMillis()).put("try_anyway", r.untested);
+        if (r.buildKey != null) o.put("generated_build", r.buildKey);
         // the fake engine never writes over a real pack: its pack is a placeholder in ondevice/
         File pack = "fake".equals(BuildConfig.NX_PACK_ENGINE) ? new File(r.work, "ondevice/fake-pack") : appPack;
         o.put("pack", pack.getPath());
@@ -147,6 +148,8 @@ final class Job {
 
     /** Starts the chain's steps over with this APK's versions; the caller deletes their outputs */
     synchronized void resetChainSteps() throws JSONException {
+        o.remove("gpu_complete");
+        o.remove("gpu_recheck");
         if (codeOnly()) {   // no shader step to start over: nothing of the job depends on the chain
             o.put("apk", apk());
             return;
@@ -336,6 +339,7 @@ final class Job {
     synchronized void stepState(String s, String state) {
         try {
             JSONObject j = step0(s).put("state", state);
+            if ("pack".equals(s) && !"done".equals(state)) o.remove("gpu_complete");
             if (state.equals("running")) {   // a step that starts again: what an earlier run of it last said is not what this one does
                 o.put("step", s);
                 j.remove("note"); j.remove("note_at"); j.put("seen", System.currentTimeMillis());
@@ -486,6 +490,69 @@ final class Job {
         return -1;
     }
 
+    /** Pack publication is durable across a paused or interrupted GPU pass. */
+    synchronized boolean preparesGpu() { return !codeOnly() && !"fake".equals(BuildConfig.NX_PACK_ENGINE); }
+    synchronized boolean gpuPhase() { return preparesGpu() && next() < 0 && !"done".equals(state()); }
+    boolean publishedPack() {
+        try {
+            Pack p = Pack.read(pack());
+            if (!titleId().equals(p.titleId) || p.unfinishedModule() != null) return false;
+            if (buildKey() != null && (p.simulated || !buildKey().equals(p.generatedKey()))) return false;
+            return (buildKey() == null && codeOnly()) || Pack.libraryProblem(pack(), titleId()) == null;
+        } catch (IOException e) { return false; }
+    }
+
+    synchronized String gpuStepText() {
+        String message = note(PACK);
+        return message.isEmpty() ? Tx.s(R.string.prepare_gpu) : message;
+    }
+
+    boolean needsPublishedGpuPass(Context context) {
+        if (!preparesGpu() || next() >= 0 || apkChanged()) return false;
+        if (gpuCompleteFor(context)) return false;
+        return publishedPack();
+    }
+
+    boolean gpuCompleteFor(Context context) {
+        if (!gpuComplete()) return false;
+        ComputeProgress progress = ComputeProgress.forBuild(context, titleId(), buildKey());
+        return progress != null && progress.done == progress.total;
+    }
+
+    synchronized boolean gpuComplete() { return o.optBoolean("gpu_complete"); }
+    synchronized boolean gpuRecheck() { return o.optBoolean("gpu_recheck"); }
+    synchronized boolean interruptedGpuPass() {
+        return gpuPhase() && !gpuUserPaused() && ("running".equals(state()) || "paused".equals(state())
+                && ("game".equals(reason()) || "battery".equals(reason()) || "thermal".equals(reason())));
+    }
+    boolean homeGpuPass(Context c) {
+        if (gpuUserPaused()) return false;
+        if (!"done".equals(state()) && !interruptedGpuPass()) return false;
+        if (interruptedGpuPass() && gpuCompleteFor(c))
+            return preparesGpu() && next() < 0 && !apkChanged() && publishedPack();
+        return needsPublishedGpuPass(c);
+    }
+    synchronized void startGpuRecheck() {
+        try { o.put("gpu_recheck", true); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+        state("running", null, null);
+    }
+    synchronized void deferGpuForPlay() {
+        state("paused", "game", null);
+    }
+    synchronized boolean gpuUserPaused() { return o.optBoolean("gpu_user_pause"); }
+    synchronized void pauseGpuByUser() {
+        try { o.put("gpu_user_pause", true); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+        state("paused", "user", null);
+    }
+    synchronized void resumeGpuByUser() { o.remove("gpu_user_pause"); }
+    synchronized void finishGpu() {
+        o.remove("gpu_recheck");
+        try { o.put("gpu_complete", true); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
     /** The step to show: the running one, else the next to run, else the last */
     /** The step the job is at (or ended at): "rewrite", "shaders", "pack", ... */
     synchronized String currentStep() { return o.optString("step"); }
@@ -516,7 +583,7 @@ final class Job {
     /** The shaders translated so far and their total (the game's profile's shader map, Profile.shaderTotal, until the tool says its own) */
     synchronized long shadersDone() { return "done".equals(stepState(STEPS[SHADERS])) ? shadersTotal() : stepDone(SHADERS); }
     // the tool's total once it reported one: the shaders it translates (a delta update keeps the others, android/SHADERS.md#delta-updates), else the profile's count
-    synchronized long shadersTotal() { long t = stepTotal(SHADERS); Profile p = Profile.of(titleId()); return t > 1 || !step(STEPS[SHADERS]).optString("stage").isEmpty() ? t : p != null ? p.shaderTotal : 0; }
+    synchronized long shadersTotal() { long t = stepTotal(SHADERS); Profile p = profile(); return t > 1 || !step(STEPS[SHADERS]).optString("stage").isEmpty() ? t : p != null ? p.shaderTotal : 0; }
 
     /**
      * Whether the shaders step is writing out the shaders a delta update keeps from the older library (vk_android_build.py's "progress <n> <of> keep" lines, before
@@ -530,7 +597,7 @@ final class Job {
     /** Shaders a delta update keeps unchanged from the older library (the profile's count less the tool's total), 0 for a full build or before the tool reports */
     synchronized long shadersKept() {
         if (keeping()) return 0;
-        Profile p = Profile.of(titleId());
+        Profile p = profile();
         long t = stepTotal(SHADERS);
         return p == null || step(STEPS[SHADERS]).optString("stage").isEmpty() ? 0 : Math.max(0, p.shaderTotal - t);
     }
@@ -611,7 +678,9 @@ final class Job {
         String s = state();
         String step = "step " + (current() + 1) + " of " + STEPS.length;
         switch (s) {
-            case "done": return codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2);
+            case "done":
+                if (buildKey() != null) return Tx.s(R.string.prepare_generated_ready);
+                return codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2);
             case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));
             case "pending": return "Not started yet.";
             case "paused": return "Paused: " + reasonText(reason()) + ". " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")
@@ -627,6 +696,7 @@ final class Job {
     static String reasonText(String r) {
         switch (r) {
             case "user": return "by you";
+            case "game": return Tx.s(R.string.prepare_gpu_wait_game);
             case "battery": return "battery below 20 %: plug in the charger to go on";
             case "thermal": return "the phone reports it is too hot: it goes on when it has cooled";
             case "timeout": return "Android's daily limit for background work: open the app and tap Resume";
@@ -636,23 +706,37 @@ final class Job {
         }
     }
 
+    synchronized String buildKey() { return o.has("generated_build") ? o.optString("generated_build") : null; }
+
+    Profile profile() {
+        String key = buildKey();
+        return key == null ? Profile.of(titleId()) : Profile.forBuild(titleId(), key);
+    }
+
+    private String cacheKey() {
+        String key = buildKey();
+        if (key == null) return titleId();
+        if (Profile.gamesDir(titleId(), key) == null) throw new IllegalStateException("Invalid generated build in job");
+        return titleId() + "-" + key;
+    }
+
     /**
      * The split's kept scan results (shader_split.py DM_SPLIT_RESUME), kept across pauses, kills and reboots until the job records the split done. In the app's
      * own storage, not beside the job on shared storage: no other app can put files there for the split to read, and its syncs do not go through FUSE.
      * One folder a game; the files carry a digest of their inputs, so another job of the same game starts it over.
      */
     synchronized File splitScan(Context c) {
-        return new File(c.getNoBackupFilesDir(), "split.scan/" + titleId());
+        return new File(c.getNoBackupFilesDir(), "split.scan/" + cacheKey());
     }
 
     /** The shaders step's results (Outputs.results): in the app's own storage, one folder a game */
     synchronized File results(Context c) {
-        return Outputs.results(dir(), c.getNoBackupFilesDir(), titleId());
+        return Outputs.results(dir(), c.getNoBackupFilesDir(), cacheKey());
     }
 
     /** Deletes the shaders step's results, wherever results() kept them */
     synchronized void deleteResults(Context c) {
-        for (File f : Outputs.resultFolders(dir(), c.getNoBackupFilesDir(), titleId())) deleteTree(f);
+        for (File f : Outputs.resultFolders(dir(), c.getNoBackupFilesDir(), cacheKey())) deleteTree(f);
     }
 
     /** Deletes a folder of the job's own outputs: ondevice/ paths, and the pack the job made itself (Ondevice's Manage, asked first; never the dump or the saves) */

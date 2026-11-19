@@ -23,6 +23,7 @@ final class DumpCheck {
 
     static final class Result {
         File dump, work;
+        String buildKey;
         String titleId, error;
         long version;               // the update's version (updates/<version>)
         long build = -1;            // the profile's build (its build row's version) the version's code is: another number when the dump keeps that build under another version
@@ -49,7 +50,9 @@ final class DumpCheck {
     /** The work folder a dump's job uses: <dump>/../<title ID>-work (the Mac's layout; the pack goes to its android-pack) */
     static File workOf(File dump, String titleId) {
         File parent = dump.getAbsoluteFile().getParentFile();
-        return new File(parent != null ? parent : dump, titleId + "-work");
+        File root = new File(parent != null ? parent : dump, titleId + "-work");
+        String key = Profile.dumpKey(dump, titleId);
+        return key == null ? root : new File(root, key);
     }
 
     /** needFree: check the free space too (a fresh job; a resumed one has written most of what it needs already); anyBuild: Try anyway (DumpLayout.find) */
@@ -69,6 +72,7 @@ final class DumpCheck {
         r.detail = f.detail;
         if (f.error != null) return f.error;
         r.version = f.version;
+        r.buildKey = f.profile == null ? null : f.profile.buildKey;
         r.build = f.build;
         for (Map.Entry<String, String> e : f.buildIds.entrySet()) r.buildIds.put(e.getKey(), e.getValue());
         r.dlc = f.dlc;
@@ -80,6 +84,8 @@ final class DumpCheck {
         File dump = r.dump;
         r.work = workOf(dump, r.titleId);
         File probe = r.work.isDirectory() ? r.work : r.work.getParentFile();
+        while (probe != null && !probe.exists()) probe = probe.getParentFile();
+        if (probe == null) return "Cannot locate storage for " + r.work;
         try {
             r.free = new StatFs(probe.getPath()).getAvailableBytes();
         } catch (IllegalArgumentException e) {

@@ -1,6 +1,8 @@
 # Asterwake
 
-An Android fork of Banana Native for Ocarina of Time on the AYN Thor. The first import prepares graphics from the player’s game file. The renderer learns more as the player explores. [Install, build and maintain Asterwake](../ASTERWAKE.md).
+An experimental fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) focused on improving gameplay performance and frame pacing on Android. On the AYN Thor, we test with The Legend of Zelda: Ocarina of Time and Kirby Air Riders. Asterwake prepares graphics from your own game dump and reuses compatible Vulkan pipeline caches on later launches.
+
+[Asterwake preview releases](https://github.com/Link-248/asterwake/releases) · [Install, build and maintain Asterwake](../ASTERWAKE.md)
 
 <p align="center"><img src="../android/images/logo.svg" alt="Banana Native logo" width="128"></p>
 
@@ -16,6 +18,8 @@ graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedd
 > code was written with an AI coding assistant (Claude) and tested by hand. [More](../docs/players/about.md).
 
 ## Games
+
+This table describes upstream Banana Native compatibility. See the Asterwake preview release notes for results on the Thor.
 
 | Game | Version | Status | Notes |
 |---|---|---|---|
@@ -49,7 +53,7 @@ phone (Polish and Thai too, where the game has them) or can be set per game. [Ex
 Each game is prepared once into a **pack** (its code rewritten for Android, its shaders translated for Vulkan). A
 computer does this much faster than the phone.
 
-First install the APK from [Releases](https://git.eden-emu.dev/moceure/BananaNative/releases) and allow **All files access**. Later versions come through the app's own updater.
+Install the [Asterwake preview APK](https://github.com/Link-248/asterwake/releases) and use **Add game** to select your own dump. The single-file picker can open a supported .nup in place. Upstream APKs are available from [Banana Native Releases](https://git.eden-emu.dev/moceure/BananaNative/releases).
 
 **PC (Windows) or Mac** ([guide](../docs/guides/pc-mac-packing.md)). Mac: tested. Windows: new and not yet tested on a
 real PC — please report how it goes.
@@ -73,9 +77,8 @@ only rewrite code when its key changes (a few minutes). A computer is recommende
 - Open an [issue](https://git.eden-emu.dev/moceure/BananaNative/issues/new/choose) with the form; questions are welcome there too. More: [Troubleshooting](../docs/guides/troubleshooting.md).
 
 > [!IMPORTANT]
-> The official place for Banana Native is [git.eden-emu.dev/moceure/BananaNative](https://git.eden-emu.dev/moceure/BananaNative) (the GitHub repository
-> is not available at the moment): download the APK only from its releases. Nobody
-> from the project will ask you for money, keys or game files.
+> Download Asterwake and Banana Native APKs from their respective release pages. Nobody from the project will ask you
+> for money, keys or game files.
 
 ## Guides
 

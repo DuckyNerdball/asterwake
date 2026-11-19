@@ -24,6 +24,7 @@ static int memory_getpagesize(void) {
 #define mprotect memory_mprotect
 #define mmap memory_mmap
 #define abort memory_abort
+#define DM_TEST_ALIAS_HISTORY
 #include "../hle_svc.c"
 #undef abort
 #undef mprotect
@@ -46,6 +47,7 @@ int dm_ue_heap_owns(uint64_t a, uint64_t n) { (void)a; (void)n; return 0; } // N
 void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) { (void)a; (void)n; snprintf(buf, len, "no Unreal allocator in this fixture"); }
 // This fixture calls the SVC dispatcher directly, without rewritten guest gates.
 void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { (void)id; (void)fn; }
+void dm_fault_explain_register(void (*fn)(void *)) { (void)fn; }
 module_t *module_of(const void *p) {
     uintptr_t a = (uintptr_t)p;
     for (int i = 0; i < g_nmod; ++i) {
@@ -61,7 +63,6 @@ module_t *module_of(const void *p) {
 static void (*write_prepare)(void *, size_t);
 static int (*fault_hook)(void *, int, void *);
 void dm_fault_hook_register(int (*fn)(void *, int, void *)) { fault_hook = fn; }
-void dm_fault_explain_register(void (*fn)(void *)) { (void)fn; }
 void dm_guest_write_prep_register(void (*fn)(void *, size_t)) { write_prepare = fn; }
 static void memory_fault(int sig, siginfo_t *info, void *ctx) {
     if (fault_hook && fault_hook(info->si_addr, 1, ctx)) return;
@@ -561,6 +562,24 @@ static void reported_lower(void) {
     assert(info(I_TotalMem) == DM_GAME_APP_POOL && info(I_TotalNonSys) == DM_GAME_APP_POOL && info(I_UsedMem) == used);
     assert(!pages(0, alias, g_alias_cap) && !g_alias_mapped);
 }
+static void alias_mapping_history(void) {
+    size_t pg = (size_t)memory_getpagesize();
+    uint64_t before = atomic_load(&g_alias_history_seq);
+    alias_change c;
+    assert(!pages(1, alias, pg));
+    assert(alias_history_read(before + 1, &c));
+    assert(c.commit && c.lo == alias && c.hi == alias + pg && c.start_ns && c.end_ns >= c.start_ns);
+    assert(!pages(1, alias, pg) && atomic_load(&g_alias_history_seq) == before + 1);
+    assert(!pages(0, alias, pg));
+    assert(alias_history_read(before + 2, &c));
+    assert(!c.commit && c.lo == alias && c.hi == alias + pg && c.end_ns >= c.start_ns);
+
+    for (unsigned i = 0; i < ALIAS_HISTORY_SIZE; i++) {
+        assert(!pages(1, alias, pg) && !pages(0, alias, pg));
+    }
+    assert(!alias_history_read(before + 2, &c));
+    assert(alias_history_read(atomic_load(&g_alias_history_seq), &c) && !c.commit);
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--heap-probe")) {
         mem_init();
@@ -580,6 +599,7 @@ int main(int argc, char **argv) {
 #ifdef TEST_REAL_DIRTY
     dirty_integration();
 #endif
+    alias_mapping_history();
     assert(!g_nmap && !g_alias_mapped && !g_heap_cur);
     assert(info(I_UsedMem) == DM_GAME_MEM_USED);
     // Offline NRO copies are not extra guest memory: the game allocates their buffers in its heap. Ordinary modules' large bss still counts.

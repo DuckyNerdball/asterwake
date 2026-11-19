@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
-typedef struct img { int id; } img;
+typedef struct img { int id, refs; const void *pool; } img;
 #define VKA_SMAP_IM img
 #include "../../gfx/vk_android/vka_smap.h"
 
@@ -13,6 +13,40 @@ static int fails;
 static uint64_t rng = 88172645463325252ull;
 static uint64_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return rng; }
 
+static int destroyed;
+static img *owned_image(const void *pool, int refs) {
+    img *im = calloc(1, sizeof *im);
+    im->pool = pool;
+    im->refs = refs;
+    return im;
+}
+static void drop_image(img *im) {
+    CHECK(im->refs > 0, "released an unowned image");
+    if (--im->refs == 0) { destroyed++; free(im); }
+}
+static void pool_ownership(void) {
+    int a = 0, b = 0;
+    vksm m = {0};
+    // Two texture aliases, one held presentation source and one queued region write.
+    img *shared = owned_image(&a, 4);
+    img *only_mapped = owned_image(&a, 1);
+    img *other = owned_image(&b, 1);
+    vksm_put(&m, 1, shared); vksm_put(&m, 2, shared);
+    vksm_put(&m, 3, only_mapped); vksm_put(&m, 4, other);
+    CHECK(!vksm_cache_only(&m, shared, shared->refs), "cache eviction accepted two active consumers");
+    vksm_release_pool(&m, &a, drop_image);
+    CHECK(!vksm_get(&m, 1) && !vksm_get(&m, 2) && !vksm_get(&m, 3), "finalized pool kept a serial");
+    CHECK(m.live == 1 && vksm_get(&m, 4)->im == other, "another pool lost its image");
+    CHECK(destroyed == 1 && shared->refs == 2, "two retained uses must survive pool teardown");
+    drop_image(shared);
+    CHECK(destroyed == 1 && shared->refs == 1, "the queued write must survive the present's release");
+    drop_image(shared);
+    CHECK(destroyed == 2, "last owner must free the retired image");
+    CHECK(vksm_cache_only(&m, other, other->refs), "cache-only image could not be evicted");
+    vksm_release_image(&m, other, drop_image);
+    CHECK(destroyed == 3 && !m.live, "cache eviction must drop its final reference");
+    free(m.e);
+}
 static size_t count_key(const vksm *m, uint64_t s) { size_t n = 0; for (size_t i = 0; i < m->cap; i++) n += m->e[i].serial == s; return n; }
 static void check_counts(const vksm *m) {
     size_t l = 0, t = 0; for (size_t i = 0; i < m->cap; i++) { if (m->e[i].serial == VKSM_TOMB) t++; else if (m->e[i].serial) l++; }
@@ -21,6 +55,7 @@ static void check_counts(const vksm *m) {
 }
 
 int main(void) {
+    pool_ownership();
     img ims[8]; for (int i = 0; i < 8; i++) ims[i].id = i;
     // 1. a chain with a tombstone before a live key: re-put must overwrite, delete must remove it for good
     {   vksm m = {0}; uint64_t k[3]; int n = 0; CHECK(vksm_put(&m, 1, &ims[0]), "put");   // (cap 1024 now)

@@ -1461,4 +1461,27 @@
     <string name="thor_lower_screen_default">Показувати звичну програму на нижньому екрані.</string>
     <string name="building_pipelines">Створення конвеєрів · %1$s</string>
     <string name="compiling_shaders">Компіляція шейдерів · %1$s</string>
+    <string name="prepare_generated_ready">Підготовлено · сумісність не перевірено</string>
+    <string name="prepare_generated_split_missing">Ця збірка потребує повного сканування шейдерів. Підготуйте її з імпортованого дампа.</string>
+    <string name="prepare_gpu">Підготовка GPU</string>
+    <string name="prepare_gpu_handoff">Запуск гри · очікування на звільнення кешу GPU</string>
+    <string name="prepare_gpu_wait_game">Підготовка GPU продовжиться після закриття гри</string>
+    <string name="prepare_gpu_failed">Не вдалося завершити необов’язкову підготовку GPU. Можна грати вже зараз або повторити спробу.</string>
+    <string name="err_imported_pack_mismatch">Цей пакунок не відповідає імпортованій версії та її модулям. Підготуйте цей дамп ще раз.</string>
+    <string name="prepare_imported_changed">Імпортована збірка змінилася. Додайте цей дамп ще раз.</string>
+    <string name="prepare_imported_profile_missing">Не знайдено профіль імпортованої збірки. Додайте цей дамп ще раз.</string>
+    <string name="prepare_imported_full_required">Ця збірка потребує повної підготовки.</string>
+    <string name="prepare_imported_rewrite_profile_missing">Під час перезапису коду не опубліковано профіль, створений для цієї збірки.</string>
+    <string name="prepare_imported_incomplete_shader_scan">Сканування не опублікувало повний набір вхідних даних шейдерів.</string>
+    <string name="compute_cache_report">Обчислювальні конвеєри, створені під час рендерингу кадрів · влучань у кеш %1$s · промахів %2$s · невідомих результатів %3$s · варіантів зображення %4$s · створення %5$s мс · помилок %6$s</string>
+    <string name="compute_tile">Обчислення поза грою · %1$s</string>
+    <string name="source_ready">Прогрівання шейдерів · 100%</string>
+    <string name="source_incomplete">Прогрівання шейдерів не завершено</string>
+    <string name="loading_shaders">Завантаження шейдерів · %1$s</string>
+    <string name="compute_empty">У цій бібліотеці немає обчислювальних конвеєрів</string>
+    <string name="compute_checkpoint">Обчислення поза грою · %1$s · збережено %2$s із %3$s</string>
+    <string name="compute_paused">Обчислення призупинено · %1$s</string>
+    <string name="pipelines_ready">Прогрівання завершено · 100%</string>
+    <string name="pipelines_incomplete">Прогрівання конвеєрів не завершено</string>
+    <string name="pipelines_unsaved">Конвеєри готові · не вдалося зберегти кеш</string>
 </resources>

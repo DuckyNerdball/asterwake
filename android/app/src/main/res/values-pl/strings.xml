@@ -1377,4 +1377,27 @@
     <string name="thor_lower_screen_default">Pokaż zwykłą aplikację na dolnym ekranie.</string>
     <string name="building_pipelines">Tworzenie potoków · %1$s</string>
     <string name="compiling_shaders">Kompilowanie shaderów · %1$s</string>
+    <string name="prepare_generated_ready">Przygotowano · zgodność niesprawdzona</string>
+    <string name="prepare_generated_split_missing">Ta wersja wymaga pełnego skanowania shaderów. Przygotuj ją z zaimportowanego zrzutu.</string>
+    <string name="prepare_gpu">Przygotowywanie GPU</string>
+    <string name="prepare_gpu_handoff">Uruchamianie gry · oczekiwanie na zwolnienie pamięci podręcznej GPU</string>
+    <string name="prepare_gpu_wait_game">Przygotowywanie GPU zostanie wznowione po zamknięciu gry</string>
+    <string name="prepare_gpu_failed">Nie udało się ukończyć opcjonalnego przygotowania GPU. Możesz już grać lub spróbować ponownie.</string>
+    <string name="err_imported_pack_mismatch">Ten pakiet nie pasuje do zaimportowanej wersji ani jej modułów. Przygotuj ponownie ten zrzut.</string>
+    <string name="prepare_imported_changed">Zaimportowana kompilacja uległa zmianie. Dodaj ponownie ten zrzut.</string>
+    <string name="prepare_imported_profile_missing">Brakuje profilu zaimportowanej kompilacji. Dodaj ponownie ten zrzut.</string>
+    <string name="prepare_imported_full_required">Ta kompilacja wymaga pełnego przygotowania.</string>
+    <string name="prepare_imported_rewrite_profile_missing">Podczas przepisywania kodu nie opublikowano profilu wygenerowanego dla tej kompilacji.</string>
+    <string name="prepare_imported_incomplete_shader_scan">Skanowanie nie udostępniło kompletnych danych wejściowych shaderów.</string>
+    <string name="compute_cache_report">Potoki obliczeniowe utworzone podczas renderowania klatek · %1$s trafień w pamięci podręcznej · %2$s chybień · %3$s nieznanych wyników · %4$s wariantów obrazu · %5$s ms tworzenia · %6$s nieudanych prób</string>
+    <string name="compute_tile">Obliczenia poza grą · %1$s</string>
+    <string name="source_ready">Rozgrzewanie shaderów · 100%</string>
+    <string name="source_incomplete">Rozgrzewanie shaderów nieukończone</string>
+    <string name="loading_shaders">Wczytywanie shaderów · %1$s</string>
+    <string name="compute_empty">Ta biblioteka nie zawiera potoków obliczeniowych</string>
+    <string name="compute_checkpoint">Obliczenia poza grą · %1$s · zapisano %2$s z %3$s</string>
+    <string name="compute_paused">Obliczenia wstrzymane · %1$s</string>
+    <string name="pipelines_ready">Rozgrzewanie ukończone · 100%</string>
+    <string name="pipelines_incomplete">Rozgrzewanie potoków nieukończone</string>
+    <string name="pipelines_unsaved">Potoki gotowe · nie udało się zapisać pamięci podręcznej</string>
 </resources>

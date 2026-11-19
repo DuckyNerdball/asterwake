@@ -199,6 +199,15 @@ static void post(pop o) {
 // still does, as does a report before any samples-passed reset (its count is not defined). After Swap2-Native's design and code (vka_oq_*, compile-checked there only; see the file header).
 // Costs: a query pool of OQ_N (a few hundred KB of driver memory), 16 more bytes per posted report, one vkGetQueryPoolResults per counted report on the completion thread.
 // The replay statistics (DM_VK_STATS) print "occlusion queries per frame: ..."
+// A failed query may leave its output undefined. Publish device loss before any
+// later report, slot reuse or calibration poll can start another driver query.
+static VkResult replay_query(PFN_vkGetQueryPoolResults get, VkQueryPool pool, uint32_t first, uint32_t count,
+                             size_t size, void *out, VkDeviceSize stride, VkQueryResultFlags flags) {
+    if (vka_hung()) return VK_ERROR_DEVICE_LOST;
+    VkResult r = get(V.dev, pool, first, count, size, out, stride, flags);
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("a replay query read");
+    return r;
+}
 enum { OQ_N = 16384, OQ_RB = 256 };   // queries in the ring; results read at a time
 static struct { VkQueryPool pool; int precise; PFN_vkCmdBeginQuery begin; PFN_vkCmdEndQuery end; PFN_vkResetQueryPool hreset; PFN_vkGetQueryPoolResults get; } OQ;
 static int g_oq = -1;                           // 1 counted; 0 the constant 1 (DM_VK_OCCLUSION=0, no device, no host query reset or no pool); -1 not decided yet
@@ -209,6 +218,7 @@ static _Atomic uint64_t g_oq_ready;             // queries below it are reset an
 static uint64_t g_oq_acc; static pthread_mutex_t g_oq_mu = PTHREAD_MUTEX_INITIALIZER;   // the running count (post_run; vka_fence_cpu may run a submission's effects on another thread)
 static uint64_t g_oqs_reset, g_oqs_rep, g_oqs_const, g_oqs_q, g_oqs_full, g_oqs_skip, g_oqs_fly; static _Atomic uint64_t g_oqs_unav, g_oqs_zero;   // statistics (oq_stats)
 static int oq_on(void) {
+    if (vka_hung()) return 0;
     if (g_oq >= 0) return g_oq;
     g_oq = 0;
     if (!VKA_ENV("DM_VK_OCCLUSION", 1)) { VLOG("occlusion queries: off (DM_VK_OCCLUSION=0): every samples-passed report writes 1"); return 0; }
@@ -272,9 +282,10 @@ static void oq_done(const pop *o, uint64_t ticks) {   // post_run, after the fen
     if (o->kind == 5) {
         uint64_t sum = o->v, r[2 * OQ_RB];   // (the draws that count 1)
         for (uint64_t q = o->q0; q < o->q1;) {
+            if (vka_hung()) { sum += o->q1 - q; break; }   // one visible sample per unavailable query
             uint32_t s = (uint32_t)(q % OQ_N), k = (uint32_t)(o->q1 - q < OQ_N - s ? o->q1 - q : OQ_N - s); if (k > OQ_RB) k = OQ_RB;
             memset(r, 0, 16 * (size_t)k);
-            VkResult e = OQ.get(V.dev, OQ.pool, s, k, 16 * (size_t)k, r, 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);   // (no wait: VK_NOT_READY leaves the unavailable ones 0)
+            VkResult e = replay_query(OQ.get, OQ.pool, s, k, 16 * (size_t)k, r, 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);   // (no wait: VK_NOT_READY leaves the unavailable ones 0)
             for (uint32_t i = 0; i < k; i++) if (e < 0 || !r[2 * i + 1]) { sum++; atomic_fetch_add_explicit(&g_oqs_unav, 1, memory_order_relaxed); } else sum += r[2 * i];
             q += k;
         }
@@ -283,8 +294,8 @@ static void oq_done(const pop *o, uint64_t ticks) {   // post_run, after the fen
         if (!g_oq_acc) atomic_fetch_add_explicit(&g_oqs_zero, 1, memory_order_relaxed);
         uint64_t rec[2] = {g_oq_acc, ticks}; memcpy((void *)(uintptr_t)o->addr, rec, sizeof rec);
     }
-    if (o->q1 > o->q0) {   // given back, in order
-        for (uint64_t q = o->q0; q < o->q1;) { uint32_t s = (uint32_t)(q % OQ_N), k = (uint32_t)(o->q1 - q < OQ_N - s ? o->q1 - q : OQ_N - s); OQ.hreset(V.dev, OQ.pool, s, k); q += k; }
+    if (o->q1 > o->q0 && !vka_hung()) {   // given back, in order
+        for (uint64_t q = o->q0; q < o->q1 && !vka_hung();) { uint32_t s = (uint32_t)(q % OQ_N), k = (uint32_t)(o->q1 - q < OQ_N - s ? o->q1 - q : OQ_N - s); OQ.hreset(V.dev, OQ.pool, s, k); q += k; }
         atomic_store_explicit(&g_oq_ready, o->q1 + OQ_N, memory_order_release);
     }
     pthread_mutex_unlock(&g_oq_mu);
@@ -327,7 +338,7 @@ static int seg_ts(void) {
 static uint64_t sh_get(uint32_t qi, uint32_t use, PFN_vkGetQueryPoolResults get) {   // a report's GPU time: the slot's saved results, else its query as long as the slot has not been reused
     unsigned slot = qi / SEGQ, idx = qi % SEGQ; uint64_t t = 0;
     for (int j = 0; j < SHN; j++) if (atomic_load(&g_sh_use[slot][j]) == use) return g_sh[slot][j][idx];
-    if (atomic_load(&g_slot_use[slot]) == use && !get(V.dev, g_sqp, qi, 1, 8, &t, 8, VK_QUERY_RESULT_64_BIT)) {
+    if (atomic_load(&g_slot_use[slot]) == use && !replay_query(get, g_sqp, qi, 1, 8, &t, 8, VK_QUERY_RESULT_64_BIT)) {
         for (int j = 0; j < SHN; j++) if (atomic_load(&g_sh_use[slot][j]) == use) return g_sh[slot][j][idx];   // (reused meanwhile)
         return t; }
     return 0;
@@ -399,6 +410,7 @@ static VkQueryPool g_qp; static int g_ts_ok = -1; static double g_ts_ns;   // na
 enum { GRING = 64 };
 static struct { _Atomic uint64_t frame, ns, t0, t1, span; _Atomic int pending; } g_gpu[GRING];
 static uint64_t g_slot_frame[8]; static uint8_t g_slot_ts[8]; static uint32_t g_slot_parts[8]; static uint32_t g_part_seen; static uint32_t g_part_draws[8][33];   // g_part_draws: draws recorded in each part of a slot's submission (vka_hangparts.h)
+static uint64_t g_slot_started[NSLOT];   // recording start of the slot's successfully submitted work, on the same clock as g_cal_post
 enum { QPS = 2 * (NCHUNK + 1) };   // queries a slot: a top and a bottom per part
 static int ts_init(void) {
     if (g_ts_ok >= 0) return g_ts_ok;
@@ -414,6 +426,9 @@ static int ts_init(void) {
     VLOG("GPU time: timestamps at %.2f ns a tick", g_ts_ns);
     return 1;
 }
+static int crash_requested(void) { return VKA_ENV("DM_VK_CRASH_TRACE", 0); }
+#include "vka_crash_trace.inc"
+
 // DM_VK_TSCAL=n (diagnostic, live): for the next n submissions, the host's times for each part beside the GPU's own. A submission's GPU time is known in GPU ticks
 // only; the time the game reads as a frame's GPU end is the host's, taken when the completion thread runs the submission's effects (post_run). One line gives, on
 // the host clock from the first part's submit, when each part was handed to the queue and when the completion was processed, and on the GPU's clock from the first
@@ -430,12 +445,13 @@ static _Atomic uint8_t g_cal_arm[8]; static _Atomic uint64_t g_cal_seenq[8][2 * 
 static void *cal_poll_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-tscal");
     for (;;) {
+        if (vka_hung()) return NULL;
         if (atomic_load(&g_tscal) <= 0) { struct timespec ts = {0, 5000000}; nanosleep(&ts, NULL); continue; }
         for (unsigned k = 0; k < 8; k++) {
             if (!atomic_load(&g_cal_arm[k])) continue;
             uint32_t nq = 2 * g_slot_parts[k]; if (nq > 2 * (NCHUNK + 1)) nq = 2 * (NCHUNK + 1);
-            for (uint32_t q = 0; q < nq; q++) { uint64_t t = 0;
-                if (!atomic_load(&g_cal_seenq[k][q]) && !qf.get(V.dev, g_qp, k * 2 * (NCHUNK + 1) + q, 1, 8, &t, 8, VK_QUERY_RESULT_64_BIT) && t != g_cal_prev[k][q]) atomic_store(&g_cal_seenq[k][q], now_ns()); }
+            for (uint32_t q = 0; q < nq && !vka_hung(); q++) { uint64_t t = 0;
+                if (!atomic_load(&g_cal_seenq[k][q]) && !replay_query(qf.get, g_qp, k * 2 * (NCHUNK + 1) + q, 1, 8, &t, 8, VK_QUERY_RESULT_64_BIT) && t != g_cal_prev[k][q]) atomic_store(&g_cal_seenq[k][q], now_ns()); }
         }
         struct timespec ts = {0, 100000}; nanosleep(&ts, NULL);
     }
@@ -482,19 +498,23 @@ static void cal_log(unsigned slot, uint64_t f, uint32_t np, const uint64_t *t, u
     VLOG("gpu clock: frame %llu, %u draws, %u parts: first submit to completion processed %.2f ms, last submit to completion %.2f ms; GPU span %.2f ms, busy %.2f ms; not GPU time %.2f ms%s%s; parts submit/begin+ran@begin on the host clock:%s",
          (unsigned long long)f, g_cal_draws[slot], np, host, post ? (post - sn) / 1e6 : -1.0, span, busy * g_ts_ns / 1e6, post ? host - span : -1.0, sb, c, b);
 }
-// The tick's real length (vka_tstick.h): each finished submission gives its last timestamp and the host time its completion was processed (g_cal_post). Once the
-// measure is in, a driver's period that is off it is replaced for every GPU time from then on (the busy times here, the segment timestamps a game reads, DM_VK_GPUPROF
-// through vka_ts_tick_ns). DM_VK_TS_TICK=0 keeps the driver's period
+// The tick's real length (vka_tstick.h): compare the last GPU timestamp with its submission's own completion time. The measured tick must fit the GPU span inside the
+// host's recording-to-completion time. A passing correction applies to busy times, guest segment timestamps and DM_VK_GPUPROF. DM_VK_TS_TICK=0 keeps the driver's period.
 static vktk g_tk; static int g_tk_done;
 double vka_ts_tick_ns(void) { return g_ts_ok > 0 ? g_ts_ns : 0; }
-static void tick_sample(unsigned slot, uint64_t last_tick) {
-    uint64_t post = atomic_load(&g_cal_post[slot]);
-    if (g_tk_done || !post) return;
-    double m = vktk_add(&g_tk, last_tick, post);
+static void tick_sample(unsigned slot, uint64_t first_tick, uint64_t last_tick) {
+    if (g_tk_done) return;
+    double m = vktk_sample(&g_tk, first_tick, last_tick, g_slot_started[slot], atomic_load(&g_cal_post[slot]));
     if (!(m > 0)) return;
     g_tk_done = 1;
-    double drv = V.props.limits.timestampPeriod, pick = vktk_pick(drv, m); int on = VKA_ENV("DM_VK_TS_TICK", 1) != 0;
-    if (pick == drv) { VLOG("GPU time: the timestamp tick measured against the host clock is %.2f ns, as the driver's %.2f ns", m, drv); return; }
+    double drv = V.props.limits.timestampPeriod, pick = vktk_pick(drv, m, g_tk.upper_ns);
+    if (pick == drv) {
+        if (m > g_tk.upper_ns * (1 + VKTK_TOL))
+            VLOG("GPU time: the measured %.2f ns tick would make a GPU submission exceed its host elapsed time (at most %.2f ns a tick); keeping the driver's %.2f ns", m, g_tk.upper_ns, drv);
+        else VLOG("GPU time: the timestamp tick measured against the host clock is %.2f ns, as the driver's %.2f ns", m, drv);
+        return;
+    }
+    int on = VKA_ENV("DM_VK_TS_TICK", 1) != 0;
     VLOG("GPU time: the driver reports %.2f ns a timestamp tick, but against the host clock its counter advances one tick in %.2f ns (%d windows of %.0f s): its GPU times read %.0f %% %s; %s",
          drv, m, (int)VKTK_N, VKTK_WINDOW_NS / 1e9, fabs(m / drv - 1) * 100 / (m > drv ? m / drv : 1), m > drv ? "low" : "high",
          on ? "GPU times use the measured tick from here on (DM_VK_TS_TICK=0 keeps the driver's)" : "the driver's is kept (DM_VK_TS_TICK=0)");
@@ -506,11 +526,11 @@ static void gpu_tag_begin(uint64_t f) {
     atomic_fetch_add(&g_gpu[k].pending, 1);
 }
 static void gpu_slot_done(unsigned slot) {   // the slot's fence is done: its two timestamps are there
-    if (!g_slot_ts[slot]) return;
+    if (vka_hung() || !g_slot_ts[slot]) return;
     g_slot_ts[slot] = 0;
     uint32_t np = g_slot_parts[slot] ? g_slot_parts[slot] : 1; if (np > NCHUNK + 1) np = NCHUNK + 1;
     uint64_t f = g_slot_frame[slot], t[QPS]; unsigned k = f % GRING;
-    int ok = !qf.get(V.dev, g_qp, slot * QPS, 2 * np, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT);
+    int ok = !replay_query(qf.get, g_qp, slot * QPS, 2 * np, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT);
     if (atomic_load(&g_gpu[k].frame) != f) return;
     if (ok && t[2 * np - 1] > t[0]) {
         // Busy: each part from its top (or the previous part's bottom, when the part's top was written while the previous part still ran) to its bottom
@@ -523,7 +543,7 @@ static void gpu_slot_done(unsigned slot) {   // the slot's fence is done: its tw
         atomic_fetch_add(&g_gpu[k].ns, (uint64_t)(busy * g_ts_ns)); atomic_fetch_add(&g_gpu[k].span, s1 - s0);
         if (s0 < atomic_load(&g_gpu[k].t0)) atomic_store(&g_gpu[k].t0, s0);
         if (s1 > atomic_load(&g_gpu[k].t1)) atomic_store(&g_gpu[k].t1, s1);
-        tick_sample(slot, t[2 * np - 1]);
+        tick_sample(slot, t[0], t[2 * np - 1]);
         if (g_cal_on[slot] && atomic_load_explicit(&g_tscal, memory_order_relaxed) > 0) cal_log(slot, f, np, t, busy);
     }
     atomic_store(&g_cal_arm[slot], 0);
@@ -558,7 +578,10 @@ void vka_exec_hang_parts(void) {
             uint64_t r[2];
             for (int e = 0; e < 2; e++) {
                 r[0] = r[1] = 0;
-                qf.get(V.dev, g_qp, k * QPS + 2 * i + e, 1, sizeof r, r, sizeof r, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+                if (vka_is_lost()) return;
+                VkResult result = qf.get(V.dev, g_qp, k * QPS + 2 * i + e, 1, sizeof r, r, sizeof r, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+                if (result == VK_ERROR_DEVICE_LOST) { vka_device_lost("a hang report query"); return; }
+                if (result != VK_SUCCESS && result != VK_NOT_READY) continue;
                 if (r[1]) { if (e) in.bottom[i] = 1; else in.top[i] = 1; }
             }
             in.draws[i] = g_part_draws[k][i];
@@ -573,14 +596,16 @@ enum { NHREC = 16 };
 static struct { uint64_t fence, frame, queue, draws, ops, skipped, t_ns, sub_ns; } g_hrec[NHREC];
 static uint64_t g_sub_draws0, g_sub_ops0, g_sub_skip0, g_sub_t0;
 void vka_exec_hang_report(uint64_t fence) {
+    vka_compute_report_log();
+    crash_report();
     uint64_t t = now_ns();
     for (uint64_t f = fence; f < fence + NHREC; f++) {
         int i = (int)(f % NHREC); if (g_hrec[i].fence != f) continue;
-        // sub_ns 0: its commit had not returned from the submit yet (the submit that failed is this one's), so nothing of it after its last part split went to the queue.
+        // sub_ns 0: its commit has not returned success. A lost device can leave acceptance uncertain.
         // (Printed as "-1.00 s before" until 2026-11-10.) A submission cut at a GPU wait is entered at each of its commits: these are its latest
         char when[96];
         if (g_hrec[i].sub_ns) snprintf(when, sizeof when, "its latest commit handed to the queue %.2f s before", (t - g_hrec[i].sub_ns) / 1e9);
-        else snprintf(when, sizeof when, "its latest commit is the submit that failed (not handed to the queue)");
+        else snprintf(when, sizeof when, "the host has not confirmed a successful return from its latest commit");
         VRED("GPU hang: submission %llu (frame %llu, queue serial %llu): %llu draws, %llu clears / copies, %llu skipped, recorded in %.2f ms, %s",
              (unsigned long long)g_hrec[i].fence, (unsigned long long)g_hrec[i].frame, (unsigned long long)g_hrec[i].queue, (unsigned long long)g_hrec[i].draws,
              (unsigned long long)g_hrec[i].ops, (unsigned long long)g_hrec[i].skipped, g_hrec[i].t_ns / 1e6, when); }
@@ -629,8 +654,26 @@ static void sh_save(unsigned slot) {   // the slot's last use is done: its segme
     uint32_t use = atomic_load(&g_slot_use[slot]); int nq = g_slot_nq[slot];
     if (!g_sqp || !use || nq <= 0) return;
     int j = (int)(use % SHN); atomic_store(&g_sh_use[slot][j], 0);
-    for (int i = 0; i < nq && i < SEGQ; i++) { uint64_t t = 0; if (g_sq_get(V.dev, g_sqp, (uint32_t)(slot * SEGQ + (unsigned)i), 1, 8, &t, 8, VK_QUERY_RESULT_64_BIT)) t = 0; g_sh[slot][j][i] = t; }
+    for (int i = 0; i < nq && i < SEGQ && !vka_hung(); i++) { uint64_t t = 0; if (replay_query(g_sq_get, g_sqp, (uint32_t)(slot * SEGQ + (unsigned)i), 1, 8, &t, 8, VK_QUERY_RESULT_64_BIT)) t = 0; g_sh[slot][j][i] = t; }
     atomic_store(&g_sh_use[slot][j], use); g_slot_nq[slot] = 0;
+}
+// Keep walking guest records after loss: event signals, counter reports and fence
+// reservations still have effects. Drop only the Vulkan recording and drain the encoder
+// (which discards pending GPU calls), including when the loss arrived during a part.
+static void abandon_recording(void) {
+    vka_enc_stop();
+    g_cb = VK_NULL_HANDLE;
+    g_oq_open = g_oq_count = 0;
+}
+static int replay_begin_buffer(VkCommandBuffer cb) {
+    if (vka_hung()) return 0;
+    VkResult r = vk.vkResetCommandBuffer(cb, 0);
+    if (!r && !vka_hung()) {
+        VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+        r = vk.vkBeginCommandBuffer(cb, &bi);
+    }
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("beginning a replay command buffer");
+    return !r && !vka_hung();
 }
 static int g_sub_cont;
 void vka_rp_sub_cont(int on) { g_sub_cont = on != 0; }
@@ -639,12 +682,14 @@ void vka_rp_sub_begin(void) {
     uint64_t tb0 = now_ns();
     vka_perf_thread(0); vka_ctl_sub();
     atomic_store_explicit(&g_rec_tid, gettid(), memory_order_relaxed); replay_nice();
-    { uint64_t f = g_job_frame_set ? g_job_frame : g_frame; if (atomic_load(&g_fstart_f[f % 64]) != f) { atomic_store(&g_fstart[f % 64], now_ns()); atomic_store(&g_fstart_f[f % 64], f); } }
+    uint64_t f = g_job_frame_set ? g_job_frame : g_frame;
+    if (atomic_load(&g_fstart_f[f % 64]) != f) { atomic_store(&g_fstart[f % 64], now_ns()); atomic_store(&g_fstart_f[f % 64], f); }
     g_npost = 0; g_rc_rec = 0; g_cb = VK_NULL_HANDLE;
     if (!vka_init()) return;
-    vka_gpu_floor();
     if (vka_hung()) { VRED_ONCE("GPU hang: submissions from now on run their effects without the GPU"); return; }   // no command buffer: mtl_sub_commit takes the CPU path
+    vka_gpu_floor();
     { uint64_t tj0 = now_ns(); vka_mem_join_due(); g_t_join += now_ns() - tj0; }   // parts of a pool placed by parts that a range given to the GPU lies across, joined into one (vka_mem.c "Joining parts"): before anything is recorded
+    if (vka_hung()) return;
     g_sub_draws0 = g_stat_draws; g_sub_ops0 = g_stat_ops; g_sub_skip0 = g_stat_skipped; g_sub_t0 = now_ns(); g_n_sub++; g_rc_rec = 1;
     if (!g_pool) {
         VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf};
@@ -659,22 +704,26 @@ void vka_rp_sub_begin(void) {
     // commit is done (waiting for that tied the recording to the GPU: on the Honor Ocarina of Time's submission start took 20 ms a frame instead of 1.5, 2026-11-09)
     uint64_t ts0 = now_ns();
     if (g_slot[k].vf_on) {
-        if (vk.vkWaitForFences(V.dev, 1, &g_slot[k].vf, VK_TRUE, vka_hang_ns())) VRED_ONCE("a command buffer slot's fence was not reached in the hang time: reused anyway");
+        VkResult wait = vk.vkWaitForFences(V.dev, 1, &g_slot[k].vf, VK_TRUE, vka_hang_ns());
+        if (wait == VK_ERROR_DEVICE_LOST) vka_device_lost("a command buffer slot wait");
+        if (vka_hung()) return;
+        if (wait) VRED_ONCE("a command buffer slot's fence was not reached in the hang time: reused anyway");
         vk.vkResetFences(V.dev, 1, &g_slot[k].vf); g_slot[k].vf_on = 0;
         if (g_slot_ts[k]) gpu_slot_done(k);   // its GPU times are there (its timeline fence may come later)
     } else if (g_slot[k].fence) vka_wait_done(g_slot[k].fence, UINT64_MAX);
+    if (vka_hung()) return;
     g_t_slot += now_ns() - ts0;
     sh_save(k);   // the slot's segment timestamps, kept for reports whose effects run later (carried to a signal), before this use resets them
     uint64_t done = vka_done();
     for (unsigned i = 0; i < NSLOT; i++) if (g_slot_ts[i] && g_slot[i].fence <= done) gpu_slot_done(i);
+    if (vka_hung()) return;
     g_cb = g_slot[k].cb;
-    vk.vkResetCommandBuffer(g_cb, 0);
-    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-    vk.vkBeginCommandBuffer(g_cb, &bi);
+    if (!replay_begin_buffer(g_cb)) { g_cb = VK_NULL_HANDLE; return; }
     vka_gbar_cb(g_cb);   // the game's barriers between dispatches (vka_gbar.c) follow this command buffer
     if (ts_init()) {
         qf.reset(g_cb, g_qp, k * QPS, QPS); qf.write(g_cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_qp, k * QPS);
-        g_slot_frame[k] = g_frame; g_slot_ts[k] = 1; g_slot_parts[k] = 1; g_part_seen = 0; gpu_tag_begin(g_frame);
+        g_slot_frame[k] = f; g_slot_ts[k] = 1; g_slot_parts[k] = 1; g_part_seen = 0; gpu_tag_begin(f);
+        g_slot_started[k] = 0;
         g_cal_on[k] = 0; atomic_store(&g_cal_post[k], 0);
         if (atomic_load_explicit(&g_tscal, memory_order_relaxed) > 0) { for (unsigned q = 0; q < 2 * (NCHUNK + 1); q++) atomic_store(&g_cal_seenq[k][q], 0); atomic_store(&g_cal_arm[k], 1); }
         g_sq_n = 0; g_sq_base = (int)k * SEGQ; g_slot_nq[k] = 0; atomic_fetch_add(&g_slot_use[k], 1);
@@ -685,6 +734,8 @@ void vka_rp_sub_begin(void) {
         }
         if (g_sqp) qf.reset(g_cb, g_sqp, (uint32_t)g_sq_base, SEGQ);
     }
+    crash_begin(k);
+    if (vka_hung()) { abandon_recording(); return; }
     vka_gp_sub_begin(g_cb, g_frame);
     vka_enc_start(g_cb);
     vka_barrier(g_cb);   // the host's writes to guest memory before this submission (made available by the submit), and earlier submissions' writes
@@ -707,8 +758,10 @@ static uint64_t g_gate_next;
 static uint64_t gate_take(void) { uint64_t g = g_gate_next; g_gate_next = 0; return g; }
 static void part_submit(const void *a) {   // the part ends and goes to the queue (on the encoder thread when it is on)
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;
+    if (vka_hung()) return;
     if (pa.q != UINT32_MAX) qf.write(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_qp, pa.q);
     VkResult r = vk.vkEndCommandBuffer(cb);
+    if (r == VK_ERROR_DEVICE_LOST) { vka_device_lost("ending a replay part"); return; }
     cal_submit(pa.q);
     VkSemaphore gs = vka_gate_sem(); VkPipelineStageFlags gst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     if (!r) r = vka_submit(cb, 0, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
@@ -716,18 +769,17 @@ static void part_submit(const void *a) {   // the part ends and goes to the queu
 }
 static void part_begin(const void *a) {
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;
-    vk.vkResetCommandBuffer(cb, 0);
-    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-    vk.vkBeginCommandBuffer(cb, &bi);
+    if (!replay_begin_buffer(cb)) return;
     if (pa.q != UINT32_MAX) qf.write(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_qp, pa.q);
 }
 // The parts of the submission in progress the GPU has finished, read without waiting at each new part: a part that ran long is logged while the submission is still being
 // recorded (gpu_slot_done reads them all only once its fence is reached, which a lost device never is)
 static void parts_peek(unsigned k) {
     uint32_t np = g_slot_parts[k];
-    while (g_slot_ts[k] && g_part_seen + 1 < np) {
+    while (!vka_hung() && g_slot_ts[k] && g_part_seen + 1 < np) {
         uint64_t t[2];
-        if (qf.get(V.dev, g_qp, k * QPS + 2 * g_part_seen, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT)) break;   // (VK_NOT_READY: not run yet)
+        VkResult r = replay_query(qf.get, g_qp, k * QPS + 2 * g_part_seen, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT);
+        if (r) break;   // (VK_NOT_READY: not run yet)
         double ms = t[1] > t[0] ? (t[1] - t[0]) * g_ts_ns / 1e6 : 0;
         static uint64_t t00; if (!g_part_seen) t00 = t[0];
         if (ms >= 200 || VKA_ENV("DM_VK_PARTLOG", 0)) VLOG("GPU time: part %u of the submission of frame %llu being recorded ran %.1f ms (top to bottom; its top %.3f s after the first part's; read at %.3f s)",
@@ -739,9 +791,10 @@ static uint64_t g_cur_fence;   // (below)
 static void chunk(void) {
     unsigned k = (g_slot_i - 1) % NSLOT;
     parts_peek(k);
-    if (g_nx >= NCHUNK) return;
+    if (vka_hung() || g_nx >= NCHUNK) return;
     if (!g_slot[k].x[g_nx]) {
         vka_enc_sync();   // the pool: not while the encoder thread records into one of its command buffers
+        if (vka_hung()) return;
         VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
         if (vk.vkAllocateCommandBuffers(V.dev, &ai, &g_slot[k].x[g_nx])) { g_slot[k].x[g_nx] = VK_NULL_HANDLE; g_nx = NCHUNK; return; }
     }
@@ -823,19 +876,22 @@ static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
         static _Atomic(void *) tp; void *me = __builtin_thread_pointer(), *was = NULL;
         if (!atomic_compare_exchange_strong(&tp, &was, me) && was != me) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("submission commit on another thread than the first (fence %llu, signal %llu)", (unsigned long long)fence, (unsigned long long)signal); atomic_store(&tp, me); }
     }
+    if (g_cb && vka_hung()) abandon_recording();
     if (!has_sig) signal = fence;
     if (g_rc_rec) { g_rc_subf[g_n_sub % 64].sub = g_n_sub; g_rc_subf[g_n_sub % 64].fence = fence; g_rc_rec = 0; }   // (rc_sub_done)
     vka_draw_peek_commit(fence);   // DM_VK_SB_PEEK: this submission's storage buffers, read again once it has completed
     int tail = 0;   // counted for the tail floor (DM_VK_GPU_FLOOR_AUTO=2): given back by the span op when it completes
     if (g_cb && g_stat_draws > g_sub_draws0) { int vka_floor_tail_add(void); tail = vka_floor_tail_add(); post((pop){3, 0, (uint32_t)tail, 0, g_job_frame_set ? g_job_frame : g_frame}); }   // the frame's span at the end of this submission with draws (post_run)
     if (g_cb) {   // when its completion is processed: for the tick's measure (tick_sample) and DM_VK_TSCAL
-        unsigned kc = (g_slot_i - 1) % NSLOT; post((pop){7, 0, 0, 0, 0, kc + 1});
+        unsigned kc = (g_slot_i - 1) % NSLOT;
+        // Other commits carry their effects to a later signal and may reuse this slot before those effects run.
+        if (g_slot_ts[kc] && signal == fence) post((pop){7, 0, 0, 0, 0, kc + 1});
         if (tscal()) { g_cal_on[kc] = 1; g_cal_draws[kc] = (uint32_t)(g_stat_draws - g_sub_draws0); g_cal_sig[kc] = signal; }
     }
     pop *ops = g_npost ? malloc((size_t)g_npost * sizeof *ops) : NULL; if (ops) memcpy(ops, g_post, (size_t)g_npost * sizeof *ops);
     int n = g_npost; g_npost = 0;
     ops = carry_take(fence, signal, ops, &n);
-    if (!g_cb) { if (signal) vka_fence_cpu(signal, ops, n, post_run); else free(ops); return fence; }
+    if (!g_cb) goto cpu_effects;
     vka_rp_end();
     if (VKA_ENV("DM_VK_PARTLOG", 0) && g_nx) { char zb[400]; vka_rp_zstats(zb, sizeof zb); VLOG("last part of the submission of frame %llu: %llu draws%s", (unsigned long long)g_frame, (unsigned long long)(g_stat_draws - g_chunk_d0), zb); }
     vka_disp_settle(g_cb);   // the submission's last dispatches before the steps below and the next submission's (vka_draw.c "Dispatch order")
@@ -847,10 +903,13 @@ static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
     uint64_t tc0 = now_ns();
     vka_enc_stop();   // every call made: the command buffer is complete
     g_t_cm_enc += now_ns() - tc0;
+    if (vka_hung()) goto cpu_effects;
     unsigned k = (g_slot_i - 1) % NSLOT;
     if (g_slot_ts[k]) { g_part_draws[k][g_slot_parts[k] - 1] = (uint32_t)(g_stat_draws - g_chunk_d0); qf.write(g_cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_qp, k * QPS + 2 * (g_slot_parts[k] - 1) + 1); }
     vka_gp_commit(g_cb, fence);
     VkResult r = vk.vkEndCommandBuffer(g_cb);
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("ending a replay command buffer");
+    if (vka_hung()) goto cpu_effects;
     g_rec_ns += now_ns() - g_sub_t0;
     g_hrec[fence % NHREC] = (typeof(g_hrec[0])){fence, g_frame, S.serial, g_stat_draws - g_sub_draws0, g_stat_ops - g_sub_ops0, g_stat_skipped - g_sub_skip0, now_ns() - g_sub_t0, 0};
     vka_tex_gw_commit(fence);
@@ -858,13 +917,16 @@ static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
     tc0 = now_ns();
     vka_up_flush(); vka_up_throttle();   // before the submission that may use what it made
     uint64_t tc1 = now_ns(); g_t_cm_up += tc1 - tc0;
+    if (vka_hung()) goto cpu_effects;
     unsigned ks = (g_slot_i - 1) % NSLOT;
     if (!signal && !g_slot[ks].vf) { VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; if (vk.vkCreateFence(V.dev, &fi, NULL, &g_slot[ks].vf)) g_slot[ks].vf = VK_NULL_HANDLE; }
     if (g_slot_ts[ks]) cal_submit(ks * QPS + 2 * (g_slot_parts[ks] - 1) + 1);
     if (!r) r = vka_submit_fence(g_cb, signal, !signal ? g_slot[ks].vf : VK_NULL_HANDLE, gate_take());
+    if (vka_hung()) goto cpu_effects;
+    if (!r && g_slot_ts[ks]) g_slot_started[ks] = g_sub_t0;
     if (!r && !signal && g_slot[ks].vf) g_slot[ks].vf_on = 1;   // (no fence made: the slot waits for the timeline, as a signalled one)
     g_t_cm_sub += now_ns() - tc1;
-    g_hrec[fence % NHREC].sub_ns = now_ns();
+    if (!r) g_hrec[fence % NHREC].sub_ns = now_ns();
     g_slot[(g_slot_i - 1) % NSLOT].fence = fence;
     if (vka_nan_on() || vka_texstats_on()) vka_nan_commit(fence);
     vka_scratch_retire(fence);
@@ -886,6 +948,10 @@ static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
         VLOG("sync sub: frame %llu fence %llu: %llu draws, %d parts, recorded %.2f-%.2f ms, queued", (unsigned long long)g_frame, (unsigned long long)fence,
              (unsigned long long)(g_stat_draws - g_sub_draws0), g_nx + 1, (g_sub_t0 % 1000000000000ull) / 1e6, ms_now());
     g_cb = VK_NULL_HANDLE;
+    return fence;
+cpu_effects:
+    if (g_cb) abandon_recording();
+    if (signal) vka_fence_cpu(signal, ops, n, post_run); else free(ops);
     return fence;
 }
 uint64_t mtl_last_fence(void) { return vka_fence_last(); }
@@ -1623,6 +1689,7 @@ static int mdi_rest(uint32_t op, const void *a, uint32_t size) {   // (a multi-d
 }
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
+        if (g_cb && vka_hung()) abandon_recording();
         op_hdr h; memcpy(&h, p, sizeof h);
         const void *a = p + 8;
         if ((h.op == OP_DRAW || h.op == OP_DRAW_IDX) && h.size >= 8 && mdi_rest(h.op, a, h.size)) { p += h.size; continue; }
@@ -1633,7 +1700,10 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_COPY_T2B: case OP_COPY_T2T: case OP_UPDATE_UB: case OP_REPORT_COUNTER: vka_disp_settle(g_cb); break;
         default: break;
         }
-        if (h.op == OP_DRAW || h.op == OP_DRAW_IDX) chunk_check();   // before a draw that opens a new pass
+        if (h.op == OP_DRAW || h.op == OP_DRAW_IDX) {
+            chunk_check();
+            if (g_cb && vka_hung()) abandon_recording();
+        }   // before a draw that opens a new pass
         switch (h.op) {   // a render pass a draw opened stays open across draws and state; anything else closes it first
         case OP_END: case OP_BEGIN: case OP_JUMP: case OP_CALL: case OP_SIGNAL_EVENT: case OP_REPORT_COUNTER: case OP_FENCE_SYNC: case OP_RENDER_COND: case OP_RESET_COUNTER: case OP_WAIT_EVENT: case OP_WAIT_SYNC:
         case OP_SCISSOR: case OP_COPY_STRIDE: case OP_UPDATE_UB: case OP_DRAW: case OP_DRAW_IDX: break;
@@ -1654,7 +1724,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_SIGNAL_EVENT: { uint64_t val; uint32_t m, v; memcpy(&val, a, 8); memcpy(&m, (const uint8_t *)a + 8, 4); memcpy(&v, (const uint8_t *)a + 12, 4); post((pop){1, m, v, 0, val});
             vka_event_replayed((volatile uint32_t *)(uintptr_t)val, m, v); break; }
         case OP_WAIT_EVENT: case OP_WAIT_SYNC:
-            if (g_pk && !vka_wait_pass(h.op, a, p)) {
+            if (g_pk && !vka_hung() && !vka_wait_pass(h.op, a, p)) {
                 if (g_nxret > QS_NRET) { VRED_ONCE("a wait inside command lists nested deeper than %d: passed", QS_NRET); break; }
                 g_pk->p = p + h.size; g_pk->nret = g_nxret; memcpy(g_pk->ret, g_xret, sizeof(g_xret[0]) * (size_t)g_nxret);
                 return 1;
@@ -1720,6 +1790,7 @@ static void gate_ev_wait(const void *a) {   // (on the encoder thread when it is
     vk.vkCmdWaitEvents(ga.cb, 1, &ga.ev, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 1, &mb, 0, NULL, 0, NULL);
 }
 void vka_rp_gate(uint64_t g, VkEvent ev) {
+    if (g_cb && vka_hung()) abandon_recording();
     if (g_cb && g_nx < NCHUNK && g_stat_ops > g_sub_ops0) { vka_disp_settle(g_cb); vka_rp_end(); chunk(); }
     if (g > g_gate_next) g_gate_next = g;   // (two gates before a submission: the later one, as gates open in order)
     if (g_cb && ev) {   // (outside a pass: a wait with the host stage may not be in one)

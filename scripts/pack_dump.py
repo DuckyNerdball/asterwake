@@ -37,11 +37,14 @@ class Error(Exception): pass
 
 
 def program_id(npdm):   # the ACI0 program ID of main.npdm
-    d = npdm.read_bytes()
-    if d[:4] != b'META': raise Error(f'{npdm}: not an NPDM')
-    off, size = struct.unpack_from('<II', d, 0x70)
-    if d[off:off + 4] != b'ACI0' or size < 0x18: raise Error(f'{npdm}: no ACI0 section')
-    return struct.unpack_from('<Q', d, off + 0x10)[0]
+    with npdm.open('rb') as f:
+        header = f.read(0x80)
+        if len(header) != 0x80 or header[:4] != b'META': raise Error(f'{npdm}: not a complete NPDM header')
+        off, size = struct.unpack_from('<II', header, 0x70)
+        if off < len(header) or size < 0x18 or off + size > npdm.stat().st_size: raise Error(f'{npdm}: invalid ACI0 section bounds')
+        f.seek(off); aci = f.read(0x18)
+        if aci[:4] != b'ACI0': raise Error(f'{npdm}: no ACI0 section')
+        return struct.unpack_from('<Q', aci, 0x10)[0]
 
 
 def in_nup(p): return nup.split(p) is not None   # a path inside a NUP file (romfs.Path), read through romfs.py

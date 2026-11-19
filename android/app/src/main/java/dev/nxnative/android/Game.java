@@ -84,6 +84,8 @@ final class Game implements GameList.View {
     /** BuildCheck.gameKey of an entry's dump, cached by its path, size and time (a .nup's TOC and main header are read once) */
     static String key(String gameDir, String titleId) {
         File f = new File(gameDir);
+        String imported = Profile.dumpKey(f, titleId);
+        if (imported != null) return titleId + ":" + imported;
         String id = GameList.canon(gameDir) + "|" + titleId + "|" + f.length() + "|" + f.lastModified();
         synchronized (keys) {
             if (keys.containsKey(id)) return keys.get(id);

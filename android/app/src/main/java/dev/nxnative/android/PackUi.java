@@ -100,7 +100,7 @@ final class PackUi {
     private static void importLibraryRun(MainActivity a, Game g, Uri doc, Runnable again) {
         if (!ready(a, g)) return;
         File pack = new File(g.packDir), shaders = new File(pack, "shaders"), tmp = new File(shaders, ".import-dmsh_vk.lib.tmp");
-        Profile prof = Profile.of(g.titleId);
+        Profile prof = Pack.profileFor(pack, g.titleId);
         run(a, g, Tx.s(R.string.prepare_importing_the_shader_library), () -> {
             if (!pack.isDirectory()) throw new IOException("the game has no pack folder yet (" + pack + "): prepare it, or import a whole pack, first");
             if (!shaders.isDirectory() && !shaders.mkdirs()) throw new IOException("the pack's shaders folder cannot be made (" + shaders + ")");
@@ -207,7 +207,7 @@ final class PackUi {
 
     private static void importRun(MainActivity a, Game g, File source) {
         if (!ready(a, g)) return;
-        File packs = AppStorage.packs(a), target = AppStorage.pack(a, g.titleId);
+        File packs = AppStorage.packs(a), target = AppStorage.pack(a, new File(g.gameDir), g.titleId);
         run(a, g, "Importing " + g.name + "'s pack…", () -> {
             long need = size(source);
             if (packs.getParentFile() != null && packs.getParentFile().getUsableSpace() < need + (256L << 20))

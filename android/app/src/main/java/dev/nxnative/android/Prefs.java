@@ -636,7 +636,7 @@ final class Prefs {
     static String buildTag(Context ctx) {
         if ("dev.asterwake.android".equals(ctx.getPackageName()))
             return ctx.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME + " · " + BuildConfig.NX_COMMIT;
-        return Signer.tag(buildTag(), BuildConfig.NX_PLAY, signers(ctx));
+        return Signer.tag(Signer.buildTag(ctx.getString(R.string.app_name), BuildConfig.NX_PLAY, buildId()), BuildConfig.NX_PLAY, signers(ctx));
     }
 
     private static String[] signers;
@@ -663,8 +663,6 @@ final class Prefs {
     static String buildId() {
         return Signer.buildId(BuildConfig.NX_PLAY, BuildConfig.VERSION_NAME, BuildConfig.NX_COMMIT, BuildConfig.NX_DIRTY, BuildConfig.NX_BRANCH);
     }
-
-    private static String buildTag() { return Signer.buildTag(BuildConfig.NX_PLAY, buildId()); }
 
     /** Game settings › Aspect ratio, for a game whose profile has a variant labelled w:h (Profile.aspectVariant; a native 4:3 mod): the label chosen ("4:3"), null = as
      *  shipped (16:9). GameActivity passes DM_PATCH_VARIANT=<variant> and DM_VK_PICTURE_ASPECT=<label>; the pack holds both versions (pack_android.py rewrite_variants) */

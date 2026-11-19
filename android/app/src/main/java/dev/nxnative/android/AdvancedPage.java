@@ -32,7 +32,7 @@ final class AdvancedPage {
 
     /** The page's content (MainActivity.build): header with Back, search, the two switches, the list */
     static void build(MainActivity a, LinearLayout content, String titleId, String name, Runnable back) {
-        List<AdvancedTable.Row> rows = AdvancedSettings.table(a);
+        List<AdvancedTable.Row> rows = AdvancedSettings.table(a, titleId);
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         Runnable[] fill = new Runnable[1];

@@ -58,8 +58,9 @@ typedef struct {
     uint32_t fifo[8], fhead, fcount;          // acquirable indices
     uint32_t pend[CV_BUFS], phead, pcount;    // released, waiting for a picture
     vpx_image_t *held[CV_HOLDMAX]; int64_t held_ts[CV_HOLDMAX]; uint8_t held_eos[CV_HOLDMAX]; int nheld;
-    int eos_pending;
-    int seq, skipped; uint64_t stream_pkts;   // DM_MOVIE_SKIP: the decoder's place in the session; the stream was ended by it (later packets dropped until Stop / Flush); packets since Stop / Flush
+    int eos_pending, input_ended;   // EOS waiting for an output slot; separately, the last input was accepted
+    unsigned startup_trace_left;   // DM_CODEC_STATS=2, under mu after Initialize
+    int seq; uint64_t stream_pkts;   // DM_MOVIE_SKIP: the decoder's place in the session and packets since Stop / Flush
     int ref_pending; int64_t ref_ts; uint64_t ref_size;   // the last packet refused (CV_BUSY), until a packet is taken: that one sent again, or another (the refused one lost)
     struct {   // DM_CODEC_STATS (=1): one log line every 5 s of a stream (cv_stat_*)
         uint64_t t0, last_pic_ns; uint32_t ndec, ngap, nfill, none, refused, held_n, held_max; uint64_t held_sum; float dec_ms[CV_STAT_N], gap_ms[CV_STAT_N];
@@ -88,6 +89,37 @@ uint64_t dm_codec_video_writes(void) { return atomic_load_explicit(&g_vpool_writ
 
 static cv_dec *cv_of(void *t) { cv_dec *d = t ? *(cv_dec **)t : NULL; return d && d->magic == CV_MAGIC ? d : NULL; }
 static cv_pool *pool_of(const void *t) { cv_pool *p = t ? *(cv_pool *const *)t : NULL; return p && p->magic == CV_MAGIC ? p : NULL; }
+
+// Kirby Air Riders 1.3.3 holds its player mutex here. Its sync worker has just taken
+// the signalled buffer from its queue. Usually it does this in mode 2 and calls
+// Release/Acquire to prime the output. Start can set mode 3 before that first turn.
+// Select the same recycle path for the initial, empty host handle in that case.
+// Only the comparison's local register changes. The player stays in playback mode.
+static void kirby_preview_buffer(uint64_t *r, int param) {
+    (void)param;
+    if ((uint32_t)r[8] != 3) return;
+    const uint8_t *node = *(const uint8_t **)(uintptr_t)(r[29] + 0x18);
+    cv_sync ready;
+    memcpy(&ready, node + 0x98, sizeof ready);
+    if (ready.magic != CV_SYNC || ready.gen || !ready.dec || ready.dec > 16 ||
+        ready.idx >= CV_BUFS || ready.idx != *(const uint32_t *)(node + 0xc0)) return;
+    pthread_mutex_lock(&g_cv_mu);
+    cv_dec *d = g_cv[ready.dec - 1];
+    if (d && d == *(cv_dec **)(uintptr_t)(r[21] + 0x18) && d->codec == CV_VP9) {
+        pthread_mutex_lock(&d->mu);
+        const typeof(d->buf[0]) *b = &d->buf[ready.idx];
+        if (b->reg && !b->gen && !b->filled && b->pool && b->pidx < b->pool->count) {
+            r[8] = 2;
+            if (d->startup_trace_left)
+                LOG("[codec] VP9 preview decoder %u: recycling initial buffer %u after Start", d->id, ready.idx);
+        }
+        pthread_mutex_unlock(&d->mu);
+    }
+    pthread_mutex_unlock(&g_cv_mu);
+}
+__attribute__((constructor)) static void kirby_preview_attach(void) {
+    gate_obs_set(OBS_KIRBY_PREVIEW_BUFFER, kirby_preview_buffer);
+}
 
 static vpx_image_t *img_copy(const vpx_image_t *im) {   // an owned I420 copy of a libvpx picture (its buffers are reused by the next decode)
     vpx_image_t *c = vpx_img_alloc(NULL, VPX_IMG_FMT_I420, im->d_w, im->d_h, 1);
@@ -211,7 +243,7 @@ static void drain_from(cv_dec *d, int took, int before) {
         spt_fire(d, i);
     }
     if (d->nheld < held0 && d->th_ok) pthread_cond_signal(&d->qcv);   // pictures went to buffers: the decode thread may have room again (cv_worker)
-    if (d->event) { if (cv_load(d) >= cv_ready_at(d)) hle_clear_system_event(d->event); else if (took || before >= cv_ready_at(d)) hle_signal_system_event(d->event); }
+    if (d->event && !d->input_ended) { if (cv_load(d) >= cv_ready_at(d)) hle_clear_system_event(d->event); else if (took || before >= cv_ready_at(d)) hle_signal_system_event(d->event); }
 }
 static void drain(cv_dec *d, int took) { drain_from(d, took, -1); }
 
@@ -404,9 +436,24 @@ static void cv_open(cv_dec *d) {   // (re)creates the codec state: a new stream 
     d->vpx_ok = vpx_codec_dec_init(&d->vpx, d->codec == CV_VP8 ? vpx_codec_vp8_dx() : vpx_codec_vp9_dx(), &cfg, 0) == VPX_CODEC_OK;
     if (!d->vpx_ok) LOG("[RED] nn::codec %s decoder: libvpx init failed", k_cv_name[d->codec]);
 }
+// DM_CODEC_STATS=2 additionally records the first calls of a stream that might end
+// before the five-second stats window. Caller holds d->mu; indices are optional.
+static inline void cv_startup_call(cv_dec *d, const char *call, int index, Result result) {
+    if (!d->startup_trace_left || d->pictures) return;
+    d->startup_trace_left--;
+    int pool_ok = -1;
+    if (index >= 0 && index < CV_BUFS) {
+        cv_pool *pool = d->buf[index].pool;
+        pool_ok = pool && d->buf[index].pidx < pool->count;
+    }
+    LOG("[codec] startup %s decoder %u: %s result %#x, buffer %d pool valid %d, %u acquirable, %u released, %d packets, %d pictures waiting",
+        k_cv_name[d->codec], d->id, call, (unsigned)result, index, pool_ok, d->fcount, d->pcount, d->nq, d->nheld);
+}
 static Result cv_dec_init(void *t, int codec, uint16_t w, uint16_t h, uint32_t in, uint32_t out, const void *csd, uint64_t csd_n) {
     cv_dec *d = calloc(1, sizeof *d);
     d->magic = CV_MAGIC; d->codec = codec; d->w = w; d->h = h; pthread_mutex_init(&d->mu, NULL);
+    const char *stats = getenv("DM_CODEC_STATS");
+    d->startup_trace_left = stats && !strcmp(stats, "2") ? 32 : 0;
     d->seq = ++g_cv_dec_seq;
     if (csd && csd_n && csd_n < (1u << 20)) { d->csd = malloc((size_t)csd_n); memcpy(d->csd, csd, (size_t)csd_n); d->csd_n = (size_t)csd_n; }
     cv_open(d);
@@ -448,6 +495,7 @@ static Result cv_dec_reg(void *t, uint32_t i, void *pool, uint32_t pidx) {
     pthread_mutex_lock(&d->mu);
     d->buf[i].pool = pool_of(pool); d->buf[i].pidx = pidx; d->buf[i].reg = 1; d->buf[i].filled = 0; d->buf[i].gen = 0; d->buf[i].filled_gen = 0;
     if (d->fcount < 8) { d->fifo[(d->fhead + d->fcount) % 8] = i; d->fcount++; } else LOG("[RED] nn::codec: acquirable queue full at register %u", i);
+    cv_startup_call(d, "register", (int)i, 0);
     pthread_mutex_unlock(&d->mu);
     return 0;
 }
@@ -465,16 +513,17 @@ static Result cv_dec_unreg(void *t, uint32_t i) {   // the buffer leaves the dec
     pthread_mutex_unlock(&d->mu);
     return 0;
 }
-static Result cv_dec_reset(void *t) {   // Stop / Flush: pictures not yet given to a buffer and a pending end of stream are dropped, the decoder starts over at the next key frame
+static Result cv_dec_reset(void *t, const char *call) {   // Stop / Flush: pictures not yet given to a buffer and a pending end of stream are dropped, the decoder starts over at the next key frame
     cv_dec *d = cv_of(t); if (!d) return 0;
     { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) LOG("[codec] %s decoder %u stopped or flushed at %.1f s: %llu packets in, %llu pictures out so far", k_cv_name[d->codec], d->id, dm_rel_s(), (unsigned long long)d->submits, (unsigned long long)d->pictures); }
     pthread_mutex_lock(&d->mu);
     if (d->th_ok) cv_qwait(d);   // queued packets dropped, a decode running finishes (its pictures given up) before the codec starts over
     for (int i = 0; i < d->nheld; i++) cv_img_free(d->held[i]);
     if (cv_stat_on()) { cv_stat_flush(d, now_ns(), " (to Stop / Flush)"); d->st.last_pic_ns = 0; }
-    d->nheld = 0; d->eos_pending = 0; d->skipped = 0; d->stream_pkts = 0; d->ref_pending = 0;
+    d->nheld = 0; d->eos_pending = 0; d->input_ended = 0; d->stream_pkts = 0; d->ref_pending = 0;
     cv_open(d);
     if (d->event) hle_signal_system_event(d->event);
+    cv_startup_call(d, call, -1, 0);
     pthread_mutex_unlock(&d->mu);
     return 0;
 }
@@ -484,7 +533,8 @@ static Result cv_dec_start(void *t) {
     cv_dec *d = cv_of(t); if (!d) return CV_R(2004);
     { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) LOG("[codec] %s decoder %u started at %.1f s", k_cv_name[d->codec], d->id, dm_rel_s()); }
     pthread_mutex_lock(&d->mu);
-    if (d->event && cv_load(d) < cv_ready_at(d)) hle_signal_system_event(d->event);
+    if (d->event && !d->input_ended && cv_load(d) < cv_ready_at(d)) hle_signal_system_event(d->event);
+    cv_startup_call(d, "start", -1, 0);
     pthread_mutex_unlock(&d->mu);
     return 0;
 }
@@ -614,10 +664,14 @@ static void cv_qwait(cv_dec *d) { d->qgen++; cv_qdrop(d); while (d->busy) pthrea
 static Result cv_dec_submit(uint64_t *out, void *t, const void *data, uint64_t size, int64_t ts, bool eos) {
     cv_dec *d = cv_of(t); if (!d) return CV_R(2004);
     pthread_mutex_lock(&d->mu);
-    if (d->skipped) { *out = ++d->submits; pthread_mutex_unlock(&d->mu); return 0; }   // DM_MOVIE_SKIP ended this stream: dropped, no picture and no second end of stream
+    if (d->input_ended) {   // The client can still return input slots it acquired before EOS.
+        *out = ++d->submits;
+        pthread_mutex_unlock(&d->mu);
+        return 0;
+    }
     int skip = cv_skip_mode();
     if (skip && (skip == 2 || d->seq >= 2) && d->stream_pkts >= 4 && d->nheld + d->nq < CV_HOLD) {
-        d->skipped = 1; eos = true;
+        eos = true;
         LOG("[codec] DM_MOVIE_SKIP: %s decoder %u (session decoder %d) ends its stream at packet %llu", k_cv_name[d->codec], d->id, d->seq, (unsigned long long)d->stream_pkts + 1);
     }
     // A full queue refuses the packet (CV_BUSY, description 3603), the protocol's flow control: a client sends it again after the submission-ready event. The SDK's movie
@@ -630,6 +684,7 @@ static Result cv_dec_submit(uint64_t *out, void *t, const void *data, uint64_t s
                                       k_cv_name[d->codec], d->id, d->nheld, d->nq);
         d->ref_pending = 1; d->ref_ts = ts; d->ref_size = size;
         if (d->event) hle_clear_system_event(d->event);
+        cv_startup_call(d, "submit", -1, CV_BUSY);
         d->st.refused++; pthread_mutex_unlock(&d->mu); return CV_BUSY;
     }
     if (d->ref_pending) {
@@ -642,7 +697,7 @@ static Result cv_dec_submit(uint64_t *out, void *t, const void *data, uint64_t s
     }
     if (d->th_ok) {
         cv_pkt *p = malloc(sizeof *p + (size_t)size);
-        if (!p) { pthread_mutex_unlock(&d->mu); return CV_BUSY; }
+        if (!p) { cv_startup_call(d, "submit allocation", -1, CV_BUSY); pthread_mutex_unlock(&d->mu); return CV_BUSY; }
         p->next = NULL; p->size = size; p->ts = ts; p->eos = eos; if (size) memcpy(p->data, data, (size_t)size);
         *d->qtail = p; d->qtail = &p->next; d->nq++;
         pthread_cond_signal(&d->qcv);
@@ -651,17 +706,23 @@ static Result cv_dec_submit(uint64_t *out, void *t, const void *data, uint64_t s
         int n = cv_decode(d, data, size, ts, eos, pic, pts, cv_room(d) - d->nheld);
         cv_deliver(d, pic, pts, n, eos, now_ns() - t0, size || eos);
     }
+    if (eos) {
+        d->input_ended = 1;
+        if (d->event) hle_clear_system_event(d->event);
+    }
     *out = ++d->submits; d->stream_pkts++;
     drain(d, 1);
+    cv_startup_call(d, "submit", -1, 0);
     pthread_mutex_unlock(&d->mu);
     return 0;
 }
 static Result cv_dec_acq(uint32_t *idx, cv_sync *sync, void *t) {
     cv_dec *d = cv_of(t); if (!d) return CV_R(2004);
     pthread_mutex_lock(&d->mu);
-    if (!d->fcount) { pthread_mutex_unlock(&d->mu); return CV_NONE; }
+    if (!d->fcount) { cv_startup_call(d, "acquire", -1, CV_NONE); pthread_mutex_unlock(&d->mu); return CV_NONE; }
     uint32_t i = d->fifo[d->fhead]; d->fhead = (d->fhead + 1) % 8; d->fcount--;
     *idx = i; *sync = (cv_sync){CV_SYNC, d->id, i, d->buf[i].gen};
+    cv_startup_call(d, "acquire", (int)i, 0);
     pthread_mutex_unlock(&d->mu);
     return 0;
 }
@@ -672,6 +733,7 @@ static void cv_dec_rel(void *t, uint32_t i, cv_sync sync) {
     if (d->pcount < CV_BUFS) { d->pend[(d->phead + d->pcount) % CV_BUFS] = i; d->pcount++; }
     if (d->fcount < 8) { d->fifo[(d->fhead + d->fcount) % 8] = i; d->fcount++; } else LOG("[RED] nn::codec: acquirable queue full at release %u", i);
     drain(d, 0);
+    cv_startup_call(d, "release", (int)i, 0);
     pthread_mutex_unlock(&d->mu);
 }
 static Result cv_dec_props(uint16_t *w, uint16_t *h, uint16_t *cw, uint16_t *ch, int64_t *ts, bool *eos, void *t, uint32_t i) {
@@ -687,6 +749,7 @@ static Result cv_dec_props(uint16_t *w, uint16_t *h, uint16_t *cw, uint16_t *ch,
             d->st.last_pic_ns = t; cv_stat_tick(d, t);
         }
     }
+    cv_startup_call(d, "properties", (int)i, ok ? 0 : CV_NONE);
     pthread_mutex_unlock(&d->mu);
     return ok ? 0 : CV_NONE;
 }
@@ -700,8 +763,8 @@ static Result cv_dec_encrypted(void) { static int once; if (!once++) LOG("[RED] 
     HLE_FORCE(s_reg, "a buffer of the host decoder, acquirable at once", Result, h_cv_##tag##reg, void *t, uint32_t i, void *pool, uint32_t pidx) { return cv_dec_reg(t, i, pool, pidx); } \
     HLE_FORCE(s_unreg, "the buffer leaves the host decoder", Result, h_cv_##tag##unreg, void *t, uint32_t i) { return cv_dec_unreg(t, i); } \
     HLE_FORCE(s_start, "the host decoder decodes on submission; ready for packets from here on", Result, h_cv_##tag##start, void *t) { return cv_dec_start(t); } \
-    HLE_FORCE(s_stop, "drops undelivered pictures", Result, h_cv_##tag##stop, void *t) { return cv_dec_reset(t); } \
-    HLE_FORCE(s_flush, "drops undelivered pictures", Result, h_cv_##tag##flush, void *t) { return cv_dec_reset(t); } \
+    HLE_FORCE(s_stop, "drops undelivered pictures", Result, h_cv_##tag##stop, void *t) { return cv_dec_reset(t, "stop"); } \
+    HLE_FORCE(s_flush, "drops undelivered pictures", Result, h_cv_##tag##flush, void *t) { return cv_dec_reset(t, "flush"); } \
     HLE_FORCE(s_ev, "signalled while the host decoder takes packets", Result, h_cv_##tag##event, void **out, void *t) { return cv_dec_event(out, t); } \
     HLE_FORCE(s_sub, "decodes the packet on the submitting thread", Result, h_cv_##tag##submit, uint64_t *out, void *t, const void *data, uint64_t size, int64_t ts, bool eos) { return cv_dec_submit(out, t, data, size, ts, eos); } \
     HLE_FORCE(s_enc, "protected streams are not served", Result, h_cv_##tag##enc, void) { return cv_dec_encrypted(); } \
@@ -816,7 +879,13 @@ static bool sync_reached(const cv_sync *s) {
     pthread_mutex_lock(&g_cv_mu);   // held until the decoder's lock is: FinalizeVp9Decoder cannot free it in between
     cv_dec *d = s->dec && s->dec <= 16 ? g_cv[s->dec - 1] : NULL;
     bool r = true;
-    if (d && s->idx < CV_BUFS) { pthread_mutex_lock(&d->mu); r = d->buf[s->idx].filled && d->buf[s->idx].filled_gen >= s->gen; if (!r && cv_stat_on()) d->st.none++; pthread_mutex_unlock(&d->mu); }
+    if (d && s->idx < CV_BUFS) {
+        pthread_mutex_lock(&d->mu);
+        // Release clears the current picture's properties; earlier completed fences stay signalled.
+        r = d->buf[s->idx].filled_gen >= s->gen;
+        if (!r && cv_stat_on()) d->st.none++;
+        pthread_mutex_unlock(&d->mu);
+    }
     pthread_mutex_unlock(&g_cv_mu);
     return r;
 }

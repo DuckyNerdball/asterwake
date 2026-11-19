@@ -63,6 +63,7 @@ public final class LayerService extends Service {
         if (!PackLock.tryLayer()) { refused(intent, root, "busy"); Log.i(TAG, "layer build waits: " + (PackLock.jobRunning() ? "a Prepare job runs" : "a build runs")); end(startId); return START_NOT_STICKY; }
         working = true;
         sampleStop = false;
+        final String buildKey = intent.getStringExtra(LayerWatch.EXTRA_BUILD);
         final String seedDump = intent.getStringExtra(LayerWatch.EXTRA_SEED_DUMP), seedVersion = intent.getStringExtra(LayerWatch.EXTRA_SEED_VERSION);
         final String keptDir = intent.getStringExtra(LayerWatch.EXTRA_KEPT), sampleOld = intent.getStringExtra(EXTRA_SAMPLE_OLD);
         final boolean verify = intent.getBooleanExtra(LayerWatch.EXTRA_VERIFY, false);
@@ -74,6 +75,17 @@ public final class LayerService extends Service {
         Thread t = new Thread(() -> {
             Thread beat = null;
             try {
+                Profile profile = Profile.of(game);
+                if (profile == null) return;
+                if (profile.generated) {
+                    profile = Profile.forBuild(game, buildKey);
+                    if (profile == null || profile.shaderInputs.isEmpty()) {
+                        Log.w(TAG, "layer: the imported build has no published shader inputs");
+                        return;
+                    }
+                }
+                PackEngine.setenv("DM_GAMES_DIR", profile.generated ? profile.gamesDir.getPath() : "");
+                PackEngine.setenv("DM_GAMES_FIRST", profile.generated ? "1" : "");
                 dir.mkdirs();
                 try { java.nio.file.Files.write(mark.toPath(), LayerPending.markerText(android.os.Process.myPid(), getPackageName()).getBytes(java.nio.charset.StandardCharsets.US_ASCII)); } catch (java.io.IOException e) { Log.w(TAG, "no build marker: " + e); }
                 beat = new Thread(() -> {   // the marker says "a build runs" only while it is fresh: touched for as long as the build runs, however long that is

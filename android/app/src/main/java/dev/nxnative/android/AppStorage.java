@@ -30,6 +30,14 @@ final class AppStorage {
     /** The folder that holds the packs (packs/&lt;title ID&gt;) */
     static File packs(Context c) { return new File(root(c), "packs"); }
 
+    static File pack(Context c, File dump, String id) {
+        String key = Profile.dumpKey(dump, id);
+        if (key == null) return pack(c, id);
+        File dir = new File(packs(c), id + "-" + key);
+        PackZip.recover(dir);
+        return dir;
+    }
+
     /** A game's pack folder in app storage; a swap that stopped part way (PackZip.swapIn) is put back first */
     static File pack(Context c, String titleId) {
         File p = new File(packs(c), titleId);

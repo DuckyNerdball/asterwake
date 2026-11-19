@@ -1363,4 +1363,27 @@
     <string name="thor_lower_screen_default">Alt ekranda her zamanki uygulamayı göster.</string>
     <string name="building_pipelines">Grafik hatları oluşturuluyor · %1$s</string>
     <string name="compiling_shaders">Gölgelendiriciler derleniyor · %1$s</string>
+    <string name="prepare_generated_ready">Hazırlandı · uyumluluk doğrulanmadı</string>
+    <string name="prepare_generated_split_missing">Bu sürüm için gölgelendiricilerin tümü taranmalıdır. Sürümü içe aktardığınız dökümden hazırlayın.</string>
+    <string name="prepare_gpu">GPU hazırlanıyor</string>
+    <string name="prepare_gpu_handoff">Oyun başlatılıyor · GPU önbelleğinin serbest kalması bekleniyor</string>
+    <string name="prepare_gpu_wait_game">Oyun kapatıldığında GPU hazırlığı devam edecek</string>
+    <string name="prepare_gpu_failed">İsteğe bağlı GPU hazırlığı tamamlanmadı. Şimdi oynayabilir veya yeniden deneyebilirsiniz.</string>
+    <string name="err_imported_pack_mismatch">Bu paket, içe aktarılan sürüm ve bileşenleriyle eşleşmiyor. Bu dökümü yeniden hazırlayın.</string>
+    <string name="prepare_imported_changed">İçe aktarılan derleme değişti. Bu dökümü yeniden ekleyin.</string>
+    <string name="prepare_imported_profile_missing">İçe aktarılan derlemenin profili eksik. Bu dökümü yeniden ekleyin.</string>
+    <string name="prepare_imported_full_required">Bu derleme için tam hazırlık gerekiyor.</string>
+    <string name="prepare_imported_rewrite_profile_missing">Kod yeniden yazılırken bu derleme için oluşturulan profil yayımlanmadı.</string>
+    <string name="prepare_imported_incomplete_shader_scan">Tarama, gölgelendirici girdilerinin tümünü yayımlamadı.</string>
+    <string name="compute_cache_report">Kareler işlenirken oluşturulan hesaplama hatları · %1$s önbellek isabeti · %2$s önbellek ıskalaması · %3$s bilinmeyen sonuç · %4$s görüntü çeşidi · %5$s ms oluşturma süresi · %6$s başarısız</string>
+    <string name="compute_tile">Oyun dışında hesaplama · %1$s</string>
+    <string name="source_ready">Gölgelendirici ön hazırlığı · %100</string>
+    <string name="source_incomplete">Gölgelendirici ön hazırlığı tamamlanmadı</string>
+    <string name="loading_shaders">Gölgelendiriciler yükleniyor · %1$s</string>
+    <string name="compute_empty">Bu kitaplıkta hesaplama hattı yok</string>
+    <string name="compute_checkpoint">Oyun dışında hesaplama · %1$s · %2$s/%3$s kaydedildi</string>
+    <string name="compute_paused">Hesaplama duraklatıldı · %1$s</string>
+    <string name="pipelines_ready">Ön hazırlık tamamlandı · %100</string>
+    <string name="pipelines_incomplete">Hatların ön hazırlığı tamamlanmadı</string>
+    <string name="pipelines_unsaved">Hatlar hazır · önbellek kaydedilemedi</string>
 </resources>

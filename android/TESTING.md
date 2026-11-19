@@ -296,6 +296,31 @@ GPU time and the frame's timeline, live: `nxctl.sh env DM_VK_GPUPROF=50` times o
 
 `android/tools/nxrun -t <title id> [-e KEY=VALUE]… [-a '<control line>']… [-s '<steps>'] [-o <folder>] <game>` starts a game with extra switches (into its `env-<title id>.txt`, put back once the game has read it, with `DM_FASTBOOT=1`), waits for the `[mark]` line, answers the readiness check's "Ready, with limits" notice, then plays live control lines one step at a time (`-s 'RLeft~0.35 RLeft~0.35'`) and checks each step for a GPU hang (`fence … not reached`) or a crash, or saves a screenshot of the game frame. It prints OK, `HANG after step n`, `CRASH after step n` or NOSTART, so a camera sweep that froze the GPU at one spot became a 50-second repeatable test.
 
+### Cold and warm playability runs
+
+Use a ready-to-play card in the test app or an isolated `-PnxApp` test build. Finish or pause any pack or GPU preparation jobs first. Keep the device awake and leave the test app and its settings alone during measurement. For a title with an idle demo, let the game run without scripted input.
+
+```sh
+python3 scripts/bench_android.py run --title "$TITLE_ID" \
+    --device-run idle-01 --out "$WORK/idle-01" --empty-save \
+    --from-first-frame --seconds 120 --start-timeout 180
+```
+
+For a saved route, use `--seed "$DEVICE_SEED"` in place of `--empty-save`. The runner copies the committed save and its optional `_device` sibling separately for each launch. Use `--route NAME` for a profile's `bench.tsv` route or `--keys 'f1:A~0.1*60/12'` for a [DM_KEYS sequence](../docs/env_switches.tsv). Set `--mark-draws N` in place of `--from-first-frame` to measure from a known scene, with `--from` for an offset. The default anchor is process start. `--package` selects an isolated test build, `--serial` selects the device, and `--driver system` or a custom driver directory allows separate driver pairs. If there are multiple cards for the title, use `--game "$DEVICE_GAME"` with the registered dump or .nup path.
+
+Each pair uses a fresh `files/benchmarks/<device-run>` directory in the test app. The cold launch starts without a saved Vulkan cache or learned keys in that directory. The warm launch uses the files the cold launch wrote. Both can use the built-in profile seeds and the same installed shader library. The script temporarily stages the per-title env and restores it after each launch. If the client is killed before cleanup, stop the test app, compare the affected run's `staged.env` with the active per-title env, then restore `original.env` if one exists or remove the staged env if they match and there was no original. Remove the benchmark `.lock` directory after recovery.
+
+`results.json` records timing, cache reads, driver, route completion and failure evidence. Each run keeps its timing TSV, game log, Android process exit history and, when available, a display screenshot taken after the window. The runner then brings up the launcher and waits up to `--flush-timeout` seconds for the game to suspend and flush its cache before force-stopping the test app. A successful pair needs a full window and verified test save on both runs, the same driver, a completed cold cache drain and a verified empty then nonempty Vulkan cache read. Review the screenshot and game log for graphics correctness.
+
+Use `report` to inspect saved evidence without a device:
+
+```sh
+python3 scripts/bench_android.py report --tsv "$RUN/frames.tsv" --log "$RUN/game.log" \
+    --from-first-frame --from 2 --seconds 20
+```
+
+The half-open window uses the host frame timestamp. Exact host FPS, worst frame and counts strictly above 33.3 and 66.7 ms require continuous frame rows covering both ends of the window. With only `--log`, the report shows the observed `[longframe]` entries and their maximum. A log can anchor on frame 1 when it recorded that frame. Use `--screenshot` and `--exit-info` to link saved evidence.
+
 ### Bookmarks and teleport (Donkey Kong Bananza)
 
 With `DM_DEVTOOLS=1`, `android/tools/dkpose save|load <name>` keeps DK's position and facing as a bookmark (`DM_POSE_GET`, `DM_POSE_SET`), `nxrun -p <name>` puts him back there before the steps, and `DM_TELEPORT=<stage>,<arrival GUID>` enters a stage the way a door does (`DM_TELEPORT=?` logs the last door's pair). They work only on the main build named in the game profile's `devtools` row, which also holds the code offsets they use (`dm/games/040074A01BF12000/game.tsv`); another build gets a `[RED]` line.

@@ -420,6 +420,7 @@ final class Nup {
         if (p == null) p = newest();
         if (p == null) throw new IOException(file.getName() + " has neither a base package nor an update");
         Node npdm = lookup(p, "exefs/main.npdm");
+        if (npdm != null && npdm.size > (4L << 20)) throw new IOException("main.npdm exceeds the maximum metadata size");
         if (npdm != null && !npdm.dir) return Pack.programId(read(npdm, -1), file.getName() + ":" + p.selector() + "/exefs/main.npdm");
         return String.format(Locale.ROOT, "%016X", p.titleId);
     }

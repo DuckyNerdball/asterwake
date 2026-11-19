@@ -42,7 +42,7 @@ final class FixOffer {
     static FixFinder.Fix find(Context c, LogDigest.Verdict v, Map<String, String> rec) {
         if (v == null) return null;
         String id = rec.get("title");
-        FixFinder.Fix f = FixFinder.pick(fixes(c), AdvancedSettings.table(c), FixFinder.key(v.rule, v.kind), id, state(c));
+        FixFinder.Fix f = FixFinder.pick(fixes(c), AdvancedSettings.table(c, id), FixFinder.key(v.rule, v.kind), id, state(c));
         if (f != null) Prefs.of(c).edit().putBoolean(FixFinder.offeredKey(f.name, id), true).apply();
         return f;
     }
@@ -50,7 +50,7 @@ final class FixOffer {
     /** The line and the button under a dialog's message, for a fix find returned; nothing when there is none, or the row is no longer Auto (set on the other dialog) */
     static void add(Context c, AlertDialog.Builder b, FixFinder.Fix f, Map<String, String> rec) {
         String id = rec.get("title");
-        AdvancedTable.Row r = f == null ? null : FixFinder.row(AdvancedSettings.table(c), f, id);
+        AdvancedTable.Row r = f == null ? null : FixFinder.row(AdvancedSettings.table(c, id), f, id);
         if (r == null || !FixFinder.auto(state(c), f.name, id)) return;
         String target = FixFinder.target(f, id);
         LinearLayout box = new LinearLayout(c);

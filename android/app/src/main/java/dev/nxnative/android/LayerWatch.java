@@ -88,6 +88,10 @@ final class LayerWatch {
     String pausedReason() { return nPaused; }
     boolean gaveUp() { return nGaveUp; }
 
+    static final String EXTRA_BUILD = "generated_build";
+    private String buildKey;
+    void profile(String key) { buildKey = key; }
+
     private boolean seedAsked;
 
     /**
@@ -98,7 +102,7 @@ final class LayerWatch {
         if (seedAsked || dump == null) return;
         seedAsked = true;
         try {
-            ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath())
+            ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
                     .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), LayerGuard.MANY_PENDING, headroom(ctx)))
                     .putExtra(EXTRA_WARM_OK, true).putExtra(EXTRA_SEED_DUMP, dump).putExtra(EXTRA_SEED_VERSION, gameVersion));
             lastStart = android.os.SystemClock.elapsedRealtime();   // (the clock tick() compares it with: the wall clock here kept every later run from ever being due)
@@ -201,7 +205,7 @@ final class LayerWatch {
             if (emptyRuns < MAX_EMPTY_RUNS) {
                 int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), n, headroom(ctx));
                 try {
-                    ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath())
+                    ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
                             .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, procs).putExtra(EXTRA_WARM_OK, nNote != null)
                             .putExtra(EXTRA_KEPT, keptFolder == null ? null : keptFolder.getPath()));
                     Native.note("shader layer: " + n + " requests, the packer is asked to build them (" + procs + (procs == 1 ? " worker)" : " workers)"));
@@ -215,7 +219,7 @@ final class LayerWatch {
         if (nVerify > 0 && n == 0 && keptFolder != null && !busy && now - startedAt >= VERIFY_AFTER_MS && now - lastVerify >= VERIFY_EVERY_MS && verifyCalm(ctx)) {
             lastVerify = now;
             try {
-                ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath())
+                ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
                         .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, 1).putExtra(EXTRA_WARM_OK, false).putExtra(EXTRA_KEPT, keptFolder.getPath()).putExtra(EXTRA_VERIFY, true));
                 Native.note("shader layer: " + nVerify + " played shaders of the kept library to verify, the packer is asked for a few");
             } catch (RuntimeException e) { /* no packer: the library plays as it is */ }

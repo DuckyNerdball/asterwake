@@ -26,6 +26,7 @@ final class GameUpscaler {
     static final String[] MODES = {"Nearest neighbor (fastest, blocky)", "Bilinear (fastest, softest)", "FSR 1 (sharp, fast; too bright on Qualcomm's driver in some games)", "Native (sharpest, slowest)", "SGSR 1 (sharp, fast, one pass)"};
     static final int[] NDSR = {3, 1, 2, 0, 4};
     static final int MODE_DEFAULT = 4;   // SGSR 1 (FSR 1 is too bright on Qualcomm's driver in Ocarina of Time: open, docs/reference/shaders.md)
+    static final int MODE_BILINEAR = 1;
     static final int MODE_FSR = 2;
     /** RCAS sharpness in stops (0 the strongest, each stop halves it); below 0: no RCAS */
     static final float[] SHARPS = {-1f, 1f, 0.5f, 0.25f, 0f};
@@ -38,6 +39,7 @@ final class GameUpscaler {
     /** The game's own choice, else the recommended one (Prefs.recommended), else the main screen's */
     static int mode(Context c, String titleId) {
         int r = Prefs.dlssGame(titleId) ? -1 : Recommend.index(Recommend.UPSCALERS, Prefs.rec(c, titleId, Recommend.UPSCALER)), d = r >= 0 ? r : mode(c);
+        if (r < 0 && !Prefs.of(c).contains("ndsr_choice2") && ThorProfile.kirbyTuned(c, titleId)) d = MODE_BILINEAR;
         int m = Prefs.of(c).getInt(Prefs.gameKey("ndsr_choice2", titleId), d);
         return m >= 0 && m < MODES.length ? m : d;
     }

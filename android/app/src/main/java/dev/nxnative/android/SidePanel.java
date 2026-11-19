@@ -513,7 +513,7 @@ final class SidePanel extends FrameLayout {
     /** The Advanced table's live choice rows for this game (a `live` column, e.g. Ocarina of Time's Draw distance): a slider, Auto first then the choices in order, that sends each step to the
      *  running game as an `env NAME=value` line (Auto: `env NAME=`, the switch empty) and keeps it as the game's Advanced choice for the next start */
     private void liveChoices(LinearLayout box) {
-        for (AdvancedTable.Row row : AdvancedSettings.table(act)) {
+        for (AdvancedTable.Row row : AdvancedSettings.table(act, game())) {
             if (!row.live() || !row.forGame(game())) continue;
             java.util.List<String[]> opts = row.options();
             if (opts.isEmpty()) continue;
@@ -524,10 +524,14 @@ final class SidePanel extends FrameLayout {
             int at = 0;
             for (int i = 0; i < opts.size(); i++) if (opts.get(i)[1].equals(cur)) at = i + 1;
             TextView h = head(row.title());
+            if (row.experimental()) note(row.warn);
             box.addView(StepSlider.view(act, row.title(), names, at, Tx.s(R.string.game_auto_colon, row.deflt.isEmpty() ? Tx.s(R.string.game_the_game_s_own_2) : row.deflt), opts.get(opts.size() - 1)[0], h::setText, i -> {
                 String v = i == 0 ? null : opts.get(i - 1)[1];
                 AdvancedSettings.set(act, row.name, game(), v);
-                pushLiveEnv(row.name, v == null ? "" : v);
+                if (row.name.equals("DM_FPS_LIMIT")) {
+                    if (act instanceof GameActivity && ((GameActivity) act).live())
+                        Native.fpsLimitSet(v == null ? 0 : Integer.parseInt(v));
+                } else pushLiveEnv(row.name, v == null ? "" : v);
             }));
             note(act instanceof GameActivity && ((GameActivity) act).live() ? Tx.s(R.string.game_applies_at_once_kept_for)
                     : Tx.s(R.string.game_applies_at_the_next_start));

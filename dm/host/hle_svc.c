@@ -48,6 +48,63 @@ __attribute__((weak)) void dm_gfx_guest_open(void *lo, size_t n) { (void)lo; (vo
 __attribute__((weak)) int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi) { (void)lo; (void)hi; return 0; }
 static void *alias_windows_thread(void *arg);
 static void *regions_thread(void *arg);
+#if PLAT_ANDROID || defined(DM_TEST_ALIAS_HISTORY)
+// Only the physical-memory SVCs write this history, under g_map_lock.
+// A crash can interrupt a writer or read as a slot is reused. Atomics and
+// the sequence checks let it skip that slot without blocking.
+enum { ALIAS_HISTORY_SIZE = 64 };
+typedef struct { uintptr_t lo, hi; uint64_t start_ns, end_ns; int commit; } alias_change;
+static struct {
+    _Atomic uint64_t seq, start_ns, end_ns;
+    _Atomic uintptr_t lo, hi;
+    _Atomic int commit;
+} g_alias_history[ALIAS_HISTORY_SIZE];
+static _Atomic uint64_t g_alias_history_seq;
+static uint64_t alias_history_now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+static unsigned alias_history_begin(uintptr_t lo, uintptr_t hi, int commit) {
+    uint64_t seq = atomic_load(&g_alias_history_seq) + 1;
+    unsigned i = seq % ALIAS_HISTORY_SIZE;
+    atomic_store(&g_alias_history[i].seq, 0);
+    atomic_store(&g_alias_history[i].lo, lo);
+    atomic_store(&g_alias_history[i].hi, hi);
+    atomic_store(&g_alias_history[i].commit, commit);
+    atomic_store(&g_alias_history[i].start_ns, alias_history_now());
+    atomic_store(&g_alias_history[i].end_ns, 0);
+    atomic_store(&g_alias_history[i].seq, seq);
+    atomic_store(&g_alias_history_seq, seq);
+    return i;
+}
+static void alias_history_end(unsigned i) {
+    atomic_store(&g_alias_history[i].end_ns, alias_history_now());
+}
+static int alias_history_read(uint64_t seq, alias_change *c) {
+    unsigned i = seq % ALIAS_HISTORY_SIZE;
+    if (!seq || atomic_load(&g_alias_history[i].seq) != seq) return 0;
+    *c = (alias_change){atomic_load(&g_alias_history[i].lo), atomic_load(&g_alias_history[i].hi),
+                        atomic_load(&g_alias_history[i].start_ns), atomic_load(&g_alias_history[i].end_ns),
+                        atomic_load(&g_alias_history[i].commit)};
+    return atomic_load(&g_alias_history[i].seq) == seq;
+}
+static void alias_fault_explain(void *addr) {
+    uintptr_t a = (uintptr_t)addr;
+    if (a < (uintptr_t)g_alias || a - (uintptr_t)g_alias >= g_alias_cap) return;
+    uint64_t seq = atomic_load(&g_alias_history_seq);
+    unsigned shown = 0;
+    for (unsigned i = 0; i < ALIAS_HISTORY_SIZE && seq && shown < 8; i++, seq--) {
+        alias_change c;
+        if (!alias_history_read(seq, &c) || a < c.lo || a >= c.hi) continue;
+        fprintf(stderr, "[dm] fault alias: %s %#lx-%#lx, host monotonic ns %llu to %llu (0 = in progress)\n",
+                c.commit ? "commit RW" : "decommit NONE", (unsigned long)c.lo, (unsigned long)c.hi,
+                (unsigned long long)c.start_ns, (unsigned long long)c.end_ns);
+        shown++;
+    }
+    if (!shown) fprintf(stderr, "[dm] fault alias: no matching range in last %u physical mapping changes\n", ALIAS_HISTORY_SIZE);
+}
+#endif
 static void mem_init_once(void) {
     size_t pg = (size_t)getpagesize();
     if (RESERVE < 0x10000000 || DM_GAME_MEM_ALIAS > RESERVE - 0x10000000 ||
@@ -56,8 +113,11 @@ static void mem_init_once(void) {
         die("guest address-space profile has invalid native boundaries");
     // DM_ALIAS_SIZE=<bytes>: an alias region of that size instead of the profile's, the heap and stacks as they are; the block grows with it. A Switch-sized one (64 GB) holds what
     // a game reserves unchanged, for measuring its address regions on the Mac (the NSP script's heap check); an iPhone has no room for more than the profile's
-    size_t alias = DM_GAME_MEM_ALIAS; const char *as = getenv("DM_ALIAS_SIZE");
+    size_t alias = DM_GAME_MEM_ALIAS;
+#ifndef DM_GENERIC_HOST
+    const char *as = getenv("DM_ALIAS_SIZE");
     if (as && *as) { alias = (size_t)strtoull(as, NULL, 0); if (alias < 0x10000000 || (alias & (pg - 1))) die("DM_ALIAS_SIZE %s: at least 256 MB, in whole host pages", as); }
+#endif
     g_reserve = RESERVE - DM_GAME_MEM_ALIAS + alias;
     // On Android at a fixed address on a 64 GiB boundary, at least 2 MiB-aligned, so the regions start where placed Vulkan memory can be mapped (plat_android.c, dm/gfx/vk_android)
     g_as = plat_mem_reserve(g_reserve);
@@ -73,6 +133,9 @@ static void mem_init_once(void) {
     g_heap  = g_stack + g_stack_cap; g_heap_cap  = g_reserve - (size_t)(g_heap - g_as);
     if (!(g_alias_bits = calloc((g_alias_cap >> 18) + 1, sizeof *g_alias_bits))) die("alias region page bitmap calloc");
     if (!(g_alias_exposed = calloc(g_alias_cap / pg / 64 + 1, sizeof *g_alias_exposed))) die("alias exposure bitmap calloc");
+#if PLAT_ANDROID || defined(DM_TEST_ALIAS_HISTORY)
+    dm_fault_explain_register(alias_fault_explain);
+#endif
     LOG("guest AS %p +%#llx  heap %p alias %p stack %p", g_as, (unsigned long long)g_reserve, g_heap, g_alias, g_stack);
     dm_gfx_guest_region(g_heap, g_heap_cap, "heap"); dm_gfx_guest_region(g_alias, g_alias_cap, "alias");
     const char *aw = getenv("DM_ALIAS_WINDOWS");
@@ -773,6 +836,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         }
         int64_t unmap_d = 0; int unmapped_bits = 0;   // Unmap: the bitmap change, made before the pages are released
         if (changed && mhi > mlo) {
+#if PLAT_ANDROID || defined(DM_TEST_ALIAS_HISTORY)
+            unsigned history = alias_history_begin(mlo, mhi, commit);
+#endif
             if (commit) {
                 dm_gfx_guest_open((void *)mlo, mhi - mlo);
                 if (mprotect((void *)mlo, mhi - mlo, PROT_READ | PROT_WRITE)) {
@@ -788,6 +854,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
                         g_alias_exposed[h >> 6] &= ~(UINT64_C(1) << (h & 63));
                 }
             }
+#if PLAT_ANDROID || defined(DM_TEST_ALIAS_HISTORY)
+            alias_history_end(history);
+#endif
         }
         if (commit && changed) alias_initialize(off, size);
         if (g_flag.svc) LOG("%sPhysicalMemory %p+%#zx", commit ? "Map" : "Unmap", (void *)a, size);
@@ -844,10 +913,16 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         }
         // the system resource the NPDM declares (profile sys_resource; 32 MB without the key). The SDK's IsVirtualAddressMemoryEnabled is "total != 0": Big Brain Academy's nninitStartup
         // asks StandardAllocator for 60 GB of virtual address memory when it is, and sets a heap only when it is not (its NPDM declares none)
-        case I_SysResTotal: v = DM_GAME_SYS_RESOURCE; break; case I_SysResUsed: v = DM_GAME_SYS_RESOURCE ? 0x400000 : 0; break;
+        case I_SysResTotal: v = DM_GAME_SYS_RESOURCE; break;
         case I_DebuggerAttached: v = 0; break;
         case I_RandomEntropy: { uint64_t dm_entropy64(void); v = dm_entropy64(); break; }   // a deterministic stream when DM_DETCLOCK is on (hle_os.c)
+#ifdef DM_GENERIC_HOST
+        case I_SysResUsed: v = DM_GAME_SYS_RESOURCE < 0x400000 ? DM_GAME_SYS_RESOURCE : 0x400000; break;
+        case I_ProgramId: v = DM_GAME_PROGRAM_ID; break;
+#else
+        case I_SysResUsed: v = DM_GAME_SYS_RESOURCE ? 0x400000 : 0; break;
         case I_ProgramId: { static uint64_t pid; if (!pid) { const char *e = getenv("DM_PROGRAM_ID"); pid = e ? strtoull(e, NULL, 16) : DM_GAME_PROGRAM_ID; } v = pid; break; }   // default from the game profile's program_id; DM_PROGRAM_ID=hex overrides
+#endif
         case I_IsApplication: v = 1; break;
         // nn::os::GetFreeThreadCount (SDK 11+): the thread resource limit less the threads alive, as the kernel answers it (Atmosphère kern_svc_info.cpp). pm gives an application a limit of
         // 96 threads (pm_spec.cpp BaseApplicationThreads; a boost raises it to 256). Monster Train 2's Unity 2022.3 player creates a thread only when this is at least 1: the 0 it got here

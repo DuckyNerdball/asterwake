@@ -1446,4 +1446,27 @@
     <string name="thor_lower_screen_default">Show the usual lower screen app.</string>
     <string name="building_pipelines">Building pipelines · %1$s</string>
     <string name="compiling_shaders">Compiling shaders · %1$s</string>
+    <string name="prepare_generated_ready">Prepared · compatibility unverified</string>
+    <string name="prepare_generated_split_missing">This build needs a completed shader scan. Prepare it from the imported dump.</string>
+    <string name="err_imported_pack_mismatch">This pack does not match the imported version and its modules. Prepare this dump again.</string>
+    <string name="prepare_imported_changed">The imported build changed. Add this dump again.</string>
+    <string name="prepare_imported_profile_missing">The imported build profile is missing. Add this dump again.</string>
+    <string name="prepare_imported_full_required">This build requires a full Prepare.</string>
+    <string name="prepare_imported_rewrite_profile_missing">The rewrite did not publish this build\'s generated profile.</string>
+    <string name="prepare_imported_incomplete_shader_scan">The scan did not publish complete shader inputs.</string>
+    <string name="prepare_gpu">Preparing GPU</string>
+    <string name="compute_cache_report">Compute pipelines created during frames · %1$s cache hits · %2$s misses · %3$s unknown · %4$s image variants · %5$s ms creating · %6$s failed</string>
+    <string name="compute_tile">Offline compute · %1$s</string>
+    <string name="source_ready">Shader warmup · 100%</string>
+    <string name="source_incomplete">Shader warmup incomplete</string>
+    <string name="loading_shaders">Loading shaders · %1$s</string>
+    <string name="compute_empty">This library has no compute pipelines</string>
+    <string name="compute_checkpoint">Offline compute · %1$s · %2$s of %3$s saved</string>
+    <string name="compute_paused">Compute paused · %1$s</string>
+    <string name="pipelines_ready">Warmup complete · 100%</string>
+    <string name="pipelines_incomplete">Pipeline warmup incomplete</string>
+    <string name="pipelines_unsaved">Pipelines ready · cache save failed</string>
+    <string name="prepare_gpu_handoff">Starting game · waiting for the GPU cache</string>
+    <string name="prepare_gpu_wait_game">GPU preparation will continue after the game closes</string>
+    <string name="prepare_gpu_failed">Optional GPU preparation did not finish. You can play now or retry it.</string>
 </resources>

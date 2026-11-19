@@ -201,15 +201,45 @@ final class Overlay {
     private static final int[] DOT = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};
 
     /** The text for the top-right view, or null when no item there is on */
-    private boolean checkPipelines = true;
+    private int pipelines = -2;
+    private boolean sourcePrograms;
+    private long pipelinesUntil;
+    private void pollPipelines() {
+        if (pipelines != -2 && (pipelines < 0 || pipelines == 100)) return;
+        // A build can warm either exact recipes or the program pairs found in its own archive.
+        pipelines = Native.prepareProgress();
+        if (pipelines == -1) {
+            pipelines = Native.sourceProgress();
+            sourcePrograms = pipelines >= 0 || pipelines == -3;
+        }
+        if (pipelines == 100 || pipelines < -2)
+            pipelinesUntil = android.os.SystemClock.elapsedRealtime() + 6000;
+    }
+
+    private String pipelineText() {
+        if (pipelines == 100) return Tx.s(sourcePrograms ? R.string.source_ready : R.string.pipelines_ready);
+        if (pipelines == -3) return Tx.s(sourcePrograms ? R.string.source_incomplete : R.string.pipelines_incomplete);
+        if (pipelines == -4) return Tx.s(R.string.pipelines_unsaved);
+        if (pipelines < 0) return null;
+        return Tx.s(sourcePrograms ? R.string.loading_shaders : R.string.building_pipelines, java.text.NumberFormat.getPercentInstance().format(pipelines / 100.0));
+    }
+
+    String pipelineDetails() {
+        pollPipelines();
+        return pipelineText();
+    }
+
+    ComputeProgress offline;
     CharSequence tick(String layerMessage) {
         ticks++;
         boolean fps = Prefs.overlayItem(ctx, "fps"), dot = Prefs.overlayItem(ctx, "throttle"), gpu = Prefs.overlayItem(ctx, "gpu"),
                 cpu = Prefs.overlayItem(ctx, "cpu"), bat = Prefs.overlayItem(ctx, "battery"), mem = Prefs.overlayItem(ctx, "memory");
-        int prep = checkPipelines ? Native.prepareProgress() : -1;
-        if (prep != -2 && (prep < 0 || prep >= 100)) checkPipelines = false;
-        boolean preparing = prep >= 0 && prep < 100 && Prefs.layerLabel(ctx) != LayerStatus.LABEL_OFF;
-        if (!fps && !dot && !gpu && !cpu && !bat && !mem && !preparing && layerMessage == null) return null;
+        pollPipelines();
+        boolean labels = Prefs.layerLabel(ctx) != LayerStatus.LABEL_OFF;
+        String warm = labels && ((pipelines >= 0 && pipelines < 100) || android.os.SystemClock.elapsedRealtime() < pipelinesUntil)
+                ? pipelineText() : null;
+        boolean pausedCompute = labels && offline != null && offline.done < offline.total;
+        if (!fps && !dot && !gpu && !cpu && !bat && !mem && warm == null && !pausedCompute && layerMessage == null) return null;
         if (mem) askMemory();
         if (dot || cpu) readCpu();
         if (dot) { readThermal(); level = level(); note(); }
@@ -244,8 +274,9 @@ final class Overlay {
                 s.setSpan(new ForegroundColorSpan(DOT[2]), s.length() - 3, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
-        if (preparing) line(s, Tx.s(R.string.building_pipelines, java.text.NumberFormat.getPercentInstance().format(prep / 100.0)));
-        else if (layerMessage != null) line(s, layerMessage);
+        if (warm != null) line(s, warm);
+        if (pausedCompute) line(s, Tx.s(R.string.compute_paused, offline.percent()));
+        if (layerMessage != null) line(s, layerMessage);
         return s;   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read
     }
 

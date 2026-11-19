@@ -35,7 +35,7 @@ final class RewriteKey {
         for (String row : new String(tsv, StandardCharsets.ISO_8859_1).split("\n", -1)) {
             String[] c = row.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = strip(c[i]);
-            if (c[0].equals("build") || c[0].equals("fps_decouple")) out.append(String.join("\t", c)).append('\n');
+            if (c[0].equals("build") || c[0].equals("fps_decouple") || c[0].equals("provisional")) out.append(String.join("\t", c)).append('\n');
         }
         return out.toString().getBytes(StandardCharsets.ISO_8859_1);
     }

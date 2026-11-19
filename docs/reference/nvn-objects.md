@@ -698,6 +698,13 @@ Games read this count as a position in their own command memory and size their h
 - **Fix:** the texture, buffer and event builders return the pool and offset `SetStorage` stored (the pool getters return its address, as `nvnTextureGetMemoryPool` does; the header the prototypes come from declares the builders' by value, so they are `NVN_NOPROTO`), and the texture builder's raw storage class is the texture's (1): it only names the page kind a virtual pool maps (`NVNmappingRequest.storageClass`), which the host's virtual pools do not distinguish.
 - **Found on:** [EA SPORTS FC 27](../../dm/games/0100C49025D3E000/README.md) (SDK 22, Frostbite's NVN renderer NRO).
 
+### Texture view comparison and builder offsets
+
+- **Symptom:** the game asks for `nvnTextureViewCompare` and `nvnTextureBuilderGetViewOffset`. Earlier stubs did not distinguish different views or supply a subresource offset.
+- **Cause:** the renderer compares optional view properties and queries the byte offset of a view before initializing its texture.
+- **Fix:** compare the initialized view fields, including their presence bits. Use the same level and layer offset calculation for a builder and an initialized texture. An unspecified view starts at offset zero.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md).
+
 ### `Map` of a pool without CPU access returns NULL
 
 - **Symptom:** `[nvn-mtl] FATAL buffer copy address is in no memory pool src=0x70d08a8b00 dst=0 n=0x29a00` as a match loads: a recorded `CopyBufferToBuffer` whose destination is 0.

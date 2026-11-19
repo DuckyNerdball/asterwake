@@ -527,7 +527,7 @@ final class GameSettings {
                 .says(Tx.s(R.string.game_busy_threads_off_the_small), Tx.s(R.string.game_android_places_the_threads)));
         advanced.add(new Ui.Setting(a, "⏸️", Tx.s(R.string.game_pause_on_return), null).toggle(a, Prefs.pauseOnReturn(a, id), (b, on) -> Prefs.pauseOnReturn(a, id, on))
                 .says(Tx.s(R.string.game_back_from_the_background_paused), Tx.s(R.string.game_back_from_the_background_runs)));
-        if (ThorLowerScreen.supported(id)) {
+        if (ThorLowerScreen.supported()) {
             String lowerKey = Prefs.gameKey("quiet_lower_screen", id);
             advanced.add(new Ui.Setting(a, "▣", Tx.s(R.string.thor_quiet_screen), null)
                     .toggle(a, Prefs.of(a).getBoolean(lowerKey, true), (b, on) -> Prefs.of(a).edit().putBoolean(lowerKey, on).apply())

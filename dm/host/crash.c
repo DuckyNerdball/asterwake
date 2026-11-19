@@ -154,12 +154,17 @@ int dm_host_has_pac(void) { return 1; }   // the Apple builds keep what they did
 // What the faulting address was, for SIGSEGV / SIGBUS: the kernel's code (unmapped or no permission), whether the access was a write, and the mappings of
 // /proc/self/maps around it. A write into a page that a fault hook should have released (the dirty tracker's write protection, a pool swap's read-only window) and
 // one into a range something unmapped look the same in pc and the registers; this tells them apart (a crash in Kirby's LZ4 decoder into a memory pool, 2026-11-13)
-static void crash_fault_where(int sig, const siginfo_t *si, int is_write) {
+static void crash_fault_where(int sig, const siginfo_t *si, uint64_t esr, uint64_t report_ns) {
     if (sig != SIGSEGV && sig != SIGBUS) return;
     const char *code = "?";
     if (sig == SIGSEGV) code = si->si_code == SEGV_MAPERR ? "SEGV_MAPERR: nothing mapped there" : si->si_code == SEGV_ACCERR ? "SEGV_ACCERR: mapped, no permission" : "other";
     else code = si->si_code == BUS_ADRALN ? "BUS_ADRALN" : si->si_code == BUS_ADRERR ? "BUS_ADRERR" : si->si_code == BUS_OBJERR ? "BUS_OBJERR" : "other";
-    fprintf(stderr, "[dm] fault: code %d (%s), %s, %d fault hooks did not claim it\n", si->si_code, code, is_write ? "write" : "read", g_nfault_hook);
+    unsigned ec = (esr >> 26) & 0x3f;
+    const char *access = "access unknown";
+    if (ec == 0x24 || ec == 0x25) access = (esr & 0x40) ? "write" : "read";   // data abort, WnR
+    else if (ec == 0x20 || ec == 0x21) access = "execute";   // instruction abort
+    fprintf(stderr, "[dm] fault: code %d (%s), %s (ESR %#llx), %d fault hooks did not claim it, host monotonic ns %llu\n",
+            si->si_code, code, access, (unsigned long long)esr, g_nfault_hook, (unsigned long long)report_ns);
 #if defined(__linux__)
     uint64_t a = (uint64_t)(uintptr_t)si->si_addr;
     FILE *f = fopen("/proc/self/maps", "re"); if (!f) return;
@@ -238,9 +243,12 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
             }
         }
     }
+    uint64_t fault_esr = 0, fault_report_ns = 0;
     if (sig == SIGSEGV || sig == SIGBUS) {
-        int is_write = (int)((PLAT_UC_ESR(uc) >> 6) & 1);   // The WnR bit of ESR
+        fault_esr = PLAT_UC_ESR(uc);
+        int is_write = (int)((fault_esr >> 6) & 1);   // The WnR bit of ESR
         for (int i = 0; i < g_nfault_hook; i++) if (g_fault_hook[i](si->si_addr, is_write, uc)) return;
+        fault_report_ns = watch_now_ns();
     }
     crash_gate(sig);
     // The stderr lock may be held by another thread (stuck or suspended): the fprintf below would hang with it, the time limit's SIGALRM could not end the run, and the log would get nothing.
@@ -261,7 +269,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
     fprintf(stderr, " sp=%#llx\n", (unsigned long long)PLAT_UC_SP(uc));
     for (int i = 0; i < 29; i++) fprintf(stderr, "x%d=%#llx%s", i, (unsigned long long)PLAT_UC_X(uc, i), i % 6 == 5 ? "\n" : " ");
     fprintf(stderr, "\n");
-    crash_fault_where(sig, si, (sig == SIGSEGV || sig == SIGBUS) ? (int)((PLAT_UC_ESR(uc) >> 6) & 1) : 0);
+    crash_fault_where(sig, si, fault_esr, fault_report_ns);
     // What the registers point at: the first six words of each readable target (read with vm_read_overwrite, which fails instead of faulting); a word inside a module prints as a module offset, so an object's vtable names its class
     for (int i = 0; i < 29; i++) {
         uint64_t a = PLAT_UC_X(uc, i), w[6];

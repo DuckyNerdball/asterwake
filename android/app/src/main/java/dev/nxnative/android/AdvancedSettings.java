@@ -24,13 +24,17 @@ final class AdvancedSettings {
     private static List<AdvancedTable.Row> cache;
 
     /** The table from the APK's assets (empty when the asset is missing: an APK built without it shows an empty page) */
-    static synchronized List<AdvancedTable.Row> table(Context c) {
+    static synchronized List<AdvancedTable.Row> table(Context c, String titleId) {
         if (cache == null) {
             try (InputStream in = c.getAssets().open(AdvancedTable.ASSET)) {
                 cache = AdvancedTable.parse(new String(Streams.readAll(in), StandardCharsets.UTF_8));
             } catch (IOException | IllegalArgumentException e) { cache = new ArrayList<>(); }
         }
-        return cache;
+        if (titleId == null || !Prefs.limited(titleId)) return cache;
+        // Games with a host limiter already use this same control in Game settings.
+        List<AdvancedTable.Row> rows = new ArrayList<>(cache);
+        rows.removeIf(row -> row.name.equals("DM_FPS_LIMIT"));
+        return rows;
     }
 
     private static Map<String, String> meanings;
@@ -78,7 +82,7 @@ final class AdvancedSettings {
     /** name -> {value, "game" | "global"} for every row set that the table still lists, can set and accepts; the others are ignored (a row an update removed, a value it no longer takes) */
     static Map<String, String[]> active(Context c, String titleId, Set<String> protectedKeys) {
         Map<String, String[]> out = new LinkedHashMap<>();
-        for (AdvancedTable.Row r : table(c)) {
+        for (AdvancedTable.Row r : table(c, titleId)) {
             if (!r.editable() || !r.forGame(titleId) || protectedKeys != null && protectedKeys.contains(r.name)) continue;
             String g = titleId == null ? null : own(c, r.name, titleId), v = g != null ? g : own(c, r.name, null);
             if (v != null && r.accepts(v)) out.put(r.name, new String[] {v, g != null ? "game" : "global"});

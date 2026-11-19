@@ -1391,4 +1391,27 @@
     <string name="thor_lower_screen_default">اعرض التطبيق المعتاد على الشاشة السفلية.</string>
     <string name="building_pipelines">بناء المسارات · %1$s</string>
     <string name="compiling_shaders">ترجمة المظللات · %1$s</string>
+    <string name="prepare_generated_ready">اكتمل التجهيز · لم يُتحقق من التوافق بعد</string>
+    <string name="prepare_generated_split_missing">يتطلب هذا الإصدار فحصًا كاملًا للمُظلِّلات. جهّزه من التفريغ المستورد.</string>
+    <string name="prepare_gpu">جارٍ تجهيز معالج الرسوميات</string>
+    <string name="prepare_gpu_handoff">جارٍ بدء اللعبة · بانتظار إتاحة ذاكرة التخزين المؤقت لمعالج الرسوميات</string>
+    <string name="prepare_gpu_wait_game">سيُستأنف تجهيز معالج الرسوميات بعد إغلاق اللعبة</string>
+    <string name="prepare_gpu_failed">لم يكتمل التجهيز الاختياري لمعالج الرسوميات. يمكنك اللعب الآن أو إعادة المحاولة.</string>
+    <string name="err_imported_pack_mismatch">لا تطابق هذه الحزمة الإصدار المستورد ووحداته. جهّز هذا التفريغ مرة أخرى.</string>
+    <string name="prepare_imported_changed">تغيّر الإصدار المستورد. أضِف هذا التفريغ مرة أخرى.</string>
+    <string name="prepare_imported_profile_missing">ملف تعريف الإصدار المستورد مفقود. أضِف هذا التفريغ مرة أخرى.</string>
+    <string name="prepare_imported_full_required">يتطلب هذا الإصدار تجهيزًا كاملًا.</string>
+    <string name="prepare_imported_rewrite_profile_missing">لم تنشر عملية إعادة كتابة الشيفرة ملف التعريف الذي أنشأته لهذا الإصدار.</string>
+    <string name="prepare_imported_incomplete_shader_scan">لم ينشر الفحص بيانات المُظلِّلات المطلوبة كاملة.</string>
+    <string name="compute_cache_report">مسارات الحوسبة المنشأة أثناء معالجة الإطارات · %1$s إصابة في ذاكرة التخزين المؤقت · %2$s إخفاق في العثور عليها · %3$s نتيجة غير معروفة · %4$s صيغة بديلة للصور · %5$s مللي ثانية للإنشاء · %6$s فشل إنشاؤها</string>
+    <string name="compute_tile">الحوسبة دون اتصال · %1$s</string>
+    <string name="source_ready">تهيئة المُظلِّلات · 100%</string>
+    <string name="source_incomplete">تهيئة المُظلِّلات غير مكتملة</string>
+    <string name="loading_shaders">جارٍ تحميل المُظلِّلات · %1$s</string>
+    <string name="compute_empty">لا تحتوي هذه المكتبة على مسارات حوسبة</string>
+    <string name="compute_checkpoint">الحوسبة دون اتصال · %1$s · حُفظ %2$s من %3$s</string>
+    <string name="compute_paused">الحوسبة متوقفة مؤقتًا · %1$s</string>
+    <string name="pipelines_ready">اكتملت التهيئة · 100%</string>
+    <string name="pipelines_incomplete">تهيئة المسارات غير مكتملة</string>
+    <string name="pipelines_unsaved">المسارات جاهزة · تعذّر حفظ ذاكرة التخزين المؤقت</string>
 </resources>

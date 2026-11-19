@@ -65,6 +65,18 @@ class Formats(unittest.TestCase):
         with self.assertRaisesRegex(vk_prewarm.Error, 'runs past'):
             vk_prewarm.parse(lst([a])[:-8])
 
+    def test_count_includes_bad_records_and_requires_complete_input(self):
+        good = rec(1, [1])
+        bad = bytearray(good)
+        bad[1] = 1
+        encoded = lst([bytes(bad), good])
+        self.assertEqual(vk_prewarm.parse(encoded)[2], [(good, 1)])
+        for removed in (1, len(good)):
+            with self.assertRaisesRegex(vk_prewarm.Error, 'header runs past'):
+                vk_prewarm.parse(encoded[:-removed])
+        with self.assertRaisesRegex(vk_prewarm.Error, 'trailing bytes'):
+            vk_prewarm.parse(lst([bytes(bad)]) + good)
+
     def test_cli_merge(self):
         with tempfile.TemporaryDirectory() as d:
             p1, p2, out = Path(d, 'a.keys'), Path(d, 'b.keys'), Path(d, 'out.keys')

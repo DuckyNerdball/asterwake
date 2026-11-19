@@ -1370,4 +1370,27 @@
     <string name="thor_lower_screen_default">Muestra la aplicación habitual en la pantalla inferior.</string>
     <string name="building_pipelines">Creando canalizaciones · %1$s</string>
     <string name="compiling_shaders">Compilando sombreadores · %1$s</string>
+    <string name="prepare_generated_ready">Preparado · compatibilidad sin verificar</string>
+    <string name="prepare_generated_split_missing">Esta versión requiere un análisis completo de los shaders. Prepárala a partir del volcado importado.</string>
+    <string name="prepare_gpu">Preparando la GPU</string>
+    <string name="prepare_gpu_handoff">Iniciando el juego · esperando a que se libere la caché de la GPU</string>
+    <string name="prepare_gpu_wait_game">La preparación de la GPU continuará cuando se cierre el juego</string>
+    <string name="prepare_gpu_failed">La preparación opcional de la GPU no ha terminado. Puedes jugar ahora o volver a intentarlo.</string>
+    <string name="err_imported_pack_mismatch">Este paquete no coincide con la versión importada ni con sus módulos. Vuelve a preparar este volcado.</string>
+    <string name="prepare_imported_changed">La compilación importada ha cambiado. Vuelve a añadir este volcado.</string>
+    <string name="prepare_imported_profile_missing">Falta el perfil de la compilación importada. Vuelve a añadir este volcado.</string>
+    <string name="prepare_imported_full_required">Esta compilación requiere una preparación completa.</string>
+    <string name="prepare_imported_rewrite_profile_missing">La reescritura del código no publicó el perfil generado para esta compilación.</string>
+    <string name="prepare_imported_incomplete_shader_scan">El análisis no publicó todos los datos de entrada de los sombreadores.</string>
+    <string name="compute_cache_report">Canalizaciones de cómputo creadas durante el renderizado de fotogramas · %1$s aciertos de caché · %2$s fallos de caché · %3$s resultados desconocidos · %4$s variantes de imagen · %5$s ms de creación · %6$s creaciones fallidas</string>
+    <string name="compute_tile">Cómputo fuera del juego · %1$s</string>
+    <string name="source_ready">Precalentamiento de sombreadores · 100 %</string>
+    <string name="source_incomplete">Precalentamiento de sombreadores incompleto</string>
+    <string name="loading_shaders">Cargando sombreadores · %1$s</string>
+    <string name="compute_empty">Esta biblioteca no contiene canalizaciones de cómputo</string>
+    <string name="compute_checkpoint">Cómputo fuera del juego · %1$s · %2$s de %3$s guardadas</string>
+    <string name="compute_paused">Cómputo en pausa · %1$s</string>
+    <string name="pipelines_ready">Precalentamiento completado · 100 %</string>
+    <string name="pipelines_incomplete">Precalentamiento de canalizaciones incompleto</string>
+    <string name="pipelines_unsaved">Canalizaciones listas · no se pudo guardar la caché</string>
 </resources>

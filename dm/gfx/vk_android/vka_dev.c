@@ -348,7 +348,8 @@ static int init_once(void) {
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
     const VkPhysicalDeviceLimits *lim = &V.props.limits;
     V.ub_align = lim->minUniformBufferOffsetAlignment ? lim->minUniformBufferOffsetAlignment : 256; V.sb_align = lim->minStorageBufferOffsetAlignment ? lim->minStorageBufferOffsetAlignment : 256;
-    vka_tex_pfb_flags();   // texture pool reads decided (and their buffers made) here, before any module is made, so no module's hook makes them under a caller's lock
+    vka_tex_pfb_flags();   // decide module instrumentation before any shader is made
+    vka_bindless_init();   // shader layouts can be created before the first guest submission, including by offline compute preparation
     V.ub_range = lim->maxUniformBufferRange; V.sb_range = lim->maxStorageBufferRange; V.max_vin_bindings = lim->maxVertexInputBindings;
 
     VkMemoryPropertyFlags HV = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
@@ -447,14 +448,22 @@ static void *tls_main(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk-tlsig"); vka_fp_host("vk-tlsig"); void vka_perf_thread(int nice); vka_perf_thread(-8);
     for (;;) {
         tls_ent e;
-        pthread_mutex_lock(&g_tlsmu); while (!tls_pop(&g_tls, &e)) pthread_cond_wait(&g_tlscv, &g_tlsmu); pthread_mutex_unlock(&g_tlsmu);
+        pthread_mutex_lock(&g_tlsmu);
+        while (!vka_hung() && !tls_pop(&g_tls, &e)) pthread_cond_wait(&g_tlscv, &g_tlsmu);
+        pthread_mutex_unlock(&g_tlsmu);
+        if (vka_hung()) return NULL;
         VkFence f = (VkFence)e.fence; VkResult r;
-        while ((r = vk.vkWaitForFences(V.dev, 1, &f, VK_TRUE, 500000000ull)) == VK_TIMEOUT && !vka_hung()) {}   // (a GPU that stops is found by the completion thread)
+        do {
+            if (vka_hung()) return NULL;
+            r = vk.vkWaitForFences(V.dev, 1, &f, VK_TRUE, 500000000ull);
+        } while (r == VK_TIMEOUT);
+        if (r == VK_ERROR_DEVICE_LOST) { vka_device_lost("the timeline signal fence wait"); return NULL; }   // (a GPU that stops is found by the completion thread)
         if (r) { if (r != VK_TIMEOUT) VRED_ONCE("timeline signal thread: vkWaitForFences %d: the value is not signalled", r); continue; }   // (the fence is not reused)
         if ((VkSemaphore)e.sem == V.tl) { unsigned k = e.v % 64; atomic_store(&g_tls_ret_t[k], now_ns()); atomic_store(&g_tls_ret_v[k], e.v); }
         pthread_mutex_lock(&g_tlsmu); int go = tls_take(&g_tls, e.sem, e.v); pthread_mutex_unlock(&g_tlsmu);
-        if (go) { VkSemaphoreSignalInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = (VkSemaphore)e.sem, .value = e.v};
-                  VkResult sr = vk.vkSignalSemaphore(V.dev, &si); if (sr) VRED_ONCE("timeline signal thread: vkSignalSemaphore of %llu: %d", (unsigned long long)e.v, sr); }
+        if (go && !vka_hung()) { VkSemaphoreSignalInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = (VkSemaphore)e.sem, .value = e.v};
+                  VkResult sr = vk.vkSignalSemaphore(V.dev, &si); if (sr == VK_ERROR_DEVICE_LOST) { vka_device_lost("the timeline thread signal"); return NULL; } if (sr) VRED_ONCE("timeline signal thread: vkSignalSemaphore of %llu: %d", (unsigned long long)e.v, sr); }
+        if (vka_hung()) return NULL;
         vk.vkResetFences(V.dev, 1, &f);
         pthread_mutex_lock(&g_tlsmu); if (g_ntlsfree < (int)(sizeof g_tlsfree / sizeof *g_tlsfree)) g_tlsfree[g_ntlsfree++] = f; else vk.vkDestroyFence(V.dev, f, NULL);
         pthread_cond_broadcast(&g_tlsfcv); pthread_mutex_unlock(&g_tlsmu);
@@ -476,7 +485,8 @@ static void tl_host_init(void) {
 // the ring is full
 static VkFence tls_fence(void) {
     pthread_mutex_lock(&g_tlsmu);
-    while (tls_full(&g_tls)) pthread_cond_wait(&g_tlsfcv, &g_tlsmu);
+    while (tls_full(&g_tls) && !vka_hung()) pthread_cond_wait(&g_tlsfcv, &g_tlsmu);
+    if (vka_hung()) { pthread_mutex_unlock(&g_tlsmu); return VK_NULL_HANDLE; }
     VkFence f = g_ntlsfree ? g_tlsfree[--g_ntlsfree] : VK_NULL_HANDLE;
     pthread_mutex_unlock(&g_tlsmu);
     if (!f) { VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; if (vk.vkCreateFence(V.dev, &fi, NULL, &f)) { VRED_ONCE("timeline signal fence not made: the GPU signals that value"); f = VK_NULL_HANDLE; } }
@@ -515,6 +525,7 @@ VkResult vka_submit_fence(VkCommandBuffer cb, uint64_t signal, VkFence fence, ui
     return submit_x(cb, signal, gs ? 1 : 0, &gs, &gate, &st, VK_NULL_HANDLE, fence);
 }
 static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal, VkFence fence) {
+    if (vka_hung()) return VK_ERROR_DEVICE_LOST;
     VkSemaphore sig[2]; uint64_t sv[2]; uint32_t ns = 0;
     VkFence hf = signal && V.tl_host ? tls_fence() : VK_NULL_HANDLE;   // host-signalled timelines: the fence after which the host signals `signal`
     if (signal && !hf) { sig[ns] = V.tl; sv[ns++] = signal; }
@@ -526,11 +537,17 @@ static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, co
     uint64_t t0 = now_ns();
     pthread_mutex_lock(&V.qmu);
     uint64_t t1 = now_ns();
-    vks_queue_locked(&nwait, ws, wv, wst);
+    if (!vka_hung()) vks_queue_locked(&nwait, ws, wv, wst);
     VkTimelineSemaphoreSubmitInfo ti = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .waitSemaphoreValueCount = nwait, .pWaitSemaphoreValues = wv, .signalSemaphoreValueCount = ns, .pSignalSemaphoreValues = sv};
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &ti, .waitSemaphoreCount = nwait, .pWaitSemaphores = ws, .pWaitDstStageMask = wst,
                        .commandBufferCount = cb ? 1 : 0, .pCommandBuffers = &cb, .signalSemaphoreCount = ns, .pSignalSemaphores = sig};
-    VkResult r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, hf && !fence ? hf : fence);
+    VkResult r = VK_ERROR_DEVICE_LOST;
+    if (!vka_hung()) {
+        int trace = cb && atomic_load_explicit(&vka_crash_active, memory_order_relaxed);
+        if (trace) vka_crash_submit(cb, VK_SUCCESS, 1);
+        r = vk.vkQueueSubmit(V.q, 1, &si, hf && !fence ? hf : fence);
+        if (trace) vka_crash_submit(cb, r, 0);
+    }
     if (!r && hf && fence) { VkSubmitInfo e = {VK_STRUCTURE_TYPE_SUBMIT_INFO}; r = vk.vkQueueSubmit(V.q, 1, &e, hf); }   // the caller's fence and then the host signal's (an empty submission after it)
     if (hf) tls_queued(V.tl, signal, hf, r);
     g_qs_lock_ns += t1 - t0; g_qs_call_ns += now_ns() - t1; g_qs_n++;
@@ -551,8 +568,11 @@ int vka_queue_idle(void) {
     VkResult r = q ? vk.vkWaitSemaphores(V.dev, &wi, vka_hang_ns()) : VK_SUCCESS;
     vka_worker_cpu_wait_end(cw);
     if (r) { VRED("queue idle: fence %llu not reached in %.1f s (%d): not waited for", (unsigned long long)q, vka_hang_ns() / 1e9, r); return 0; }
-    pthread_mutex_lock(&V.qmu); vk.vkQueueWaitIdle(V.q); pthread_mutex_unlock(&V.qmu);
-    return 1;
+    pthread_mutex_lock(&V.qmu);
+    r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueWaitIdle(V.q);
+    pthread_mutex_unlock(&V.qmu);
+    if (r == VK_ERROR_DEVICE_LOST && !vka_hung()) vka_device_lost("the queue idle wait");
+    return r == VK_SUCCESS;
 }
 uint64_t vka_fence_queued(void) { return __atomic_load_n(&V.tl_queued, __ATOMIC_ACQUIRE); }
 
@@ -583,6 +603,9 @@ void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *, int)) 
     pthread_cond_broadcast(&g_scv); pthread_mutex_unlock(&g_fmu);
 }
 void vka_fence_cpu(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
+    // The completion thread drains pending posts in fence order after loss. A newer
+    // CPU-only commit must join that queue or it can publish done past older events.
+    if (vka_hung()) { vka_fence_post(fence, ops, n, run); return; }
     if (run) run(ops, n); else free(ops);
     pthread_mutex_lock(&g_fmu);
     {   // (diagnostic) done jumps past fences whose GPU work and effects may still be pending: their effects then never run, or run beside these
@@ -661,6 +684,7 @@ static void gate_open_locked(int why) {   // the oldest gate opens (why: 0 its w
 static void gate_poll_locked(void) {
     while (g_gate_out < g_gate_in) {
         gate_t *x = &g_gate[g_gate_out % NGATE];
+        if (vka_hung()) { gate_open_locked(1); continue; }
         if (gate_pred(*x->w, x->mode, x->value)) { gate_open_locked(0); continue; }
         // Its time runs only once the GPU has done the work before it: the CPU's signal may itself wait for that work (Ocarina of Time signals after its SyncWait
         // on the previous frame, which took 260-290 ms in heavy frames on Turnip v32: a clock from the gate's start banned its word there)
@@ -699,9 +723,10 @@ static void *gate_main(void *arg) {
     }
     return NULL;
 }
-static void gate_ev_free(void *p) { VkEvent e = (VkEvent)(uintptr_t)p; vk.vkDestroyEvent(V.dev, e, NULL); }
+static void gate_ev_free(void *p) { if (!vka_hung()) vk.vkDestroyEvent(V.dev, (VkEvent)(uintptr_t)p, NULL); }
 uint64_t vka_gate_add(volatile uint32_t *w, uint32_t mode, uint32_t value, uint64_t fence, uint64_t park_ns, VkEvent *ev) {
     if (ev) *ev = VK_NULL_HANDLE;
+    if (vka_hung()) return 0;
     static int ev_on = -1; if (ev_on < 0) { const char *e = getenv("DM_VK_GATE_EVENT"); ev_on = (!e || atoi(e)) && vk.vkCreateEvent && vk.vkSetEvent && vk.vkCmdWaitEvents && vk.vkDestroyEvent; }
     pthread_mutex_lock(&g_gmu);
     if (!g_gate_up) {
@@ -764,8 +789,9 @@ int vka_gate_drain(uint64_t timeout_ns) {
 // records no command buffer, vka_submit refuses, the present drops its frames), every fence reads as done with its CPU-side effects run, pool memory the GPU may still read is
 // kept instead of freed, and the host exits (dm_host_shutdown) unless DM_VK_HANG_EXIT=0. Before this, the completion thread logged the stall every 2 s and went on waiting, a pool
 // given back was freed anyway after 2 s, and the present waited on the queue: on the Adreno 840 phone the system server restarted (a soft reboot) a few seconds later
-static _Atomic int g_hung;
-int vka_hung(void) { return atomic_load_explicit(&g_hung, memory_order_acquire); }
+_Atomic int vka_hang_declared;
+static _Atomic int g_device_lost;
+int vka_is_lost(void) { return atomic_load(&g_device_lost); }
 uint64_t vka_hang_ns(void) {
     double s = VKA_ENVF("DM_VK_HANG_S", 6.0); if (!(s > 0.5)) s = 6.0;
     return (uint64_t)(s * 1e9);
@@ -800,6 +826,7 @@ static void fault_report(void) {
         VRED("GPU hang: vendor fault \"%s\": code %#llx, data %#llx", vi[i].description, (unsigned long long)vi[i].vendorFaultCode, (unsigned long long)vi[i].vendorFaultData);
 }
 void vka_device_lost(const char *what) {
+    atomic_store(&g_device_lost, 1);
     if (vka_hung()) return;
     char w[96]; snprintf(w, sizeof w, "%s returned -4 (the device is lost)", what);
     uint64_t d = vka_done(); hang_declare(d + 1, d, 0, w);
@@ -809,7 +836,8 @@ static void *hang_exit_main(void *arg) { (void)arg; pthread_setname_np(pthread_s
 void vka_exec_hang_report(uint64_t fence);   // vka_exec.c: what the stuck submission held
 void vka_exec_hang_parts(void);   // vka_exec.c: which part of each submission in flight the GPU is in (not on a lost device)
 static void hang_declare(uint64_t want, uint64_t at, double s, const char *what) {
-    if (atomic_exchange(&g_hung, 1)) return;
+    if (atomic_exchange(&vka_hang_declared, 1)) return;
+    pthread_mutex_lock(&g_tlsmu); pthread_cond_broadcast(&g_tlsfcv); pthread_cond_broadcast(&g_tlscv); pthread_mutex_unlock(&g_tlsmu);
     VRED("GPU hang: %s; fence %llu not reached in %.1f s (the timeline at %llu, %llu handed to the queue, %llu reserved): nothing more is submitted, every fence reads as done",
          what, (unsigned long long)want, s, (unsigned long long)at, (unsigned long long)vka_fence_queued(), (unsigned long long)vka_fence_last());
     vka_exec_hang_report(at + 1);
@@ -823,9 +851,11 @@ static void hang_declare(uint64_t want, uint64_t at, double s, const char *what)
 // A host wait for the timeline. Test switch DM_VK_TL_POLL=1 (live): it reads the counter every 0.25 ms instead of blocking in vkWaitSemaphores (does a driver's
 // blocking wait hold its submissions back? Turnip v32 on KGSL, Ocarina of Time's note)
 VkResult vka_tl_wait(VkSemaphore s, uint64_t v, uint64_t timeout_ns) {
+    if (vka_hung()) return VK_ERROR_DEVICE_LOST;
     if (!VKA_ENV("DM_VK_TL_POLL", 0)) { VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &s, .pValues = &v}; return vk.vkWaitSemaphores(V.dev, &wi, timeout_ns); }
     uint64_t end = now_ns() + timeout_ns;
     for (;;) {
+        if (vka_hung()) return VK_ERROR_DEVICE_LOST;
         uint64_t c = 0; VkResult r = vk.vkGetSemaphoreCounterValue(V.dev, s, &c);
         if (r) return r;
         if (c >= v) return VK_SUCCESS;
@@ -848,7 +878,11 @@ static void *completion_main(void *arg) {
             // The counter is read only for DM_VK_DONE_LAST: a wait that returned has reached want, and on a driver whose zero-timeout queries wait for the GPU ("Host-signalled
             // timelines") the read waited for every submission handed to the queue, holding the timeline's lock, so the replay's next submission waited for them too
             VkResult r = vka_tl_wait(V.tl, want, 500000000ull);
-            if (want == sub && VKA_ENV("DM_VK_DONE_LAST", 0)) vk.vkGetSemaphoreCounterValue(V.dev, V.tl, &v);
+            if (r == VK_ERROR_DEVICE_LOST && !vka_hung()) vka_device_lost("the completion timeline wait");
+            if ((r == VK_SUCCESS || r == VK_TIMEOUT) && !vka_hung() && want == sub && VKA_ENV("DM_VK_DONE_LAST", 0)) {
+                VkResult queried = vk.vkGetSemaphoreCounterValue(V.dev, V.tl, &v);
+                if (queried == VK_ERROR_DEVICE_LOST) vka_device_lost("the completion timeline read");
+            }
             else v = r ? done : want;
             uint64_t t = now_ns();
             if (r == VK_TIMEOUT && v <= done) {   // no progress in this wait
@@ -985,6 +1019,7 @@ static int up_wait(uint64_t v) {   // 1 = the upload timeline reached v
     if (up_done() >= v) return 1;
     VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &g_utl, .pValues = &v};
     uint64_t t0 = now_ns(); VkResult r = vk.vkWaitSemaphores(V.dev, &wi, vka_hang_ns());
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("an upload batch wait");
     g_n_uwait++; g_uwait_ns += now_ns() - t0;
     if (r && !vka_hung()) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) {
         if (r == VK_TIMEOUT) VRED("upload batch %llu not done in %.1f s", (unsigned long long)v, vka_hang_ns() / 1e9);
@@ -993,6 +1028,7 @@ static int up_wait(uint64_t v) {   // 1 = the upload timeline reached v
 }
 int vka_up_on(void) { return VKA_ENV("DM_VK_UPLOAD_BATCH", 1) != 0; }
 VkCommandBuffer vka_up_begin(void) {
+    if (vka_hung()) return VK_NULL_HANDLE;
     if (g_ui < 0) {
         static int failed; if (failed) return VK_NULL_HANDLE;
         if (!g_upool) {
@@ -1009,6 +1045,7 @@ VkCommandBuffer vka_up_begin(void) {
         if (vka_hung()) return VK_NULL_HANDLE;
         unsigned k = g_unext % NUP;   // (16 slots: the backpressure below keeps them mostly done)
         if (g_ub[k].val && !up_wait(g_ub[k].val)) return VK_NULL_HANDLE;   // (its batch still runs: the caller records into the submission)
+        if (vka_hung()) return VK_NULL_HANDLE;
         g_unext++;
         vk.vkResetCommandBuffer(g_ub[k].cb, 0);
         VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
@@ -1039,6 +1076,7 @@ VkCommandBuffer vka_up_point(VkCommandBuffer cb) {
 void vka_up_flush(void) {
     if (g_ui < 0) return;
     unsigned k = (unsigned)g_ui; g_ui = -1;
+    if (vka_hung()) return;   // abandon the open buffer and its staging for the lifetime of the failed device
     VkCommandBuffer cb = g_ub[k].cb;
     vka_barrier(cb);   // everything the batch wrote, for every later submission on the queue
     vka_xp_ts(cb, 2);

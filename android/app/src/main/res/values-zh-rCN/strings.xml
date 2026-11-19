@@ -1356,4 +1356,27 @@
     <string name="thor_lower_screen_default">在下屏显示平时使用的应用。</string>
     <string name="building_pipelines">构建管线 · %1$s</string>
     <string name="compiling_shaders">编译着色器 · %1$s</string>
+    <string name="prepare_generated_ready">准备完毕 · 兼容性未经验证</string>
+    <string name="prepare_generated_split_missing">此版本需要完整扫描着色器。请使用已导入的转储准备此版本。</string>
+    <string name="prepare_gpu">正在准备 GPU</string>
+    <string name="prepare_gpu_handoff">正在启动游戏 · 等待 GPU 缓存释放</string>
+    <string name="prepare_gpu_wait_game">关闭游戏后将继续准备 GPU</string>
+    <string name="prepare_gpu_failed">可选的 GPU 准备步骤未完成。你可以现在开始游戏，也可以重试此步骤。</string>
+    <string name="err_imported_pack_mismatch">此资源包与导入的版本及其模块不匹配。请重新准备此转储。</string>
+    <string name="prepare_imported_changed">导入的构建版本已更改。请重新添加此转储。</string>
+    <string name="prepare_imported_profile_missing">找不到导入构建版本的配置。请重新添加此转储。</string>
+    <string name="prepare_imported_full_required">此构建版本需要完整准备。</string>
+    <string name="prepare_imported_rewrite_profile_missing">代码重写后未发布为此构建版本生成的配置。</string>
+    <string name="prepare_imported_incomplete_shader_scan">扫描未发布完整的着色器输入数据。</string>
+    <string name="compute_cache_report">渲染帧时创建的计算管线 · 缓存命中 %1$s 次 · 未命中 %2$s 次 · 结果未知 %3$s 次 · 图像变体 %4$s 个 · 创建耗时 %5$s 毫秒 · 创建失败 %6$s 次</string>
+    <string name="compute_tile">离线计算准备 · %1$s</string>
+    <string name="source_ready">着色器预热 · 100%</string>
+    <string name="source_incomplete">着色器预热未完成</string>
+    <string name="loading_shaders">正在加载着色器 · %1$s</string>
+    <string name="compute_empty">此库不包含计算管线</string>
+    <string name="compute_checkpoint">离线计算准备 · %1$s · 已保存 %2$s/%3$s</string>
+    <string name="compute_paused">计算准备已暂停 · %1$s</string>
+    <string name="pipelines_ready">预热完成 · 100%</string>
+    <string name="pipelines_incomplete">管线预热未完成</string>
+    <string name="pipelines_unsaved">管线已就绪 · 缓存保存失败</string>
 </resources>

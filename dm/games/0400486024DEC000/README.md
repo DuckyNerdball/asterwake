@@ -209,6 +209,8 @@ For a run past the opening, copy the committed save folder to the new run's `DM_
 
 ## Found on this game
 
+- [Identical pipeline cache snapshots rewritten on Android](../../../docs/reference/memory.md#identical-pipeline-cache-snapshots-rewritten-android): the shared writer now avoids replacing identical snapshots. Local regression and I/O checks pass; Thor gameplay validation is pending.
+
 - On the AYN Thor with Turnip, a cold Hyrule Field entry spent 26.35 seconds compiling 218 pipelines in one frame. The Android renderer starts checking the profile’s starter recipes at the title screen and shows progress beside the FPS reading. See [Pipelines made on the frame path](../../../docs/reference/rendering.md#pipelines-made-on-the-frame-path-on-the-vulkan-replay).
 
 - [Ocarina of Time's 12288x12288 depth map, a 290 MiB step at each area load](../../../docs/reference/memory.md#ocarina-of-times-12288x12288-depth-map-a-290-mib-step-at-each-area-load-android): open (2026-11-17, not run on a phone): the static sun shadow map is the game's own 288 MiB D16 request, one a scene; the host frees the old one before the new one is made (no 2 x 290 MiB peak at a transition, #398); how much of it is written is unmeasured (next: a depth-cover diag).

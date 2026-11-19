@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 MAGIC1, MAGIC2 = b'NXVKPW1\0', b'NXVKPW2\0'
 HDR1, HDR2 = struct.Struct('<8sII'), struct.Struct('<8sIIII')   # pwhdr, pwhdr2
 REC = struct.Struct('<BBBBI5Q')                                  # pwrec: kind, bad, inst[2], klen, key[5]
-KINDS = {0: 'vertex', 1: 'compute', 2: 'mesh'}
+KINDS = {0: 'vertex', 1: 'compute', 2: 'mesh', 3: 'compute image variant'}
 
 
 class Error(Exception):
@@ -37,17 +37,18 @@ def parse(data, name='list'):
     else:
         raise Error(f'{name}: not a prewarm list (NXVKPW1 / NXVKPW2)')
     recs = []
-    while len(recs) < n and o + REC.size <= len(data):
+    for index in range(n):
+        if o + REC.size > len(data):
+            raise Error(f'{name}: record {index} header runs past the file')
         kind, bad, i0, i1, klen, *keys = REC.unpack_from(data, o)
         size = REC.size + ((klen + 7) & ~7)
         if klen > gsz or o + size > len(data):
-            raise Error(f'{name}: record {len(recs)} runs past the file')
-        rec = bytearray(data[o:o + size]); rec[1] = 0
+            raise Error(f'{name}: record {index} runs past the file')
         if not bad:
-            recs.append((bytes(rec), kind))
+            recs.append((data[o:o + size], kind))
         o += size
-    if len(recs) < n and o + REC.size <= len(data):
-        raise Error(f'{name}: {n} records announced, {len(recs)} read')
+    if o != len(data):
+        raise Error(f'{name}: trailing bytes after {n} records')
     return gsz, layout, recs
 
 

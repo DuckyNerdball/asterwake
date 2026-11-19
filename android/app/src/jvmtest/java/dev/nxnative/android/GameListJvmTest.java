@@ -58,6 +58,7 @@ public final class GameListJvmTest {
         byte[] b = new byte[0x100];
         b[0] = 'M'; b[1] = 'E'; b[2] = 'T'; b[3] = 'A';
         b[0x70] = (byte) 0x80;
+        b[0x74] = 0x20;
         b[0x80] = 'A'; b[0x81] = 'C'; b[0x82] = 'I'; b[0x83] = '0';
         for (int i = 0; i < 8; i++) b[0x90 + i] = (byte) (id >>> (8 * i));
         return b;
@@ -393,6 +394,12 @@ public final class GameListJvmTest {
     }
 
     public static void main(String[] a) throws Exception {
+        if (a.length > 0 && a[0].equals("registered")) {
+            Profile.registry = new File(a[1]);
+            String key = Profile.dumpKey(new File(a[2]), a[3]);
+            check(Profile.of(a[3]).generated && Profile.forBuild(a[3], key).shaderTotal == 3, "new process reads registered title and build stamp");
+            return;
+        }
         if (a.length > 0 && a[0].equals("real")) { real(a); return; }
         File repo = new File(a[0]), run = new File(a[1]);
         String python = a[2];
@@ -401,7 +408,67 @@ public final class GameListJvmTest {
         romfsChecks(repo, run, python);
         romfsKeyChecks(run);
         gameList(run);
+        generated(repo, run, python);
         System.out.println("ok " + n);
+    }
+
+    static void generated(File repo, File run, String python) throws Exception {
+        Profile.registry = new File(run, "registry");
+        String tid = "0400000000CA0000";
+        File dump = new File(run, "unlisted"), base = new File(dump, "base"), upd = new File(dump, "updates/65536");
+        version(base, tid, 16, true);
+        byte[] meta = npdm(tid);
+        check(DumpLayout.find(dump).error.contains("32-bit") && Profile.of(tid) == null, "invalid architecture cannot register");
+        meta[0xc] = 1;
+        System.arraycopy("Fixture".getBytes(StandardCharsets.US_ASCII), 0, meta, 0x20, 7);
+        write(new File(base, "exefs/main.npdm"), meta);
+        write(new File(base, "exefs/rtld"), nso(19, 512));
+        DumpLayout.Found initial = DumpLayout.find(dump);
+        check(initial.error == null && initial.profile.generated && initial.profile.status.equals("bring-up"), "new title is provisional: " + initial.error);
+        check(initial.profile.prepareOnImport(0) && initial.profile.shaderInputs.isEmpty(), "full Prepare before shader discovery");
+        File nup = nup(repo, dump, new File(run, "unlisted.nup"), python);
+        DumpLayout.Found fromNup = DumpLayout.find(nup);
+        check(fromNup.error == null && fromNup.profile.buildKey.equals(initial.profile.buildKey), "NUP and folder agree: " + fromNup.error);
+        File picked = new File(run, "app-storage/picked.nup");
+        Nup.opener = new Nup.Opener() {
+            public boolean owns(File file) { return file.equals(picked); }
+            public Nup.Source open(File file) throws IOException {
+                java.io.RandomAccessFile input = new java.io.RandomAccessFile(nup, "r");
+                return new Nup.Source(input.getChannel(), input.length(), "picked-test.nup", input);
+            }
+        };
+        try {
+            DumpLayout.Found fromPicker = DumpLayout.find(picked);
+            check(!picked.exists() && fromPicker.error == null && fromPicker.profile.buildKey.equals(initial.profile.buildKey), "document picker uses descriptor-only path: " + fromPicker.error);
+        } finally { Nup.opener = null; }
+        check(Profile.of(tid).name.equals("Fixture") && Profile.of(tid).generated, "registry lookup without dump discovery");
+        Pack pack = pack(new File(run, "generated-pack"), tid, "0", "main=" + id(16), "sdk=" + id(3));
+        check(Pack.profileFor(pack.dir, tid) == null, "no source manifest cannot resolve a generated pack");
+        Files.write(new File(pack.dir, "pack.tsv").toPath(), ("source_build\tmain=" + id(16) + "\nsource_build\tsdk=" + id(3)
+                + "\nsource_build\trtld=" + id(19) + "\n").getBytes(StandardCharsets.US_ASCII), java.nio.file.StandardOpenOption.APPEND);
+        pack = Pack.read(pack.dir);
+        check(initial.profile.buildKey.equals(pack.generatedKey()) && BuildCheck.build(pack, dump).ok(), "all source modules identify the pack, including the unloaded rtld");
+        File stamp = new File(new File(initial.profile.gamesDir, tid), "split.tsv");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
+        check(Pack.profileFor(pack.dir, tid).shaderTotal == 3 && Profile.of(tid).shaderInputs.isEmpty(), "shader metadata belongs only to its build");
+        Process fresh = new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").getPath(), "-cp", System.getProperty("java.class.path"),
+                GameListJvmTest.class.getName(), "registered", Profile.registry.getPath(), nup.getPath(), tid).inheritIO().start();
+        check(fresh.waitFor() == 0, "fresh process lookup");
+        version(upd, tid, 18, false);
+        write(new File(upd, "exefs/main.npdm"), meta);
+        DumpLayout.Found update = DumpLayout.find(dump);
+        check(update.error == null && update.version == 65536 && !update.profile.buildKey.equals(initial.profile.buildKey), "update uses its own profile");
+        check(!BuildCheck.build(pack, dump).ok() && BuildCheck.build(pack, nup).ok(), "older pack still matches the older dump only");
+        check(update.profile.shaderInputs.isEmpty() && Profile.forBuild(tid, initial.profile.buildKey).shaderTotal == 3, "different versions cannot borrow inputs");
+        write(new File(upd, "exefs/sdk"), nso(21, 512));
+        DumpLayout.Found changed = DumpLayout.find(dump);
+        check(!changed.profile.buildKey.equals(update.profile.buildKey), "same main and version with a different SDK identifies a different build");
+        write(new File(upd, "exefs/sdk"), new byte[0]);
+        check(DumpLayout.find(dump).error.contains("Truncated"), "a malformed module fails import");
+        write(new File(upd, "exefs/main.npdm"), npdm(FIX_TID));
+        check(DumpLayout.find(dump).error.contains("another title"), "version title mismatch refused");
+        check(!Profile.of("040074A01BF12000").generated, "curated profile wins");
+        Profile.registry = null;
     }
 
     static void buildCheck(File repo, File run, String python) throws Exception {

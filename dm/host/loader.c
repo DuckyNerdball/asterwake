@@ -8,6 +8,9 @@
 #include <unistd.h>
 #include <limits.h>
 #include "hle.h"
+#if PLAT_ANDROID
+#include "android/fiber_entry.h"
+#endif
 
 module_t *g_mod;
 int g_nmod;
@@ -857,6 +860,8 @@ static void fiber_pac_apply(module_t *m) {
             }
         }
     }
+    if (dm_fiber_tagged_entry(w, n))
+        LOG("sdk: matched tagged fiber initialization and resume; cross-thread entry uses APIBKey");
 #else
     (void)m;
 #endif
@@ -998,6 +1003,9 @@ void load_modules(const char *dir, const char **names, int n) {
         module_t *m = &g_mod[i];
         strlcpy(m->name, names[i], sizeof m->name);
         read_layout(m, mdir[i]);
+#ifdef DM_GENERIC_HOST
+        if (strcmp(m->build_id, dm_generic.builds[i])) die("%s: rewritten module differs from the generated profile", m->name);
+#endif
     }
     plat_slots_init();
 #if PLAT_ANDROID

@@ -23,6 +23,7 @@ final class Pack {
     final Map<Integer, String> aoc = new LinkedHashMap<>();   // DLC index → its RomFS folder inside the game folder (a .nup game: <name>.nup:addon/<tid>/romfs beside it)
     final String[] modules;   // the profile's modules, rewritten in the pack
     final List<String> builds;   // "main=<build ID>" rows: the NSO builds the code was rewritten from (PackCheck.build)
+    final Map<String, String> sourceBuilds = new LinkedHashMap<>();
     final String packer;   // the commit of the tools that made it ("" when not recorded)
     final String madeBy;   // its made_by row: "app <version>" when this app's pack step made it, "" for a pack from other tools (or from before the row)
     final Map<String, String> scenes = new LinkedHashMap<>();   // its scene_res rows: Scene resolution preset → its RomFS overlay folder in the pack (SceneRes; none from older packs)
@@ -52,6 +53,11 @@ final class Pack {
         for (String m : modules)
             if (!new File(dir, m + ".patched.bin").isFile()) throw new IOException("the pack has no " + m + ".patched.bin");
         builds = rows.getOrDefault("build", List.of());
+        for (String row : rows.getOrDefault("source_build", List.of())) {
+            String[] parts = row.split("=", -1);
+            if (parts.length != 2 || !parts[0].matches("rtld|main|sdk|subsdk[0-9]") || !parts[1].matches("[0-9a-f]{32}")
+                    || sourceBuilds.put(parts[0], parts[1]) != null) throw new IOException("Invalid source_build row in pack.tsv");
+        }
         List<String> pk = rows.get("packer");
         packer = pk == null || pk.isEmpty() ? "" : pk.get(0);
         List<String> mb = rows.get("made_by");
@@ -97,15 +103,33 @@ final class Pack {
         return f.isFile() ? f : null;
     }
 
+    String generatedKey() {
+        Map<String, String> loaded = BuildCheck.builds(this);
+        if (!loaded.keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList(modules)))
+                || !sourceBuilds.entrySet().containsAll(loaded.entrySet()) || !loaded.containsKey("main")) return null;
+        try { return Profile.buildKey(Long.parseLong(version), sourceBuilds); }
+        catch (NumberFormatException e) { return null; }
+    }
+
+    static Profile profileFor(File dir, String id) {
+        Profile p = Profile.of(id);
+        if (p == null || !p.generated) return p;
+        try {
+            Pack pack = read(dir);
+            if (!id.equals(pack.titleId)) return null;
+            return Profile.forBuild(id, pack.generatedKey());
+        } catch (IOException | NumberFormatException e) { return null; }
+    }
+
     /** This version's library made from an older one by its header alone, when the profile's manifest has a "stamp" row for it (ShaderLibs.restamp; seconds, no job) */
     static String restamp(File dir, String titleId) {
-        Profile p = Profile.of(titleId);
+        Profile p = profileFor(dir, titleId);
         return p == null ? null : ShaderLibs.restamp(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.stamp);
     }
 
     /** Shaders a delta update of this pack translates (the profile's manifest rows for the pack's older libraries, ShaderLibs.toTranslate), -1 when the manifest has none of them */
     static int deltaShaders(File dir, String titleId) {
-        Profile p = Profile.of(titleId);
+        Profile p = profileFor(dir, titleId);
         return p == null ? -1 : ShaderLibs.toTranslate(p.delta, ShaderLibs.older(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN));
     }
 
@@ -114,6 +138,8 @@ final class Pack {
      * the older ABIs its host also plays, DMSH_VK_ABI_COMPAT), null when none; only asked when {@link #libraryProblem} finds this version's missing
      */
     static File playableLibrary(File dir, String titleId) {
+        Profile p = Profile.of(titleId);
+        if (p != null && p.generated) return null;
         return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
     }
 
@@ -130,8 +156,8 @@ final class Pack {
      * library of this APK's own ABI and inputs plays, and the shader layer builds what it lacks while the game runs. gameEnv: the player's own lines for the game (Prefs.gameEnv)
      */
     static boolean shaderUpdateOptional(File dir, String titleId, String gameEnv) {
-        Profile p = Profile.of(titleId);
-        return p != null && libraryOf(dir) == null && ShaderLibs.optionalUpdate(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.shaderInputs, gameEnv) != null
+        Profile p = profileFor(dir, titleId);
+        return p != null && !p.generated && libraryOf(dir) == null && ShaderLibs.optionalUpdate(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.shaderInputs, gameEnv) != null
                 && ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId));   // (no folder to build in: the layer cannot fill what the older library lacks)
     }
 
@@ -140,8 +166,8 @@ final class Pack {
      * APK's library is missing, an older one of its ABI and the profile's inputs plays, the layer covers the game (it verifies what is played afterwards) and the sample size is not 0
      */
     static File sampledKeepCandidate(File dir, String titleId, String gameEnv) {
-        Profile p = Profile.of(titleId);
-        return p == null || libraryOf(dir) != null ? null
+        Profile p = profileFor(dir, titleId);
+        return p == null || p.generated || libraryOf(dir) != null ? null
                 : ShaderLibs.sampleCandidate(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, BuildConfig.NX_DMSH_VK_ABI_SAME, p.shaderInputs, gameEnv);
     }
 
@@ -163,7 +189,8 @@ final class Pack {
      * one whose layer has no folder it can be built in (ShaderLibs.layerWritable: the host would have no layer and an empty library, so nothing would be drawn)
      */
     static boolean shadersOnDemand(File dir, String titleId, String gameEnv) {
-        return Profile.of(titleId) != null && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, gameEnv)
+        Profile p = Profile.of(titleId);
+        return p != null && !p.generated && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, gameEnv)
                 && ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId));
     }
 
@@ -174,7 +201,10 @@ final class Pack {
     }
 
     /** A library of another version made before versioned shader updates (no ABI): played with a warning when no playable one is there (ShaderLibs.legacy), null when none */
-    static File legacyLibrary(File dir, String titleId) { return ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN); }
+    static File legacyLibrary(File dir, String titleId) {
+        Profile p = Profile.of(titleId);
+        return p != null && p.generated ? null : ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN);
+    }
 
     /**
      * The first module whose code is unfinished: its &lt;module&gt;.android.key is missing (scripts/pack_android.py removes it before a rewrite and writes it last,
@@ -195,9 +225,20 @@ final class Pack {
 
     /** Why the game (titleId) would draw nothing with this pack folder, in one sentence; null when it has this APK's shader library built from that game's profile */
     static String libraryProblem(File dir, String titleId) {
-        Profile prof = Profile.of(titleId);
+        Profile prof = profileFor(dir, titleId);
+        Profile title = Profile.of(titleId);
+        if (title != null && title.generated && (prof == null || prof.shaderInputs.isEmpty()))
+            return Words.s("prepare_generated_split_missing", "This build needs a completed shader scan. Prepare it from the imported dump.");
         String inputs = prof == null ? "unknown" : prof.shaderInputs;
         File lib = libraryOf(dir);
+        if (lib != null && prof != null && prof.generated) {
+            ShaderLibs.Header header = ShaderLibs.header(lib);
+            String error = ShaderLibs.importProblem(header, lib.length(), titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, "", prof.shaderInputs);
+            if (error != null) return error;
+            if (!BuildConfig.NX_DMSH_VK_CHAIN.equals(header.vkChain)) return "The shader library belongs to another tool version.";
+            if (header.entryCount < prof.shaderTotal) return "The shader library is missing entries from this build's scan.";
+            return null;
+        }
         if (lib != null) {
             // Current only with the stamp of this APK's profile inputs, as pack_android.py's library_current asks: a library built from other shader tables
             // loads but lacks or misplaces shaders, and the pack step would refuse to take it

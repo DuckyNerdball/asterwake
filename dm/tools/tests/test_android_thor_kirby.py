@@ -1,0 +1,90 @@
+"""Thor title defaults, explicit choices, and first-import driver installation."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+JAVA = ROOT / 'android/app/src/main/java/dev/nxnative/android'
+
+
+@unittest.skipUnless(shutil.which('java') and shutil.which('javac'), 'JDK required')
+class KirbyDefaults(unittest.TestCase):
+    def test_driver_scope_and_user_choices(self):
+        thor = (JAVA / 'ThorProfile.java').read_text()
+        up = (JAVA / 'GameUpscaler.java').read_text()
+        mode = up[up.index('    static int mode(Context c, String titleId)'):up.index('    static void mode(Context c, String titleId')]
+        src = thor[thor.index('import java.io.File;'):] + '''
+class Context {
+    File dir = new File(".");
+    File getFilesDir() { return dir; }
+    Context getAssets() { return this; }
+    InputStream open(String ignored) { return new java.io.ByteArrayInputStream(new byte[0]); }
+}
+class Build { static String MODEL = "AYN Thor", SOC_MODEL = "QCS8550"; }
+class BuildConfig { static boolean NX_THOR_DRIVER = true; }
+class Prefs extends java.util.HashMap<String,Integer> {
+    static Prefs in = new Prefs();
+    static Prefs of(Context c) { return in; }
+    boolean contains(String s) { return containsKey(s); }
+    int getInt(String k, int d) { return getOrDefault(k,d); }
+    static String gameKey(String k,String title) { return k+title; }
+    static String driverChoice(Context c, String id) { return GpuDriver.driver; }
+    static String rec(Context c,String id,String k) { return null; }
+    static boolean dlssGame(String id) { return false; }
+}
+class GpuDriver {
+    static String driver = ThorProfile.DRIVER, selected = null;
+    static int installs;
+    static File root(Context c) { return c.dir; }
+    static String choice(Context c,String id) { return selected; }
+    static void install(Context c, InputStream in, String name) throws IOException {
+        installs++;
+        File d = new File(root(c),name); d.mkdir();
+        new File(d, "meta.json").createNewFile();
+        new File(d, "libvulkan_freedreno.so").createNewFile();
+    }
+}
+class Recommend {
+    static final String[] UPSCALERS = {};
+    static final String UPSCALER = "";
+    static int index(String[] l,String v) { return -1; }
+}
+class Fixture {
+    static final int MODE_BILINEAR = 1;
+    static final String[] MODES = new String[5];
+    static int mode(Context c) { return Prefs.of(c).getInt("ndsr_choice2",4); }
+''' + mode + '''
+    static void check(boolean b) { if (!b) throw new AssertionError(); }
+    public static void main(String[] args) throws Exception {
+        Context c = new Context();
+        String k = "040077201BE50000", o = "0400486024DEC000";
+        GpuDriver.selected = "system"; ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
+        GpuDriver.selected = null; Prefs.in.put("gpu_driver",0); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
+        Prefs.in.clear();
+        ThorProfile.ensureDriver(c,k); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==1);
+        check(ThorProfile.kirbyTuned(c,k) && !ThorProfile.tuned(c,k));
+        check(!ThorProfile.kirbyTuned(c,o) && ThorProfile.tuned(c,o));
+        check(mode(c,k)==1 && mode(c,o)==4);
+        Prefs.in.put("ndsr_choice2",2); check(mode(c,k)==2);
+        Prefs.in.put("ndsr_choice2"+k,3); check(mode(c,k)==3);
+        java.util.List<String> e = new java.util.ArrayList<>();
+        ThorProfile.addKirbyDefaults(c,k,e);
+        check(e.containsAll(java.util.Arrays.asList("DM_VK_CHUNK=96","DM_VK_GPL=0",
+              "DM_FPS_LIMIT=30","DM_MEM_FILEBACK_KINDS=shader,texture")));
+        check(!e.contains("DM_VK_RAM_SAVER=1"));
+        for (String scope : new String[]{"fps_cap","fps_cap"+k}) {
+            Prefs.in.clear(); Prefs.in.put(scope,0); Prefs.in.put("ram_saver"+k,0);
+            e.clear(); ThorProfile.addKirbyDefaults(c,k,e);
+            check(!e.contains("DM_FPS_LIMIT=30") && !e.contains("DM_MEM_FILEBACK_KINDS=shader,texture"));
+        }
+        GpuDriver.driver = "system"; check(!ThorProfile.kirbyTuned(c,k));
+        GpuDriver.driver = ThorProfile.DRIVER; Build.MODEL = "other"; check(!ThorProfile.kirbyTuned(c,k));
+    }
+}'''
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / 'Fixture.java'
+            file.write_text(src)
+            subprocess.run(['javac', file], cwd=tmp, check=True)
+            subprocess.run(['java', '-cp', tmp, 'Fixture'], cwd=tmp, check=True)

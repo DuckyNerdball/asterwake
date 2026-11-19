@@ -1,0 +1,80 @@
+"""Check real native pack/local recipe merging and promotion using small compute records."""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+VK = Path(__file__).resolve().parents[2] / 'gfx/vk_android'
+
+
+class PackStarter(unittest.TestCase):
+    def test_real_load_observe_save(self):
+        native = (VK / 'vka_pso.c').read_text()
+        def section(start, end):
+            return native[native.index(start):native.index(end)]
+        fixture = r'''
+#include "vka_pwlist.h"
+#include "vka_pwpriority.h"
+#include "vka_cachefile.h"
+#include <assert.h>
+#include <stdatomic.h>
+#include <pthread.h>
+static int enabled = 1;
+#define VKA_ENV(key, value) (!strcmp(key,"DM_VK_PREWARM_SEED") ? enabled : (value))
+#define VLOG(...) ((void)0)
+#define VRED(...) ((void)0)
+static char g_pw_path[] = "local.keys", g_pc_path[] = "driver";
+static const size_t dm_vk_prewarm_seed_len;
+static const unsigned char dm_vk_prewarm_seed[1];
+static const char *dm_module_dir(void) { return "."; }
+'''
+        fixture += section('static pthread_mutex_t g_pw_mu', 'static _Atomic uint32_t g_pw_next')
+        fixture += section('static size_t pw_size(', '// Called under g_mu, once per prewarmed')
+        fixture += section('static void pw_cost_load(', '// A graphics pipeline\'s stages as a record')
+        fixture += section('static int pw_take(', 'static void pw_mark_bad(')
+        fixture += r'''
+static const uint64_t local[] = {7, 4}, pack[] = {3, 4, 5};
+static void list(const char *path, const uint64_t *keys, size_t n, int wrong) {
+    FILE *f = fopen(path, "wb"); assert(f);
+    pwhdr2 header = {"NXVKPW2", sizeof(vka_gkey), (uint32_t)n, vka_pw_layout() + wrong, 0};
+    assert(fwrite(&header, sizeof header, 1, f) == 1);
+    for (size_t i = 0; i < n; i++) {
+        pwrec r = {.kind = VKA_PW_CS, .key = {keys[i]}};
+        assert(fwrite(&r, sizeof r, 1, f) == 1);
+    }
+    assert(!fclose(f));
+}
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    int mode = atoi(argv[1]);  // fresh, local overlap, disabled, incorrect layout
+    if (mode != 0) list(g_pw_path, local, 2, 0);
+    if (mode == 2) enabled = 0;
+    list("vk_prewarm.keys", pack, 3, mode == 3);
+    pw_load();
+    if (mode > 1) { assert(g_pw_load_n == 2); return 0; }
+    assert(g_pw_load_n == (mode == 0 ? 3 : 4));
+    const pwrec *rr = (pwrec *)g_pw_load;
+    assert(rr[0].key[0] == (mode == 0 ? 3 : 7));
+    assert(pw_save() == 0);   // speculative records do not replace the user's list
+    if (mode == 0) assert(access(g_pw_path, F_OK));
+    pwrec used = {.kind = VKA_PW_CS, .key = {3}};
+    pw_observe(vka_pw_hash(&used, &used), 0, 1);
+    assert(pw_save() == (mode == 0 ? 1 : 3));
+    const uint64_t fresh[] = {3}, merged[] = {7, 4, 3};
+    list("expected", mode == 0 ? fresh : merged, mode == 0 ? 1 : 3, 0);
+    size_t len;
+    const void *bytes = vka_cache_map("expected", &len);
+    assert(bytes && vka_cache_equal(g_pw_path, bytes, len));
+    assert(!munmap((void *)bytes, len));
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            exe = root / 'pw'
+            subprocess.run(['cc', '-std=gnu11', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
+                           input=fixture, text=True, check=True)
+            for case in range(4):
+                folder = root / str(case)
+                folder.mkdir()
+                subprocess.run([exe, str(case)], cwd=folder, check=True)
