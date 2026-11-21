@@ -184,7 +184,7 @@
     <string name="settings_select_a_user">사용자 선택</string>
     <string name="settings_show">표시</string>
     <string name="settings_show_hide_button">표시/숨기기 버튼</string>
-    <string name="settings_showing_the_rows_made_for">테스트용 항목을 표시 중: 고급 해상도, 업스케일러, 동적 해상도</string>
+    <string name="settings_showing_the_rows_made_for">테스트용 항목을 표시 중: 고급 해상도, 동적 해상도</string>
     <string name="settings_starting">시작하는 중…</string>
     <string name="settings_storage">저장 공간</string>
     <string name="settings_test_builds_shows_sample_tiles">테스트 빌드: 홈에 샘플 타일을 보여 줘서 디자인을 확인할 수 있어요</string>
@@ -1361,6 +1361,7 @@
     <string name="prepare_gpu">GPU 준비 중</string>
     <string name="prepare_gpu_handoff">게임 시작 중 · GPU 캐시를 사용할 수 있을 때까지 기다리는 중</string>
     <string name="prepare_gpu_wait_game">게임을 종료하면 GPU 준비가 이어져요</string>
+    <string name="prepare_wait_play">게임이 실행 중이에요. 게임을 종료하면 준비가 자동으로 이어져요</string>
     <string name="prepare_gpu_failed">선택 사항인 GPU 준비가 완료되지 않았어요. 지금 플레이하거나 준비를 다시 시도할 수 있어요.</string>
     <string name="err_imported_pack_mismatch">이 팩은 가져온 버전 또는 해당 모듈과 일치하지 않아요. 이 덤프를 다시 준비하세요.</string>
     <string name="prepare_imported_changed">가져온 빌드가 변경되었어요. 이 덤프를 다시 추가하세요.</string>

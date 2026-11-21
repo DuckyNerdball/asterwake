@@ -151,6 +151,11 @@ final class Pack {
         return libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null && deltaShaders(dir, titleId) < 0;
     }
 
+    /** This APK's library is missing and the older one the game plays was declined by this version's sample (ShaderLibs.sampleDeclined): its shaders differ, so the update is offered (never started by itself) */
+    static boolean shadersKnownStale(File dir, String titleId) {
+        return libraryOf(dir) == null && ShaderLibs.sampleDeclined(dir, playableLibrary(dir, titleId), BuildConfig.NX_DMSH_VK_CHAIN);
+    }
+
     /**
      * The shader update is optional (ShaderLibs.optionalUpdate): this APK's library is missing (not present with other tables: the host would load that one), an older
      * library of this APK's own ABI and inputs plays, and the shader layer builds what it lacks while the game runs. gameEnv: the player's own lines for the game (Prefs.gameEnv)

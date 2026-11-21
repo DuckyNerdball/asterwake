@@ -186,7 +186,7 @@
     <string name="settings_select_a_user">Selecciona un usuario</string>
     <string name="settings_show">Mostrar</string>
     <string name="settings_show_hide_button">Botón mostrar / ocultar</string>
-    <string name="settings_showing_the_rows_made_for">Mostrando las filas hechas para pruebas: Resolución avanzada, Escalador y Resolución dinámica</string>
+    <string name="settings_showing_the_rows_made_for">Mostrando las filas hechas para pruebas: Resolución avanzada y Resolución dinámica</string>
     <string name="settings_starting">Iniciando…</string>
     <string name="settings_storage">Almacenamiento</string>
     <string name="settings_test_builds_shows_sample_tiles">Versiones de prueba: muestra mosaicos de ejemplo en Inicio para valorar el aspecto</string>
@@ -1375,6 +1375,7 @@
     <string name="prepare_gpu">Preparando la GPU</string>
     <string name="prepare_gpu_handoff">Iniciando el juego · esperando a que se libere la caché de la GPU</string>
     <string name="prepare_gpu_wait_game">La preparación de la GPU continuará cuando se cierre el juego</string>
+    <string name="prepare_wait_play">se está jugando a un juego: la preparación seguirá sola cuando se cierre el juego</string>
     <string name="prepare_gpu_failed">La preparación opcional de la GPU no ha terminado. Puedes jugar ahora o volver a intentarlo.</string>
     <string name="err_imported_pack_mismatch">Este paquete no coincide con la versión importada ni con sus módulos. Vuelve a preparar este volcado.</string>
     <string name="prepare_imported_changed">La compilación importada ha cambiado. Vuelve a añadir este volcado.</string>

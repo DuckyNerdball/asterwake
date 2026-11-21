@@ -76,6 +76,9 @@ public final class PanelJvmTest {
         check(DlssTune.screen(null, 4) == DlssTune.SCREEN_SGSR1 && DlssTune.screen(null, 2) == DlssTune.SCREEN_FSR1 && DlssTune.screen(2, 4) == DlssTune.SCREEN_BICUBIC && DlssTune.screen(7, 0) == DlssTune.SCREEN_NEAREST, "screen: stored, else the counterpart");
         check(DlssTune.SCREEN_NAMES.length == 6 && DlssTune.SCREEN_KEYS.length == 6 && DlssTune.SCREEN_NAMES[DlssTune.SCREEN_DEVICE].equals("Device (power saving)")
                 && DlssTune.SCREEN_NAMES[DlssTune.SCREEN_BICUBIC].equals("Bicubic") && DlssTune.SCREEN_NAMES[DlssTune.SCREEN_SGSR1].equals("SGSR 1"), "screen names, in order");
+        // Every other game: the Upscaler choice is also the present's stretch of the window to the screen (GameUpscaler.lines), SGSR 1 included
+        String[] stretch = {"nearest", "bilinear", "fsr1", "bilinear", "sgsr1", "sgsr1", "sgsr1"};
+        for (int c = 0; c < 7; c++) check(DlssTune.presentScaleLine(c == 6 ? -1 : c).equals("DM_VK_PRESENT_SCALE=" + stretch[c]), "Upscaler choice " + c + ": the present's stretch " + DlssTune.presentScaleLine(c));
         String[][] screen = {{"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=1", "nearest"}, {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0", "bilinear"}, {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0", "bicubic"},
                              {"DM_VK_FSR=1", "DM_VK_PRESENT_NEAREST=0", "fsr1"}, {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0", "sgsr1"}, {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0", "device"}};
         for (int s = 0; s < 6; s++) for (int c : new int[] {0, 1, 4}) {   // set: the stored Upscaler choice no longer matters

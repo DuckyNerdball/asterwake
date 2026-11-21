@@ -102,6 +102,11 @@ final class DlssTune {
             default: return SCREEN_SGSR1;
         }
     }
+    /**
+     * Every other game (GameUpscaler.lines): the present's scaling of the window to the screen as the Upscaler choice names it, the same column as above (Native: bilinear,
+     * unknown: SGSR 1). Always sent, at launch and live, so the host never falls back to DM_VK_FSR / DM_VK_PRESENT_NEAREST (which have no SGSR 1: the default once got bilinear)
+     */
+    static String presentScaleLine(int ndsrChoice) { return "DM_VK_PRESENT_SCALE=" + SCREEN_KEYS[screenOf(ndsrChoice)]; }
     /** The row's value: the stored screen_scale when valid, else screenOf the stored Upscaler choice */
     static int screen(Integer stored, int ndsrChoice) { return screenValid(stored) ? stored : screenOf(ndsrChoice); }
     /** Screen sharpness (ndsr_sharp: GameUpscaler.SHARPS) shows under FSR 1 */

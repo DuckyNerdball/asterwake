@@ -185,7 +185,7 @@ static void pace_cpu(char *b, size_t n) {   // "now/cap" MHz of each cpufreq pol
     }
     if (!b[0]) snprintf(b, n, "not readable");
 }
-// "now/cap" MHz of the GPU (KGSL: gpuclk and max_gpuclk in Hz, the cap lowered by thermal limits; else devfreq's cur_freq / max_freq), "not readable" where neither is.
+// "now/cap" MHz of the GPU (KGSL: gpuclk and max_gpuclk in Hz, the cap lowered by thermal limits; else devfreq's cur_freq / max_freq), "not readable" where neither is, and on KGSL the share of the kernel's last sample the GPU was busy.
 // With the CPU's it tells a frame held by a clock cap (Forgejo #224, #248, #264: CPU caps of 1.7-2.0 GHz on a Galaxy S25 with Qualcomm's driver while the GPU clock floor
 // asked for its highest clock) from one that is not
 static void pace_gpu(char *b, size_t n) {
@@ -196,7 +196,13 @@ static void pace_gpu(char *b, size_t n) {
         int ok = fscanf(f, "%lu", &cur) == 1; fclose(f);
         if (!ok || !cur) continue;
         if ((f = fopen(pp[k][1], "re"))) { if (fscanf(f, "%lu", &max) != 1) max = 0; fclose(f); }
-        snprintf(b, n, "%lu/%lu", cur / 1000000, max / 1000000); return;
+        int o = snprintf(b, n, "%lu/%lu", cur / 1000000, max / 1000000);
+        // KGSL's gpubusy: the microseconds the GPU was busy and the length of the driver's last sample (about a second), from the GPU's own busy counter. Near 100 % with
+        // the frame rate under its target, the GPU's work is what holds the frame; the gate line's and the slot wait's milliseconds (vka_worker.c, the second pace line)
+        // are then one side waiting while the other works, not time to win back by overlapping them (Ocarina of Time in town at 20 fps on the Thor: 96-97 %)
+        unsigned long busy = 0, all = 0;
+        if ((f = fopen("/sys/class/kgsl/kgsl-3d0/gpubusy", "re"))) { if (fscanf(f, "%lu %lu", &busy, &all) == 2 && all && o > 0 && (size_t)o < n) snprintf(b + o, n - (size_t)o, ", busy %lu %%", busy * 100 / all); fclose(f); }
+        return;
     }
     snprintf(b, n, "not readable");
 }

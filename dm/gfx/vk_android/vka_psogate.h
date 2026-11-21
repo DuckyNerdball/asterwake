@@ -19,7 +19,8 @@ enum { VKPG_CAP = 4,                // DM_VK_PSO_SLOTS default: compiles at once
        VKPG_MEM_PER_MB = 512,       // ... and above it one more for each of these (a compile's share of the driver's memory, hundreds of MB)
        VKPG_MAPS_BUDGET_PCT = 75,   // the memory maps' budget (vka_mapbudget.h VKMB_BUDGET_PCT, where compaction starts) ...
        VKPG_MAPS_PER = 10000,       // ... and the maps one more compile may take below it (three long Turnip compiles took ~14,000 each outside the guest block)
-       VKPG_SPEC_PCT = 50 };        // a speculative compile (prewarm, optimizer) starts only under this share of vm.max_map_count (vkpg_spec_ok)
+       VKPG_SPEC_PCT = 50,          // a speculative compile (prewarm, optimizer) starts only under this share of vm.max_map_count (vkpg_spec_ok)
+       VKPG_SPEC_STALL_MS = 30000 };// a hold for the maps this long is reported as the end of the session's prewarm (vkpg_spec_stalled)
 
 // Compiles that may run at once: at least 1 (the frame's pipelines must go on), at most cap; avail_mb 0 = MemAvailable not known, maps_max <= 0 or maps < 0 = the maps
 // not known: that bound is not applied
@@ -45,6 +46,18 @@ static inline int vkpg_slots(uint64_t avail_mb, long maps, long maps_max, int ca
 // compile adds up to ~28,000, 43 % of the limit, which is why the cap is half: a compile that starts under it has room to finish). The frame's own compiles are not held:
 // a draw waits for them. A cause in the driver, not the host (docs/reference/memory.md "Driver compiles leave memory maps behind"); this only stops work nobody asked for
 static inline int vkpg_spec_ok(long maps, long max, int pct) { return max <= 0 || maps < 0 || pct <= 0 || maps * 100 < (long)pct * max; }   // (pct: DM_VK_SPEC_MAPS_PCT, VKPG_SPEC_PCT by default; 0 = never held)
+
+// What a speculative build may do at this count of maps: 2 build as usual (under the share); 1 only what the driver's pipeline cache already holds (cache_only: the
+// caller can ask the driver for that), from the share up to the maps' budget: nothing is compiled, so none of a compile's maps (up to 28,000 for a long one), and the
+// pipeline keeps only the few it would keep once a draw made it; 0 wait (at the budget and above, or with no way to ask the cache alone)
+static inline int vkpg_spec_mode(long maps, long max, int pct, int cache_only) {
+    if (vkpg_spec_ok(maps, max, pct)) return 2;
+    return cache_only && maps * 100 < (long)VKPG_MAPS_BUDGET_PCT * max ? 1 : 0;
+}
+
+// Whether a hold for the maps that began at since_ns (0: none now) is to be reported as the end of the session's prewarm. A long compile's own maps are back within
+// seconds of its end and the hold with them; the maps the driver keeps for each pipeline made never come back, so a hold of VKPG_SPEC_STALL_MS does not end
+static inline int vkpg_spec_stalled(uint64_t since_ns, uint64_t now_ns) { return since_ns && now_ns - since_ns >= (uint64_t)VKPG_SPEC_STALL_MS * 1000000ull; }
 
 // DM_VK_PSO_SLOTS's default by driver (driverID): one on Turnip (VK_DRIVER_ID_MESA_TURNIP), as g_pw_one ran them before 2026-11-11. With the gate at 4 slots Mario Kart
 // World lost the device on Turnip V39 twice in two runs (frames 484 and 416, `submission N: -4`), and ran on with DM_VK_PSO_SLOTS=1; the cause is not known (open in

@@ -44,11 +44,17 @@
 #define VKA_MEMU_F_TASK 1         // a task program runs first (its mesh workgroups found by the distribution pass)
 #define VKA_MEMU_F_INDEXED 2      // indexed triangles: the vertex and index regions apart, the indices the arena's vertex numbers (VBASE / VW + workgroup x MAXV + v)
 #define VKA_MEMU_F_INTERLEAVED 4  // one slot of VSTRIDE words per mesh workgroup (vertices, then primitives), its base a multiple of the slot: the vertex shader finds it from VertexIndex
+#define VKA_MEMU_F_SEARCH_FULL 8  // a mesh workgroup finds its task in all 17 steps of the search (DM_VK_MESH_EMU_SEARCH=0), not only the log2(tasks) + 1 it needs
+// The vertex region's order is the module's, not a record word: a compute form and vertex shader made component-major (DM_VK_MESH_EMU_SOA; vka_memu_spv.h
+// vka_memu_vword) store word w of a workgroup's vertex v at slot + w x MAXV + v, and an indexed draw's indices are (VBASE / VW << VKA_MEMU_VBITS) + v
 
 #define VKA_MEMU_CTL_COUNTER 0    // control buffer words: the arena words handed out in this submission
 #define VKA_MEMU_CTL_ASKED 1      // the most the counter would have reached (the room asked for)
+#define VKA_MEMU_CTL_MESH_WG 2    // mesh workgroups that ran in this submission (each draw's first workgroup adds the draw's; the statistics)
+#define VKA_MEMU_CTL_TASK_WG 3    // task workgroups that ran
 
 // Set 0 bindings of the converted modules and of the generated vertex shaders: past every stage range the library uses (compute takes range 0, task 1, mesh 0)
+#define VKA_MEMU_CTL_BINDING 381  // the converted modules only: the arena's control words (the workgroup counts)
 #define VKA_MEMU_ARENA_BINDING 382
 #define VKA_MEMU_REC_BINDING 383
 // The converted modules' push constant: the draw's record index in the records buffer (bytes 0-3)

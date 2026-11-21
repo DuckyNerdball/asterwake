@@ -28,9 +28,9 @@ enum {
     OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpTypeFunction = 33, OpConstantTrue = 41, OpConstantFalse = 42, OpConstant = 43,
     OpFunction = 54, OpFunctionParameter = 55, OpFunctionEnd = 56, OpFunctionCall = 57, OpVariable = 59, OpLoad = 61, OpStore = 62, OpCopyMemory = 63, OpCopyMemorySized = 64,
     OpAccessChain = 65, OpInBoundsAccessChain = 66, OpPtrAccessChain = 67, OpDecorate = 71, OpMemberDecorate = 72, OpCompositeConstruct = 80, OpCompositeExtract = 81,
-    OpImageWrite = 99, OpBitcast = 124, OpIAdd = 128, OpISub = 130, OpIMul = 132, OpUDiv = 134, OpUMod = 137, OpLogicalAnd = 167, OpSelect = 169, OpIEqual = 170,
-    OpINotEqual = 171, OpULessThan = 176, OpULessThanEqual = 178, OpShiftRightLogical = 194, OpBitwiseAnd = 199, OpControlBarrier = 224, OpMemoryBarrier = 225,
-    OpAtomicStore = 228, OpPhi = 245, OpLoopMerge = 246, OpSelectionMerge = 247, OpLabel = 248, OpBranch = 249, OpBranchConditional = 250, OpSwitch = 251, OpKill = 252, OpReturn = 253,
+    OpImageWrite = 99, OpBitcast = 124, OpIAdd = 128, OpISub = 130, OpIMul = 132, OpUDiv = 134, OpUMod = 137, OpLogicalOr = 166, OpLogicalAnd = 167, OpSelect = 169, OpIEqual = 170,
+    OpINotEqual = 171, OpUGreaterThan = 172, OpULessThan = 176, OpULessThanEqual = 178, OpShiftRightLogical = 194, OpShiftLeftLogical = 196, OpBitwiseAnd = 199, OpControlBarrier = 224, OpMemoryBarrier = 225,
+    OpAtomicStore = 228, OpAtomicIAdd = 234, OpPhi = 245, OpLoopMerge = 246, OpSelectionMerge = 247, OpLabel = 248, OpBranch = 249, OpBranchConditional = 250, OpSwitch = 251, OpKill = 252, OpReturn = 253,
     OpReturnValue = 254, OpUnreachable = 255, OpNoLine = 317, OpModuleProcessed = 330, OpExecutionModeId = 331, OpDecorateId = 332, OpTerminateInvocation = 4416,
     OpEmitMeshTasksEXT = 5294, OpSetMeshOutputsEXT = 5295, OpDemoteToHelperInvocation = 5380, OpDecorateString = 5632, OpMemberDecorateString = 5633,
 };
@@ -337,7 +337,7 @@ static int direct_payload_reads(const mod_t *m, uint32_t payload, uint32_t u32, 
     }
     return reads > 0;
 }
-uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, size_t errn) {
+uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, int soa, size_t *out_nw, char *err, size_t errn) {
     mod_t m; bld_t B; memset(&B, 0, sizeof B); sb_t A = {0}, F = {0}, O = {0};
     chain_t *ch = NULL; uint32_t *oid = NULL, *pindex = NULL;   // oid: per id, 1 + the output it is (an output variable or a chain into one), 0 none
     uint8_t *wgch = NULL;   // per id: a chain into the workgroup ID variable (retyped as Private)
@@ -345,6 +345,7 @@ uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, s
     err[0] = 0;
     if (!mod_read(&m, w, nw, err, errn)) { mod_free(&m); return NULL; }
     if (!layout_read(&m, &L, ov, &nov, &payload, &lidvar, &wgvar, err, errn)) goto fail;
+    if (L.task) soa = 0;
     B.m = &m; B.next = m.bound;
     bld_base_types(&B);
     const char *direct_env = getenv("DM_VK_MESH_PAYLOAD_DIRECT");
@@ -374,9 +375,10 @@ uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, s
     }
     // New declarations: the arena and the records (storage buffers of words), the push constant, the dispatch's workgroup ID and counts, the private values
     uint32_t sbw = words_block(&B, &A, 0), p_sbw = ptr(&B, SCStorageBuffer, sbw), p_sb_u32 = ptr(&B, SCStorageBuffer, B.t_u32);
-    uint32_t arena = gvar(&B, p_sbw, SCStorageBuffer), recs = gvar(&B, p_sbw, SCStorageBuffer);
+    uint32_t arena = gvar(&B, p_sbw, SCStorageBuffer), recs = gvar(&B, p_sbw, SCStorageBuffer), ctl = gvar(&B, p_sbw, SCStorageBuffer);
     INS(&A, OpDecorate, arena, DecDescriptorSet, 0); INS(&A, OpDecorate, arena, DecBinding, VKA_MEMU_ARENA_BINDING);
     INS(&A, OpDecorate, recs, DecDescriptorSet, 0); INS(&A, OpDecorate, recs, DecBinding, VKA_MEMU_REC_BINDING);
+    INS(&A, OpDecorate, ctl, DecDescriptorSet, 0); INS(&A, OpDecorate, ctl, DecBinding, VKA_MEMU_CTL_BINDING);
     uint32_t pcs = B.next++; INS(&B.T, OpTypeStruct, pcs, B.t_u32); INS(&A, OpDecorate, pcs, DecBlock); INS(&A, OpMemberDecorate, pcs, 0, DecOffset, 0);
     uint32_t pc = gvar(&B, ptr(&B, SCPushConstant, pcs), SCPushConstant), p_pc_u32 = ptr(&B, SCPushConstant, B.t_u32);
     uint32_t p_in_v3u = ptr(&B, SCInput, B.t_v3u);
@@ -385,6 +387,7 @@ uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, s
     if (!lidvar) { lidvar = gvar(&B, ptr(&B, SCInput, B.t_u32), SCInput); INS(&A, OpDecorate, lidvar, DecBuiltIn, BILocalInvocationIndex); }
     uint32_t p_priv_u32 = ptr(&B, SCPrivate, B.t_u32), p_priv_v3u = ptr(&B, SCPrivate, B.t_v3u), p_wg_u32 = ptr(&B, SCWorkgroup, B.t_u32);
     uint32_t pv_a = gvar(&B, p_priv_u32, SCPrivate), pv_b = gvar(&B, p_priv_u32, SCPrivate), pv_c = gvar(&B, p_priv_u32, SCPrivate);   // mesh: vertex base, primitive base, index bias; task: its slot
+    uint32_t pv_t = L.task ? 0 : gvar(&B, p_priv_u32, SCPrivate), pv_rem = L.task ? 0 : gvar(&B, p_priv_u32, SCPrivate);   // mesh: the search's task and the tasks left
     uint32_t pv_payload = direct ? gvar(&B, p_priv_u32, SCPrivate) : 0;
     uint32_t pv_width = direct ? gvar(&B, p_priv_u32, SCPrivate) : 0;
     uint32_t payload_read = direct ? B.next++ : 0;
@@ -418,7 +421,7 @@ uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, s
             size_t sw = strlen((const char *)(x + 3)) / 4 + 1;
             uint32_t ifc[256]; uint32_t ni = 0;
             for (size_t k = 3 + sw; k < len; k++) if (!(x[k] < m.bound && oid[x[k]]) && x[k] != wgvar && !(direct && x[k] == payload) && ni < 240) ifc[ni++] = x[k];
-            uint32_t add[] = {arena, recs, pc, in_wg, in_nwg, pv_a, pv_b, pv_c, new_wgvar, lidvar, pv_payload, pv_width};
+            uint32_t add[] = {arena, recs, ctl, pc, in_wg, in_nwg, pv_a, pv_b, pv_c, new_wgvar, lidvar, pv_payload, pv_width, pv_t, pv_rem};
             for (size_t k = 0; k < sizeof add / 4; k++) if (add[k]) { int dup = 0; for (uint32_t j = 0; j < ni; j++) dup |= ifc[j] == add[k]; if (!dup) ifc[ni++] = add[k]; }
             uint32_t pre[2] = {EMGLCompute, emu_main};
             sb_str_ins(&O, OpEntryPoint, pre, 2, (const char *)(x + 3), ifc, ni);
@@ -518,10 +521,12 @@ uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, s
                 if (m.isc[ci]) off += m.cval[ci];
                 else { dyn = ci; if (scalar_kind(&m, m.rtype[ci]) == 'i') dyn = op1(&f, OpBitcast, B.t_u32, ci); }
             }
+            // (vka_memu_vword: component-major, a vertex's word w is w x max_v past its own; else the element's words are in a row)
+            uint32_t cstride = soa && !prim ? L.max_v : 1, estride = soa && !prim ? 1 : stride;
             uint32_t basev = ld(&f, B.t_u32, prim ? pv_b : pv_a);
-            uint32_t a = op2(&f, OpIAdd, B.t_u32, basev, op2(&f, OpIMul, B.t_u32, pidx, cu(&B, stride)));
-            if (off) a = op2(&f, OpIAdd, B.t_u32, a, cu(&B, off));
-            if (dyn) a = op2(&f, OpIAdd, B.t_u32, a, dyn);
+            uint32_t a = op2(&f, OpIAdd, B.t_u32, basev, estride == 1 ? pidx : op2(&f, OpIMul, B.t_u32, pidx, cu(&B, estride)));
+            if (off) a = op2(&f, OpIAdd, B.t_u32, a, cu(&B, off * cstride));
+            if (dyn) a = op2(&f, OpIAdd, B.t_u32, a, cstride == 1 ? dyn : op2(&f, OpIMul, B.t_u32, dyn, cu(&B, cstride)));
             uint32_t bias = o->kind == K_IDX && L.indexed ? ld(&f, B.t_u32, pv_c) : 0;
             uint32_t vt = t, nc = 1, ct = t;
             if (T_op(&m, t) == OpTypeVector) { nc = T_w(&m, t)[3]; ct = T_w(&m, t)[2]; }
@@ -531,7 +536,7 @@ uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, s
                 uint32_t v = nc > 1 ? ext(&f, ct, x[2], j) : x[2];
                 uint32_t u = sk == 'u' ? v : sk == 'b' ? sel(&f, B.t_u32, v, c1, c0) : op1(&f, OpBitcast, B.t_u32, v);
                 if (bias) u = op2(&f, OpIAdd, B.t_u32, u, bias);
-                uint32_t aj = j ? op2(&f, OpIAdd, B.t_u32, a, cu(&B, j)) : a;
+                uint32_t aj = j ? op2(&f, OpIAdd, B.t_u32, a, cu(&B, j * cstride)) : a;
                 INS(&O, OpStore, chain2(&f, p_sb_u32, arena, c0, aj), u);
             }
             (void)vt;
@@ -564,15 +569,23 @@ uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, s
             nt = sel(&f, B.t_u32, istask, nt, c1);   // (no task: one, at an offset of 0 read at the arena's start: unused)
             cb = sel(&f, B.t_u32, istask, cb, c0);
             uint32_t last = op2(&f, OpISub, B.t_u32, sel(&f, B.t_u32, op2(&f, OpULessThan, B.t_bool, nt, c1), c1, nt), c1);
-            uint32_t t = c0, rem = nt;
+            // Each step only while more than one task is left (a step with one left changes nothing): log2(tasks) + 1 steps, none without a task; all 17 with
+            // VKA_MEMU_F_SEARCH_FULL (DM_VK_MESH_EMU_SEARCH=0). The condition is the same in the whole workgroup (the record's)
+            uint32_t full = op2(&f, OpINotEqual, B.t_bool, op2(&f, OpBitwiseAnd, B.t_u32, flags, cu(&B, VKA_MEMU_F_SEARCH_FULL)), c0);
+            INS(&O, OpStore, pv_t, c0); INS(&O, OpStore, pv_rem, nt);
             for (int s = 0; s < 17; s++) {
+                uint32_t rem = ld(&f, B.t_u32, pv_rem);
+                uint32_t sm = fn_if(&f, op2(&f, OpLogicalOr, B.t_bool, op2(&f, OpUGreaterThan, B.t_bool, rem, c1), full));
+                uint32_t t = ld(&f, B.t_u32, pv_t);
                 uint32_t half = op2(&f, OpShiftRightLogical, B.t_u32, rem, c1);
                 uint32_t mid = op2(&f, OpIAdd, B.t_u32, t, half);
                 mid = sel(&f, B.t_u32, op2(&f, OpULessThan, B.t_bool, mid, last), mid, last);
                 uint32_t o = ld(&f, B.t_u32, AREA(&f, op2(&f, OpIAdd, B.t_u32, cb, mid)));
-                t = sel(&f, B.t_u32, op2(&f, OpULessThanEqual, B.t_bool, o, flat), mid, t);
-                rem = op2(&f, OpISub, B.t_u32, rem, half);
+                INS(&O, OpStore, pv_t, sel(&f, B.t_u32, op2(&f, OpULessThanEqual, B.t_bool, o, flat), mid, t));
+                INS(&O, OpStore, pv_rem, op2(&f, OpISub, B.t_u32, rem, half));
+                fn_endif(&f, sm);
             }
+            uint32_t t = ld(&f, B.t_u32, pv_t);
             uint32_t ot = ld(&f, B.t_u32, AREA(&f, op2(&f, OpIAdd, B.t_u32, cb, t)));
             own = sel(&f, B.t_u32, istask, op2(&f, OpISub, B.t_u32, flat, ot), op2(&f, OpIAdd, B.t_u32, flat, first));
             if (direct) {
@@ -598,10 +611,18 @@ uint32_t *vka_memu_cs(const uint32_t *w, size_t nw, size_t *out_nw, char *err, s
             uint32_t vb = op2(&f, OpIAdd, B.t_u32, ld(&f, B.t_u32, RECW(&f, rb, VKA_MEMU_R_VBASE)), op2(&f, OpIMul, B.t_u32, flat, ld(&f, B.t_u32, RECW(&f, rb, VKA_MEMU_R_VSTRIDE))));
             uint32_t pb = op2(&f, OpIAdd, B.t_u32, ld(&f, B.t_u32, RECW(&f, rb, VKA_MEMU_R_PBASE)), op2(&f, OpIMul, B.t_u32, flat, ld(&f, B.t_u32, RECW(&f, rb, VKA_MEMU_R_PSTRIDE))));
             INS(&O, OpStore, pv_a, vb); INS(&O, OpStore, pv_b, pb);
-            INS(&O, OpStore, pv_c, op2(&f, OpUDiv, B.t_u32, vb, cu(&B, L.vw)));
+            uint32_t vn = op2(&f, OpUDiv, B.t_u32, vb, cu(&B, L.vw));   // (vka_memu_vindex: the index bias of an indexed draw)
+            INS(&O, OpStore, pv_c, soa && L.indexed ? op2(&f, OpShiftLeftLogical, B.t_u32, vn, cu(&B, vka_memu_vbits(&L))) : vn);
         }
         if (new_wgvar) { uint32_t v = B.next++; INS(&O, OpCompositeConstruct, B.t_v3u, v, own, c0, c0); INS(&O, OpStore, new_wgvar, v); }
         uint32_t r = B.next++; INS(&O, OpFunctionCall, B.t_void, r, m.entry);
+        {   // the statistics: the draw's workgroups, added once by invocation 0 of its first workgroup (one atomic a draw, not a workgroup: the control words are
+            // host memory, and one word taken by every workgroup of a dispatch serializes them; device scope, relaxed)
+            uint32_t first0 = op2(&f, OpLogicalAnd, B.t_bool, op2(&f, OpIEqual, B.t_bool, flat, c0), op2(&f, OpIEqual, B.t_bool, ld(&f, B.t_u32, lidvar), c0));
+            uint32_t m0 = fn_if(&f, first0);
+            uint32_t ar = B.next++; INS(&O, OpAtomicIAdd, B.t_u32, ar, chain2(&f, p_sb_u32, ctl, c0, cu(&B, L.task ? VKA_MEMU_CTL_TASK_WG : VKA_MEMU_CTL_MESH_WG)), c1, c0, lim);
+            fn_endif(&f, m0);
+        }
         fn_endif(&f, mg);
         INS(&O, OpReturn); INS(&O, OpFunctionEnd);
     }
@@ -650,7 +671,7 @@ fail:
 }
 
 // ---------- The vertex shader ----------
-uint32_t *vka_memu_vs(const vka_memu_layout *L, size_t *out_nw, char *err, size_t errn) {
+uint32_t *vka_memu_vs(const vka_memu_layout *L, int soa, size_t *out_nw, char *err, size_t errn) {
     bld_t B; memset(&B, 0, sizeof B); sb_t A = {0}, O = {0}, F = {0};
     err[0] = 0;
     if (L->task || !L->max_v || !L->max_p || L->vw < 4) { snprintf(err, errn, "not a mesh layout"); return NULL; }
@@ -673,9 +694,14 @@ uint32_t *vka_memu_vs(const vka_memu_layout *L, size_t *out_nw, char *err, size_
     #define WORD(a) ld(&f, B.t_u32, chain2(&f, p_sb_u32, arena, c0, (a)))
     #define FWORD(a) op1(&f, OpBitcast, B.t_f32, WORD(a))
     uint32_t n = op1(&f, OpBitcast, B.t_u32, ld(&f, t_i32, vid));
-    uint32_t vb, pb = 0, culled = 0;
-    if (L->indexed) vb = op2(&f, OpIMul, B.t_u32, n, cu(&B, L->vw));
-    else {
+    // vb: the vertex's word 0; vs: the step from one of its words to the next (vka_memu_vread / vka_memu_vword)
+    uint32_t vb, pb = 0, culled = 0, vs = soa ? L->max_v : 1;
+    if (L->indexed && !soa) vb = op2(&f, OpIMul, B.t_u32, n, cu(&B, L->vw));
+    else if (L->indexed) {   // component-major: the slot and the vertex from the index
+        uint32_t k = vka_memu_vbits(L);
+        uint32_t slot = op2(&f, OpIMul, B.t_u32, op2(&f, OpShiftRightLogical, B.t_u32, n, cu(&B, k)), cu(&B, L->vw));
+        vb = op2(&f, OpIAdd, B.t_u32, slot, op2(&f, OpBitwiseAnd, B.t_u32, n, cu(&B, (1u << k) - 1u)));
+    } else {
         uint32_t vpp = L->points ? 1 : 3, dv = L->max_p * vpp, sw = L->max_v * L->vw + L->max_p * L->pw;
         uint32_t slot = op2(&f, OpUDiv, B.t_u32, n, cu(&B, dv)), r = op2(&f, OpUMod, B.t_u32, n, cu(&B, dv));
         uint32_t p = vpp == 1 ? r : op2(&f, OpUDiv, B.t_u32, r, cu(&B, vpp)), corner = vpp == 1 ? c0 : op2(&f, OpUMod, B.t_u32, r, cu(&B, vpp));
@@ -683,20 +709,21 @@ uint32_t *vka_memu_vs(const vka_memu_layout *L, size_t *out_nw, char *err, size_
         pb = op2(&f, OpIAdd, B.t_u32, op2(&f, OpIAdd, B.t_u32, sb, cu(&B, L->max_v * L->vw)), op2(&f, OpIMul, B.t_u32, p, cu(&B, L->pw)));
         uint32_t vi = WORD(op2(&f, OpIAdd, B.t_u32, pb, corner)), lastv = cu(&B, L->max_v - 1);
         vi = sel(&f, B.t_u32, op2(&f, OpULessThan, B.t_bool, vi, lastv), vi, lastv);
-        vb = op2(&f, OpIAdd, B.t_u32, sb, op2(&f, OpIMul, B.t_u32, vi, cu(&B, L->vw)));
+        vb = op2(&f, OpIAdd, B.t_u32, sb, soa ? vi : op2(&f, OpIMul, B.t_u32, vi, cu(&B, L->vw)));
         if (L->cull) culled = op2(&f, OpINotEqual, B.t_bool, WORD(op2(&f, OpIAdd, B.t_u32, pb, cu(&B, L->points ? 1 : 3))), c0);
     }
     uint32_t pc_[4];
-    for (uint32_t c = 0; c < 4; c++) pc_[c] = FWORD(c ? op2(&f, OpIAdd, B.t_u32, vb, cu(&B, c)) : vb);
+    for (uint32_t c = 0; c < 4; c++) pc_[c] = FWORD(c ? op2(&f, OpIAdd, B.t_u32, vb, cu(&B, c * vs)) : vb);
     if (culled) {   // a culled point: outside the clip volume (x = y = 2w), which drops it
         pc_[0] = sel(&f, B.t_f32, culled, f2, pc_[0]); pc_[1] = sel(&f, B.t_f32, culled, f2, pc_[1]);
         pc_[2] = sel(&f, B.t_f32, culled, fh, pc_[2]); pc_[3] = sel(&f, B.t_f32, culled, f1, pc_[3]);
     }
     { uint32_t v = B.next++; INS(&F, OpCompositeConstruct, B.t_v4f, v, pc_[0], pc_[1], pc_[2], pc_[3]); INS(&F, OpStore, pos, v); }
-    if (psz) INS(&F, OpStore, psz, L->point_size ? FWORD(op2(&f, OpIAdd, B.t_u32, vb, cu(&B, 4))) : f1);
+    if (psz) INS(&F, OpStore, psz, L->point_size ? FWORD(op2(&f, OpIAdd, B.t_u32, vb, cu(&B, 4 * vs))) : f1);
     for (int k = 0; k < L->nvloc + L->nploc; k++) {
         int prim = k >= L->nvloc; uint32_t base = prim ? pb : vb, o = prim ? (L->points ? 1u : 3u) + (uint32_t)L->cull + 4u * (uint32_t)(k - L->nvloc) : 4u + (uint32_t)L->point_size + 4u * (uint32_t)k;
-        uint32_t c4[4]; for (uint32_t c = 0; c < 4; c++) c4[c] = FWORD(op2(&f, OpIAdd, B.t_u32, base, cu(&B, o + c)));
+        uint32_t st = prim ? 1 : vs;   // (a primitive's words stay in a row)
+        uint32_t c4[4]; for (uint32_t c = 0; c < 4; c++) c4[c] = FWORD(op2(&f, OpIAdd, B.t_u32, base, cu(&B, (o + c) * st)));
         uint32_t v = B.next++; INS(&F, OpCompositeConstruct, B.t_v4f, v, c4[0], c4[1], c4[2], c4[3]); INS(&F, OpStore, prim ? po[k - L->nvloc] : vo[k], v);
     }
     #undef WORD

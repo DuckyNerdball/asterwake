@@ -6,6 +6,8 @@ import java.util.Locale;
  * PackService's automatic pause (ONDEVICE.md "The service and the screen"), with no Android classes so PackPolicyJvmTest runs it:
  * <ul>
  * <li>battery below 20 % and not charging: the job waits (the card says battery, never heat);</li>
+ * <li>one of this app's games runs: the job waits ("play") and goes on when the game ends, so the game has the memory; Android ending the job's process while a game runs
+ *     does not count toward the step's failure ({@link #killCounts});</li>
  * <li>heat never pauses it: from thermal status SEVERE (3) the next step starts with ONE worker ({@link #workers}), never none. At critical status Android itself may close the
  *     app; the next start goes on from the step's kept results.</li>
  * </ul>
@@ -18,10 +20,13 @@ final class PackPolicy {
     static final int NONE = 0, LIGHT = 1, MODERATE = 2, SEVERE = 3, CRITICAL = 4, EMERGENCY = 5, SHUTDOWN = 6;
     static final int BATTERY_MIN = 20;
 
-    /** Why the job waits ("battery"), null when it may run. The other arguments are kept for the callers and the tests: heat is not a reason */
-    static String reason(int batteryPct, boolean charging, int thermal, String was, boolean heatOverride) {
-        return batteryPct < BATTERY_MIN && !charging ? "battery" : null;
+    /** Why the job waits ("battery", "play"), null when it may run. The other arguments are kept for the callers and the tests: heat is not a reason */
+    static String reason(int batteryPct, boolean charging, int thermal, String was, boolean heatOverride, boolean gameRunning) {
+        return batteryPct < BATTERY_MIN && !charging ? "battery" : gameRunning ? "play" : null;
     }
+
+    /** Whether Android ending the job's process counts toward the step's failure (PackService.MAX_STARTS): not while a game of this app runs, which is what needs the memory */
+    static boolean killCounts(boolean gameRunning) { return !gameRunning; }
 
     /** Whether Go on anyway applies: never, there is no heat pause to lift */
     static boolean canOverride(String reason, int thermal) { return false; }

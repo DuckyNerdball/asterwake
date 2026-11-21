@@ -11,15 +11,20 @@
 #include "vka.h"
 #include "vka_memu.h"
 #include "vka_memu_abi.h"
+#include "vka_memu_size.h"
 #include "vka_memu_helpers_spv.h"
 #include "vka_spvpatch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <unistd.h>
 
 uint64_t vka_memu_n_batches, vka_memu_n_draws, vka_memu_n_splits, vka_memu_n_skip;
-extern uint64_t vka_memu_n_cross, vka_memu_n_dropped, vka_memu_n_nbar;   // vka_memu_draw.inc
+extern uint64_t vka_memu_n_cross, vka_memu_n_dropped, vka_memu_n_nbar, vka_memu_n_cond, vka_memu_n_cskip, vka_memu_n_soa, vka_memu_n_soa_no, vka_memu_n_vcut;   // vka_memu_draw.inc
+static uint64_t g_wg_mesh, g_wg_task, g_words;   // what the finished submissions ran and handed out (harvest): mesh and task workgroups, arena words (the statistics)
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+uint64_t vka_frame(void);   // vka_exec.c
 static const char *stage_name(int st) { return st == DMSH_VK_STAGE_TS ? "task" : "mesh"; }
 
 // ---------- Shaders ----------
@@ -39,11 +44,11 @@ vka_memu_sh *vka_memu_of(vka_shader *s) {
         d->state = 1;
         // The storage buffers its stage binds and the emulation's two, within the device's limit for one compute stage (Hokkaido #642). And its workgroup
         for (unsigned i = 0; i < s->e->bind_count; i++) if (s->b[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) d->nsb += s->b[i].count ? s->b[i].count : 1;
-        d->nsb += 2;
-        if (d->nsb > V.props.limits.maxPerStageDescriptorStorageBuffers) { snprintf(err, sizeof err, "%u storage buffers with the arena and the records, the device's compute stage takes %u", d->nsb, V.props.limits.maxPerStageDescriptorStorageBuffers); d->state = -1; }
+        d->nsb += 3;
+        if (d->nsb > V.props.limits.maxPerStageDescriptorStorageBuffers) { snprintf(err, sizeof err, "%u storage buffers with the arena, the records and the control words, the device's compute stage takes %u", d->nsb, V.props.limits.maxPerStageDescriptorStorageBuffers); d->state = -1; }
         if (d->L.threads > V.props.limits.maxComputeWorkGroupInvocations) { snprintf(err, sizeof err, "a workgroup of %u invocations", d->L.threads); d->state = -1; }
         d->ce = *s->e; d->ce.stage = DMSH_VK_STAGE_CS; d->ce.key = s->key ^ VKA_MEMU_KEY_CS;
-        memset(&d->ve, 0, sizeof d->ve); d->ve.key = s->key ^ VKA_MEMU_KEY_VS; d->ve.stage = DMSH_VK_STAGE_VS;
+        for (int o = 0; o < 2; o++) { memset(&d->ve[o], 0, sizeof d->ve[o]); d->ve[o].key = s->key ^ VKA_MEMU_KEY_VS ^ (o ? VKA_MEMU_KEY_SOA : 0); d->ve[o].stage = DMSH_VK_STAGE_VS; }
     } else d->state = -1;
     free(w);
     if (d->state < 0) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VRED("%s shader %016llx is not drawn through compute: %s; its draws are skipped", stage_name(s->e->stage), (unsigned long long)s->key, err); }
@@ -62,55 +67,56 @@ static vka_shader *derive(vka_shader *s, const dmsh_vk_entry *e, VkShaderModule 
     if (kind == 2) { v->b = NULL; v->c1_len = 0; }
     return v;
 }
-vka_shader *vka_memu_cs_of(vka_shader *s, int gl) {
+vka_shader *vka_memu_cs_of(vka_shader *s, int gl, int soa) {
     vka_memu_sh *d = vka_memu_of(s); if (!d) return NULL;
-    gl = gl && (s->e->flags & DMSH_VK_F_GL_DEPTH) ? 1 : 0;
-    pthread_mutex_lock(&g_mu); vka_shader *have = d->cs[gl]; pthread_mutex_unlock(&g_mu);
+    gl = gl && (s->e->flags & DMSH_VK_F_GL_DEPTH) ? 1 : 0; soa = soa && !d->L.task ? 1 : 0;
+    pthread_mutex_lock(&g_mu); vka_shader *have = d->cs[gl][soa]; pthread_mutex_unlock(&g_mu);
     if (have) return have;
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
     uint32_t *fz = w ? vka_spv_spec_freeze(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn) : NULL;   // (folded: Qualcomm's lanes read 0 in a compute module with a specialization constant)
-    uint32_t *o = w ? vka_memu_cs(fz ? fz : w, fz ? fn : nb / 4, &on, err, sizeof err) : NULL;
+    uint32_t *o = w ? vka_memu_cs(fz ? fz : w, fz ? fn : nb / 4, soa, &on, err, sizeof err) : NULL;
     VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE;
     free(w); free(fz); free(o);
     if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VRED("%s shader %016llx: its compute form not made (%s); its draws are skipped", stage_name(s->e->stage), (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
-    dmsh_vk_entry *e = malloc(sizeof *e); *e = d->ce; e->key = s->key ^ VKA_MEMU_KEY_CS ^ (gl ? VKA_MEMU_KEY_GL : 0);
+    dmsh_vk_entry *e = malloc(sizeof *e); *e = d->ce; e->key = s->key ^ VKA_MEMU_KEY_CS ^ (gl ? VKA_MEMU_KEY_GL : 0) ^ (soa ? VKA_MEMU_KEY_SOA : 0);
     e->flags &= (uint16_t)~DMSH_VK_F_GL_DEPTH;   // (the depth convention is in the module)
     vka_shader *v = derive(s, e, mod, 1);
     pthread_mutex_lock(&g_mu);
-    if (d->cs[gl]) { vka_shader *h = d->cs[gl]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); free(v); free(e); return h; }
-    d->cs[gl] = v; pthread_mutex_unlock(&g_mu);
+    if (d->cs[gl][soa]) { vka_shader *h = d->cs[gl][soa]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); free(v); free(e); return h; }
+    d->cs[gl][soa] = v; pthread_mutex_unlock(&g_mu);
     return v;
 }
-vka_shader *vka_memu_vs_of(vka_shader *s) {
+vka_shader *vka_memu_vs_of(vka_shader *s, int soa) {
     vka_memu_sh *d = vka_memu_of(s); if (!d || d->L.task) return NULL;
-    pthread_mutex_lock(&g_mu); vka_shader *have = d->vs; pthread_mutex_unlock(&g_mu);
+    soa = soa ? 1 : 0;
+    pthread_mutex_lock(&g_mu); vka_shader *have = d->vs[soa]; pthread_mutex_unlock(&g_mu);
     if (have) return have;
     char err[256] = ""; size_t on = 0;
-    uint32_t *o = vka_memu_vs(&d->L, &on, err, sizeof err);
+    uint32_t *o = vka_memu_vs(&d->L, soa, &on, err, sizeof err);
     VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE; free(o);
     if (!mod) { VRED_ONCE("mesh shader %016llx: the vertex shader of its output not made (%s); its draws are skipped", (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
-    vka_shader *v = derive(s, &d->ve, mod, 2);
+    vka_shader *v = derive(s, &d->ve[soa], mod, 2);
     memset(v->fcomp, 0xf, sizeof v->fcomp);
     pthread_mutex_lock(&g_mu);
-    if (d->vs) { vka_shader *h = d->vs; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); free(v); return h; }
-    d->vs = v; pthread_mutex_unlock(&g_mu);
+    if (d->vs[soa]) { vka_shader *h = d->vs[soa]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); free(v); return h; }
+    d->vs[soa] = v; pthread_mutex_unlock(&g_mu);
     return v;
 }
 vka_shader *vka_memu_by_key(uint64_t key) {
-    static const uint64_t tag[3] = {VKA_MEMU_KEY_CS, VKA_MEMU_KEY_CS ^ VKA_MEMU_KEY_GL, VKA_MEMU_KEY_VS};
-    for (int i = 0; i < 3; i++) {
-        uint64_t k = key ^ tag[i];
+    for (int i = 0; i < VKA_MEMU_NTAG; i++) {
+        uint64_t k = key ^ vka_memu_tag(i);
         if (!vka_shader_lib_has(k)) continue;
         vka_shader *s = vka_shader_by_key(k); if (!s || !s->e || s->e->stage < DMSH_VK_STAGE_TS) continue;
-        return i < 2 ? vka_memu_cs_of(s, i == 1) : vka_memu_vs_of(s);
+        return vka_memu_tag_vs(i) ? vka_memu_vs_of(s, vka_memu_tag_soa(i)) : vka_memu_cs_of(s, vka_memu_tag_gl(i), vka_memu_tag_soa(i));
     }
     return NULL;
 }
 
 int vka_memu_vs_feeds(vka_shader *vs, vka_shader *fs) {
     if (!vs || vs->memu != 2 || !fs || !fs->e || fs->e->stage != DMSH_VK_STAGE_FS) return 1;
-    vka_shader *ms = vka_shader_by_key(vs->key ^ VKA_MEMU_KEY_VS); vka_memu_sh *d = ms ? vka_memu_of(ms) : NULL;
+    uint64_t mk = vs->key ^ VKA_MEMU_KEY_VS; if (!vka_shader_lib_has(mk) && vka_shader_lib_has(mk ^ VKA_MEMU_KEY_SOA)) mk ^= VKA_MEMU_KEY_SOA;   // (either vertex order; the two forms write the same locations)
+    vka_shader *ms = vka_shader_by_key(mk); vka_memu_sh *d = ms ? vka_memu_of(ms) : NULL;
     if (!d) return 1;
     char err[128]; size_t nb = 0; uint64_t in = 0;
     uint32_t *w = vka_shader_memu_words(fs, &nb, err, sizeof err);   // (the pixel shader's base words; their inputs are every module's)
@@ -121,11 +127,61 @@ int vka_memu_vs_feeds(vka_shader *vs, vka_shader *fs) {
 
 // ---------- The arena ----------
 // One per submission in flight: taken at the submission's first emulated batch (its counter cleared in the command buffer), given the submission's fence at its commit
-// (vka_memu_retire), free again once that fence is done. Its control words are host-visible: before reuse, the most the last submission asked for is read, and an arena
-// that was too small is made again larger (to DM_VK_MESH_EMU_MB, default 256 MiB; it starts at 16 MiB)
-enum { NARENA = 6 };
-typedef struct { VkBuffer buf, ctl; VkDeviceMemory mem, cmem; volatile uint32_t *cp; uint32_t words; uint64_t fence; int used; } arena;
+// (vka_memu_retire), free again once that fence is done. Its control words are host-visible: once the fence is done, the most the submission asked for is read
+// (harvest). Workgroups that did not fit were not drawn (geometry lost: counted, logged). Sizing ahead (vka_memu_size.h): what the submission's slot (its place among
+// the frame's mesh-using submissions) asked for lately, and for the first frames the slot's peak of earlier runs ($DM_TEMP/vk_mesh_arena.txt), times 1.5. The smallest
+// free arena that fits is taken, else the largest free one is made again at that size: an arena grows only when every arena large enough is in flight, so small
+// submissions keep small arenas. DM_VK_MESH_EMU_MB (default 256) is the most one arena takes, DM_VK_MESH_EMU_START_MB (16) the least; DM_VK_MESH_EMU_PREDICT=0 is the
+// old way (each arena starts at the start size and doubles after a submission of its own asked for more; no file)
+enum { NARENA = 6, HINT_FRAMES = 1800, CTL_BYTES = 4096 };   // CTL_BYTES: the control buffer; the compute forms bind its first 64 bytes, the rest takes DM_VK_GPUPROF's counts
+typedef struct { VkBuffer buf, ctl; VkDeviceMemory mem, cmem; volatile uint32_t *cp; uint32_t words, grow, prof_n; uint64_t fence, frame; int used, seen, slot; } arena;
 static arena g_ar[NARENA]; static int g_cur = -1;
+static uint64_t g_dem[VKA_MEMU_SLOTS], g_hint[VKA_MEMU_SLOTS], g_peak[VKA_MEMU_SLOTS], g_hint_f0 = UINT64_MAX;   // words: demand, earlier runs' peak, this run's peak with the hint
+static uint64_t g_lost_sub, g_lost_frames, g_lost_f = UINT64_MAX; static char g_hint_path[1024];
+static void hint_save(void) {   // the file is written whole (a temporary file renamed over it), as vk_view_formats.txt
+    if (!g_hint_path[0]) return;
+    char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.%d.tmp", g_hint_path, (int)getpid());
+    FILE *f = fopen(tmp, "we"); if (!f) { VRED("mesh draws through compute: cannot write %s (errno %d): the arena sizes are not kept", tmp, errno); return; }
+    for (int i = 0; i < VKA_MEMU_SLOTS; i++) if (g_peak[i]) fprintf(f, "%d %llu\n", i, (unsigned long long)(g_peak[i] / 256));   // slot, KiB
+    int bad = fflush(f) != 0 || ferror(f); bad |= fclose(f) != 0;
+    if (bad || rename(tmp, g_hint_path)) { VRED("mesh draws through compute: cannot write %s (errno %d): the arena sizes are not kept", g_hint_path, errno); unlink(tmp); }
+}
+static void hint_load(void) {
+    const char *t = getenv("DM_TEMP"); if (!t || !*t) return;
+    snprintf(g_hint_path, sizeof g_hint_path, "%s/vk_mesh_arena.txt", t);
+    FILE *f = fopen(g_hint_path, "re"); if (!f) return;
+    char ln[64]; double mb = 0;
+    while (fgets(ln, sizeof ln, f)) {
+        int s; unsigned long long kb; char more;
+        if (sscanf(ln, "%d %llu %c", &s, &kb, &more) != 2 || s < 0 || s >= VKA_MEMU_SLOTS || kb > (1ull << 32)) continue;
+        g_hint[s] = g_peak[s] = kb * 256; mb = mb > kb / 1024.0 ? mb : kb / 1024.0;
+    }
+    fclose(f);
+    VLOG("mesh draws through compute: arena sizes of earlier runs from %s (at most %.1f MiB asked), used for the first %d frames", g_hint_path, mb, HINT_FRAMES);
+}
+// The finished submissions' arenas: what each asked for, once
+static void harvest(uint64_t done, uint32_t start, uint32_t maxw, int predict) {
+    int keep = 0;
+    for (int i = 0; i < NARENA; i++) {
+        arena *a = &g_ar[i];
+        if (!a->buf || !a->cp || a->used || a->seen || a->fence > done) continue;
+        a->seen = 1;
+        uint64_t asked = a->cp[VKA_MEMU_CTL_ASKED]; int s = a->slot;
+        g_wg_mesh += a->cp[VKA_MEMU_CTL_MESH_WG]; g_wg_task += a->cp[VKA_MEMU_CTL_TASK_WG]; g_words += asked;   // (every word handed out is written: whole vertex slots, every index)
+        g_dem[s] = vka_memu_size_seen(g_dem[s], asked);
+        if (asked > g_peak[s] + g_peak[s] / 8) { g_peak[s] = asked; keep = 1; }
+        if (asked <= a->words) continue;
+        uint64_t w = a->words; while (w < asked && w < maxw) w *= 2; if (w > maxw) w = maxw;
+        a->grow = (uint32_t)w;   // (the old way's next size)
+        g_lost_sub++; if (a->frame != g_lost_f) { g_lost_f = a->frame; g_lost_frames++; }
+        uint32_t next = predict ? vka_memu_size_want(g_dem[s], 0, start, maxw) : a->grow;
+        if (g_lost_sub <= 4) VRED("mesh draws through compute: submission %d of frame %llu asked for %.1f MiB of arena, it had %.1f: mesh geometry was lost in it (workgroups not drawn); "
+                                  "%s now %.1f MiB (DM_VK_MESH_EMU_MB=%u at most)", s, (unsigned long long)a->frame, asked / 262144.0, a->words / 262144.0, predict ? "arenas for that submission" : "that arena", next / 262144.0, maxw >> 18);
+        else VLOG("mesh draws through compute: submission %d of frame %llu asked for %.1f MiB of arena, it had %.1f: mesh geometry was lost in it; %s now %.1f MiB (DM_VK_MESH_EMU_MB=%u at most)",
+                  s, (unsigned long long)a->frame, asked / 262144.0, a->words / 262144.0, predict ? "arenas for that submission" : "that arena", next / 262144.0, maxw >> 18);
+    }
+    if (keep && predict) hint_save();
+}
 static void arena_free(arena *a) {
     if (a->buf) { vk.vkDestroyBuffer(V.dev, a->buf, NULL); vk.vkFreeMemory(V.dev, a->mem, NULL); }
     a->buf = VK_NULL_HANDLE; a->mem = VK_NULL_HANDLE; a->words = 0;
@@ -140,7 +196,7 @@ static int arena_make(arena *a, uint32_t words) {
         if (a->mem) vk.vkFreeMemory(V.dev, a->mem, NULL); vk.vkDestroyBuffer(V.dev, a->buf, NULL); a->buf = VK_NULL_HANDLE; a->mem = VK_NULL_HANDLE; return 0; }
     a->words = words; vka_mem_grew(mr.size);
     if (!a->ctl) {
-        VkBufferCreateInfo ci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 64, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+        VkBufferCreateInfo ci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = CTL_BYTES, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
         if (vk.vkCreateBuffer(V.dev, &ci, NULL, &a->ctl)) { a->ctl = VK_NULL_HANDLE; arena_free(a); return 0; }
         vk.vkGetBufferMemoryRequirements(V.dev, a->ctl, &mr);
         t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
@@ -153,27 +209,40 @@ static int arena_make(arena *a, uint32_t words) {
 }
 int vka_memu_arena(VkCommandBuffer cb, VkBuffer *buf, VkBuffer *ctl, uint32_t *cap) {
     if (g_cur < 0) {
-        uint64_t done = vka_done(); int k = -1;
-        for (int i = 0; i < NARENA && k < 0; i++) if (g_ar[i].buf && !g_ar[i].used && g_ar[i].fence <= done) k = i;
+        uint64_t done = vka_done(), f = vka_frame(); int k = -1, predict = VKA_ENV("DM_VK_MESH_EMU_PREDICT", 1) != 0;
+        static uint64_t lastf = UINT64_MAX; static int ord, loaded;
+        if (f != lastf) { lastf = f; ord = 0; }
+        int slot = ord < VKA_MEMU_SLOTS ? ord : VKA_MEMU_SLOTS - 1; ord++;
+        uint32_t maxw = (uint32_t)((uint64_t)VKA_ENV("DM_VK_MESH_EMU_MB", 256) << 18), start = (uint32_t)((uint64_t)VKA_ENV("DM_VK_MESH_EMU_START_MB", 16) << 18);   // (words)
+        uint32_t rng = V.props.limits.maxStorageBufferRange / 4; if (rng && maxw > rng) maxw = rng;   // (bound whole as a storage buffer)
+        if (!start || start > maxw) start = maxw;
+        if (!loaded) { loaded = 1; if (predict) hint_load(); }
+        if (g_hint_f0 == UINT64_MAX) g_hint_f0 = f;
+        harvest(done, start, maxw, predict);
+        uint32_t want = predict ? vka_memu_size_want(g_dem[slot], f - g_hint_f0 < HINT_FRAMES ? g_hint[slot] : 0, start, maxw) : start;
+        if (predict) {   // the smallest free arena that fits, else the largest free one (made again larger)
+            for (int i = 0; i < NARENA; i++) { arena *b = &g_ar[i]; if (b->buf && !b->used && b->fence <= done && b->words >= want && (k < 0 || b->words < g_ar[k].words)) k = i; }
+            for (int i = 0; i < NARENA && k < 0; i++) { arena *b = &g_ar[i]; if (b->buf && !b->used && b->fence <= done && (k < 0 || b->words > g_ar[k].words)) k = i; }
+        } else for (int i = 0; i < NARENA && k < 0; i++) if (g_ar[i].buf && !g_ar[i].used && g_ar[i].fence <= done) k = i;
         for (int i = 0; i < NARENA && k < 0; i++) if (!g_ar[i].buf) k = i;
         if (k < 0) { VRED_ONCE("mesh draws through compute: more than %d submissions in flight with them; the draws of this one are skipped", NARENA); return 0; }
         arena *a = &g_ar[k];
-        uint32_t maxw = (uint32_t)((uint64_t)VKA_ENV("DM_VK_MESH_EMU_MB", 256) << 18), want = 4u << 20;   // (words: 16 MiB to start)
-        uint32_t rng = V.props.limits.maxStorageBufferRange / 4; if (rng && maxw > rng) maxw = rng;   // (bound whole as a storage buffer)
-        if (maxw < want) want = maxw;
-        if (a->buf && a->cp && a->cp[VKA_MEMU_CTL_ASKED] > a->words && a->words < maxw) {   // the last submission asked for more: larger, up to the limit
-            uint64_t asked = a->cp[VKA_MEMU_CTL_ASKED], w = a->words; while (w < asked && w < maxw) w *= 2; if (w > maxw) w = maxw;
-            VLOG("mesh draws through compute: a submission asked for %.1f MiB of arena, it had %.1f: now %.1f MiB (DM_VK_MESH_EMU_MB=%u at most)", asked / 262144.0, a->words / 262144.0, w / 262144.0, maxw >> 18);
-            arena_free(a); want = (uint32_t)w;
-        } else if (a->buf && a->cp && a->cp[VKA_MEMU_CTL_ASKED] > a->words) VRED_ONCE("mesh draws through compute: a submission asked for %.1f MiB of arena, more than DM_VK_MESH_EMU_MB=%u: some mesh workgroups were not drawn",
-                                                                                    a->cp[VKA_MEMU_CTL_ASKED] / 262144.0, maxw >> 18);
-        else if (a->buf) want = a->words;
+        if (!predict && a->buf) want = a->grow > a->words ? a->grow : a->words;
+        if (a->buf && a->words < want) arena_free(a);
         if (!a->buf && !arena_make(a, want)) { VRED_ONCE("mesh draws through compute: no arena of %.0f MiB; the mesh draws are skipped", want / 262144.0); return 0; }
-        a->used = 1; g_cur = k;
+        a->used = 1; a->seen = 0; a->grow = 0; a->prof_n = 0; a->slot = slot; a->frame = f; g_cur = k;
         vk.vkCmdFillBuffer(cb, a->ctl, 0, 64, 0);   // (outside a pass; the batch's barrier after it)
     }
     arena *a = &g_ar[g_cur]; *buf = a->buf; *ctl = a->ctl; *cap = a->words;
     return 1;
+}
+// DM_VK_GPUPROF: the next free word of the current arena's control buffer past its control words (*off: its byte offset in the buffer), for the replay to copy a
+// record's workgroup count into on the GPU; the report reads it once the submission is done (the buffer stays mapped for the process's life, a batch's scratch
+// records do not). NULL: no arena, or the words are used up
+const volatile uint32_t *vka_memu_prof_word(VkDeviceSize *off) {
+    arena *a = g_cur >= 0 ? &g_ar[g_cur] : NULL;
+    if (!a || !a->cp || a->prof_n >= (CTL_BYTES - 64) / 4) return NULL;
+    uint32_t w = 16 + a->prof_n++; *off = (VkDeviceSize)w * 4; return &a->cp[w];
 }
 void vka_memu_retire(uint64_t fence) { if (g_cur >= 0) { g_ar[g_cur].fence = fence; g_ar[g_cur].used = 0; g_cur = -1; } }
 
@@ -204,10 +273,127 @@ void vka_memu_stats(char *b, size_t n) {
     static uint64_t b0, d0, s0, k0, c0, x0, r0;
     uint64_t nb = vka_memu_n_batches - b0, nd = vka_memu_n_draws - d0, ns = vka_memu_n_splits - s0, nk = vka_memu_n_skip - k0, nc = vka_memu_n_cross - c0, nx = vka_memu_n_dropped - x0;
     uint64_t nr = vka_memu_n_nbar - r0;
+    static uint64_t q0, qs0; uint64_t nq = vka_memu_n_cond - q0, nqs = vka_memu_n_cskip - qs0; q0 = vka_memu_n_cond; qs0 = vka_memu_n_cskip;
     b0 = vka_memu_n_batches; d0 = vka_memu_n_draws; s0 = vka_memu_n_splits; k0 = vka_memu_n_skip; c0 = vka_memu_n_cross; x0 = vka_memu_n_dropped; r0 = vka_memu_n_nbar;
+    static uint64_t l0, lf0; uint64_t nl = g_lost_sub - l0, nlf = g_lost_frames - lf0; l0 = g_lost_sub; lf0 = g_lost_frames;   // (read racily from the statistics: a count may lag)
     if (!nb && !nd) { if (n) b[0] = 0; return; }
+    uint64_t mem = 0; int na = 0; for (int i = 0; i < NARENA; i++) if (g_ar[i].words) { mem += g_ar[i].words; na++; }
     snprintf(b, n, "mesh draws through compute: %llu draws in %llu batches (%.1f a batch), %llu render passes split for one, %llu not prepared; %llu draws prepared past a game barrier "
-             "(DM_VK_MESH_EMU_BAR), %llu of them dropped at a barrier that ended the pass; %llu compute barriers besides one full barrier a batch", (unsigned long long)nd, (unsigned long long)nb,
-             nb ? (double)nd / (double)nb : 0.0, (unsigned long long)ns, (unsigned long long)nk, (unsigned long long)nc, (unsigned long long)nx, (unsigned long long)nr);
+             "(DM_VK_MESH_EMU_BAR), %llu of them dropped at a barrier that ended the pass; %llu draws prepared past a render condition (DM_VK_MESH_EMU_COND), %llu of them skipped by it; "
+             "%llu compute barriers besides one full barrier a batch; mesh geometry lost (arena too small) in "
+             "%llu submissions of %llu frames (%llu frames since start); arenas %d, %.0f MiB", (unsigned long long)nd, (unsigned long long)nb,
+             nb ? (double)nd / (double)nb : 0.0, (unsigned long long)ns, (unsigned long long)nk, (unsigned long long)nc, (unsigned long long)nx, (unsigned long long)nq, (unsigned long long)nqs, (unsigned long long)nr,
+             (unsigned long long)nl, (unsigned long long)nlf, (unsigned long long)g_lost_frames, na, mem / 262144.0);
+    // Appended (phases.py reads the line up to here): per frame of this block, what the GPU ran and wrote, as the finished submissions' control words say (counted when
+    // their arena is taken again, so a block lags a little), and the entries made component-major
+    static uint64_t f0, wm0, wt0, ww0, so0, sn0; uint64_t f = vka_frame();
+    double fr = f > f0 ? (double)(f - f0) : 0; uint64_t nso = vka_memu_n_soa - so0, nsn = vka_memu_n_soa_no - sn0;
+    size_t bl = strlen(b);
+    if (fr > 0 && bl < n) snprintf(b + bl, n - bl, "; per frame %.0f mesh workgroups and %.0f task workgroups ran, %.1f MiB of arena written; %llu of %llu draws component-major (DM_VK_MESH_EMU_SOA), %llu kept vertex-major (indices past the limit)",
+                                   (double)(g_wg_mesh - wm0) / fr, (double)(g_wg_task - wt0) / fr, (double)(g_words - ww0) / fr / 262144.0, (unsigned long long)nso, (unsigned long long)nd, (unsigned long long)nsn);
+    static uint64_t vc0; uint64_t nvc = vka_memu_n_vcut - vc0; vc0 = vka_memu_n_vcut; bl = strlen(b);
+    if (nvc && bl < n) snprintf(b + bl, n - bl, "; %llu draws given no mesh work for the vegetation cut (DM_VK_MESH_EMU_VCUT)", (unsigned long long)nvc);
+    f0 = f; wm0 = g_wg_mesh; wt0 = g_wg_task; ww0 = g_words; so0 = vka_memu_n_soa; sn0 = vka_memu_n_soa_no;
+}
+
+// ---------- The benchmark ----------
+// DM_VK_MEMU_BENCH=1 (at launch, diagnostic; vka_init runs it once the device is made, before anything else uses the GPU): what compute like a mesh program's
+// compute form costs on this GPU and driver, by workgroup size and by what the program does (memu/memu_bench.comp: the modes). Every run dispatches the same
+// BENCH_INV invocations, each writing 64 words of one buffer, as workgroups of 32 to 1024 invocations (specialization constant 0), BENCH_REP dispatches a
+// submission; the time is the host clock's from the submit to the fence, the least of BENCH_ROUNDS rounds after one that is not counted (the GPU's clock coming
+// up). Before the times it counts on the GPU the invocations each workgroup size ran (mode BENCH_COUNT): the first form of this benchmark patched the LocalSize
+// execution mode only, the driver kept the WorkgroupSize constant's 32, and its "128" ran a quarter of the invocations in a quarter of the time.
+// The numbers say whether running several mesh workgroups in one compute workgroup, or storing a vec4 in one store, would make the compute forms cheaper
+#include "vka_memu_bench_spv.h"
+#include <time.h>
+enum { BENCH_INV = 131072, BENCH_WORDS = 64, BENCH_REP = 8, BENCH_ROUNDS = 3, BENCH_NL = 6, BENCH_IDLE = 9, BENCH_COUNT = 10, BENCH_NM = 11, BENCH_SHARED = 28672 };
+static double bench_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
+static double bench_run(VkCommandBuffer cb, VkFence f, VkPipelineLayout pl, VkPipeline p, VkBuffer buf, uint32_t groups, const uint32_t pc[2], int rep) {   // ms a dispatch of rep in one submission, -1: failed
+    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    if (vk.vkBeginCommandBuffer(cb, &bi)) return -1;
+    VkDescriptorBufferInfo di = {buf, 0, VK_WHOLE_SIZE};
+    VkWriteDescriptorSet wd = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &di};
+    vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, p);
+    vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &wd);
+    vk.vkCmdPushConstants(cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, 8, pc);
+    for (int k = 0; k < rep; k++) vk.vkCmdDispatch(cb, groups, 1, 1);
+    if (vk.vkEndCommandBuffer(cb)) return -1;
+    VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
+    double t0 = bench_ms();
+    pthread_mutex_lock(&V.qmu); VkResult r = vk.vkQueueSubmit(V.q, 1, &si, f); pthread_mutex_unlock(&V.qmu);
+    if (r || vk.vkWaitForFences(V.dev, 1, &f, VK_TRUE, 20000000000ull)) return -1;
+    double ms = (bench_ms() - t0) / rep;
+    return vk.vkResetFences(V.dev, 1, &f) || vk.vkResetCommandBuffer(cb, 0) ? -1 : ms;
+}
+void vka_memu_bench(void) {
+#define BENCH_M(n) SPV_MEMU_BENCH_##n
+    static const uint32_t *const code[BENCH_NM] = {BENCH_M(0), BENCH_M(1), BENCH_M(2), BENCH_M(3), BENCH_M(4), BENCH_M(5), BENCH_M(6), BENCH_M(7), BENCH_M(8), BENCH_M(9), BENCH_M(10)};
+    static const size_t len[BENCH_NM] = {sizeof BENCH_M(0), sizeof BENCH_M(1), sizeof BENCH_M(2), sizeof BENCH_M(3), sizeof BENCH_M(4), sizeof BENCH_M(5), sizeof BENCH_M(6),
+                                         sizeof BENCH_M(7), sizeof BENCH_M(8), sizeof BENCH_M(9), sizeof BENCH_M(10)};
+#undef BENCH_M
+    static const char *const name[BENCH_COUNT] = {"arithmetic and one-word stores (the compute forms' way)", "arithmetic and four-word stores", "arithmetic, one word stored an invocation",
+        "one-word stores, no arithmetic", "empty workgroups", "as the first with 4 KiB of workgroup memory and three barriers", "as the first with 28 KiB of workgroup memory and three barriers",
+        "as the first with 64 one-word loads an invocation", "as the first with the lanes of each 32 branching apart (3 to 9 rounds)",
+        "as the first in four times the workgroups, three quarters of them returning at once"};
+    static const uint32_t local[BENCH_NL] = {32, 64, 128, 256, 512, 1024};
+    VkPipeline pipe[BENCH_NM][BENCH_NL] = {{0}}; VkDescriptorSetLayout sl = VK_NULL_HANDLE; VkPipelineLayout pl = VK_NULL_HANDLE; VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer cb = VK_NULL_HANDLE; VkFence f = VK_NULL_HANDLE; arena a = {0}; double best[BENCH_COUNT][BENCH_NL]; uint32_t ran[BENCH_NL] = {0};
+    const VkPhysicalDeviceLimits *lim = &V.props.limits; const char *why = "its objects were not made"; int nl = 0;
+    VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 1, .pBindings = &b};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 8};
+    while (nl < BENCH_NL && local[nl] <= lim->maxComputeWorkGroupInvocations && local[nl] <= lim->maxComputeWorkGroupSize[0]) nl++;   // the sizes this device takes
+    if (!V.push_desc || !nl || lim->maxComputeSharedMemorySize < BENCH_SHARED || lim->maxComputeWorkGroupCount[0] < BENCH_INV / local[0] * 4) {
+        why = "no push descriptors, or workgroups of 32, 28 KiB of workgroup memory or 16384 workgroups a dispatch are not taken"; goto out; }
+    if (vk.vkCreateDescriptorSetLayout(V.dev, &li, NULL, &sl)) { sl = VK_NULL_HANDLE; goto out; }
+    VkPipelineLayoutCreateInfo pi = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &sl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
+    if (vk.vkCreatePipelineLayout(V.dev, &pi, NULL, &pl)) { pl = VK_NULL_HANDLE; goto out; }
+    for (int m = 0; m < BENCH_NM; m++) {
+        VkShaderModule mod = make_module(code[m], len[m] / 4); if (!mod) goto out;
+        for (int l = 0; l < nl; l++) {
+            VkSpecializationMapEntry se = {0, 0, 4}; VkSpecializationInfo sp = {1, &se, 4, &local[l]};   // constant 0: the workgroup size (local_size_x_id)
+            VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = pl,
+                .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = mod, .pName = "main", .pSpecializationInfo = &sp}};
+            if (vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &pipe[m][l])) { pipe[m][l] = VK_NULL_HANDLE; vk.vkDestroyShaderModule(V.dev, mod, NULL); goto out; }
+            if (m < BENCH_COUNT) best[m][l] = 1e30;
+        }
+        vk.vkDestroyShaderModule(V.dev, mod, NULL);
+    }
+    VkCommandPoolCreateInfo cpi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf};
+    if (vk.vkCreateCommandPool(V.dev, &cpi, NULL, &pool)) { pool = VK_NULL_HANDLE; goto out; }
+    VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
+    VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    if (vk.vkAllocateCommandBuffers(V.dev, &ai, &cb) || vk.vkCreateFence(V.dev, &fi, NULL, &f) || !arena_make(&a, BENCH_INV * BENCH_WORDS)) goto out;
+    why = "a submission failed";
+    for (int l = 0; l < nl; l++) {   // the check: the invocations one dispatch runs at each size, counted in the control buffer's first word
+        uint32_t pc[2] = {BENCH_INV / local[l], 0}; a.cp[0] = 0;
+        if (bench_run(cb, f, pl, pipe[BENCH_COUNT][l], a.ctl, pc[0], pc, 1) < 0) goto out;
+        ran[l] = a.cp[0];
+    }
+    for (int round = 0; round <= BENCH_ROUNDS; round++) for (int m = 0; m < BENCH_COUNT; m++) for (int l = 0; l < nl; l++) {
+        uint32_t pc[2] = {BENCH_INV / local[l], (uint32_t)round};
+        double ms = bench_run(cb, f, pl, pipe[m][l], a.buf, pc[0] * (m == BENCH_IDLE ? 4 : 1), pc, BENCH_REP); if (ms < 0) goto out;
+        if (round && ms < best[m][l]) best[m][l] = ms;
+    }
+    why = NULL;
+    char sz[64], row[96]; int o = 0, bad = 0;
+    for (int l = 0; l < nl; l++) o += snprintf(sz + o, sizeof sz - o, "%s%u", l ? " / " : "", local[l]);
+    o = 0; for (int l = 0; l < nl; l++) { o += snprintf(row + o, sizeof row - o, "%s%u", l ? " / " : "", ran[l]); bad |= ran[l] != BENCH_INV; }
+    VLOG("mesh bench: invocations the GPU ran a dispatch: %s of %d asked, with workgroups of %s invocations", row, BENCH_INV, sz);
+    if (bad) VRED("mesh bench (DM_VK_MEMU_BENCH): a workgroup size did not run the invocations asked: its times below do not compare with the others'");
+    for (int m = 0; m < BENCH_COUNT; m++) {
+        o = 0; for (int l = 0; l < nl; l++) o += snprintf(row + o, sizeof row - o, "%s%.2f", l ? " / " : "", best[m][l]);
+        VLOG("mesh bench: %s: %s ms a dispatch with workgroups of %s invocations (%d invocations, %d MiB written by the storing modes; least of %d rounds)",
+             name[m], row, sz, BENCH_INV, BENCH_INV * BENCH_WORDS >> 18, BENCH_ROUNDS);
+    }
+out:
+    if (why) VRED("mesh bench (DM_VK_MEMU_BENCH): not run: %s", why);
+    if (f) vk.vkDestroyFence(V.dev, f, NULL);
+    if (pool) vk.vkDestroyCommandPool(V.dev, pool, NULL);
+    for (int m = 0; m < BENCH_NM; m++) for (int l = 0; l < BENCH_NL; l++) if (pipe[m][l]) vk.vkDestroyPipeline(V.dev, pipe[m][l], NULL);
+    if (pl) vk.vkDestroyPipelineLayout(V.dev, pl, NULL);
+    if (sl) vk.vkDestroyDescriptorSetLayout(V.dev, sl, NULL);
+    if (a.ctl) { vk.vkUnmapMemory(V.dev, a.cmem); vk.vkDestroyBuffer(V.dev, a.ctl, NULL); vk.vkFreeMemory(V.dev, a.cmem, NULL); }
+    arena_free(&a);
 }
 #endif

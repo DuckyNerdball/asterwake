@@ -149,6 +149,21 @@ class Jvm(unittest.TestCase):
         (pack / 'shaders').write_text('a file, not a folder')
         self.assertEqual(self.java('writable', pack, temp), 'writable true', 'the temporary folder still takes it')
 
+    def test_sample_declined(self):
+        """The played older library is known stale only when this version's sample result declined that very library"""
+        pack = self.tmp / 'dec'; old = pack / 'shaders/v-19662e4c4a25/dmsh_vk.lib'; cur = '5059bb97119b'
+        old.parent.mkdir(parents=True); old.write_bytes(b'x')
+        self.assertEqual(self.java('declined', pack, old, cur), 'declined false', 'no sample ran')
+        res = pack / f'shaders/.sample-{cur}.json'
+        res.write_text('{"accepted": false, "mismatches": 42, "old": "19662e4c4a25", "version": "5059bb97119b"}')
+        self.assertEqual(self.java('declined', pack, old, cur), 'declined true')
+        self.assertEqual(self.java('declined', pack, '-', cur), 'declined false', 'no older library plays')
+        self.assertEqual(self.java('declined', pack, old, 'aaaaaaaaaaaa'), 'declined false', 'a result of another version')
+        res.write_text('{"accepted": false, "old": "65883461079b"}')
+        self.assertEqual(self.java('declined', pack, old, cur), 'declined false', 'the sample declined another library')
+        res.write_text('{"accepted": true, "old": "19662e4c4a25"}')
+        self.assertEqual(self.java('declined', pack, old, cur), 'declined false', 'accepted')
+
     def test_import_problem(self):
         d = self.tmp / 'imp'; abi = delta.abi_digest(); cur = '76b097613f15'; inp = '5dd843bed8d1'
         sh = [('00000000000000aa', [spirv(10, 1)], b'')]

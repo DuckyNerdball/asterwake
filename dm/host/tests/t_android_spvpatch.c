@@ -1,7 +1,8 @@
 // The Android replay's SPIR-V rewrite of vertex inputs fed integer formats (dm/gfx/vk_android/vka_spvpatch.c), on the Mac: the graphics selftest's vertex shader
 // (a component read through an access chain at location 0, whole loads at location 1) retyped as uint / int, checked by structure and, when spirv-val is on the PATH,
 // by validation. DM_VK_SPV_DIR=<folder of .spv vertex modules> also rewrites each of those (every vec4 input as uint) and validates it. DM_VK_GS_SPV=<a geometry module
-// that writes memory> puts its writes under a per-primitive claim (vka_spv_gs_claim, after the one-invocation subgroup rewrite) and validates it. A small culling
+// that writes memory> puts its writes under a per-primitive claim (vka_spv_gs_claim, after the one-invocation subgroup rewrite) and validates it. DM_VK_RAWLOAD_SPV=<a vertex
+// module with a wide raw load helper> retargets its calls (vka_spv_rawload, modes 1 and 9) and validates both. A small culling
 // geometry shader gets a degenerate primitive where a run emits nothing (vka_spv_gs_fill)
 #include "../../gfx/vk_android/vka_spvpatch.h"
 #include "../../gfx/vk_android/vka_selftest_spv.h"
@@ -451,6 +452,37 @@ int main(void) {
         }
         if (dir) closedir(dir);
         printf("t_android_spvpatch: %d of %d modules in %s read the pool and were rewritten\n", nrw, nmod, pd);
+    }
+    {   // vka_spv_rawload on the selftest vertex shader (no physical pointer, so no raw load): left alone
+        int calls = 1; uint32_t *x = vka_spv_rawload(SPV_TRI_VERT, sizeof SPV_TRI_VERT / 4, 1, &on, &calls, err, sizeof err);
+        CHECK(!x && !err[0] && !calls, "raw loads: a module without a physical pointer is left alone (%s)", err);
+        free(x);
+    }
+    // DM_VK_RAWLOAD_SPV=<a vertex module with a wide raw load helper>: modes 1 (the entry kept last) and 9 (the sink) retarget its calls and validate; modes 0 and 5 do nothing
+    const char *rl = getenv("DM_VK_RAWLOAD_SPV");
+    if (rl) {
+        FILE *f = fopen(rl, "rb"); CHECK(f, "%s not readable", rl);
+        if (f) { fseek(f, 0, SEEK_END); long sz = ftell(f); rewind(f); uint32_t *w = malloc((size_t)sz); size_t nw = fread(w, 1, (size_t)sz, f) / 4; fclose(f);
+            int got[2] = {0};
+            for (int k = 0; k < 2; k++) {
+                int mode = k ? 9 : 1, calls = 0; size_t xn = 0;
+                uint32_t *x = vka_spv_rawload(w, nw, mode, &xn, &calls, err, sizeof err);
+                CHECK(x && calls > 0, "%s: raw loads mode %d not rewritten (%s)", rl, mode, err);
+                if (!x) continue;
+                got[k] = calls;
+                CHECK(count_op(x, xn, 57) == count_op(w, nw, 57) + (mode == 1), "mode %d: the calls retargeted, plus G's call of the helper", mode);   // OpFunctionCall
+                if (mode == 1) CHECK(count_op(x, xn, 54) == count_op(w, nw, 54) + 1, "mode 1: one function added");                                     // OpFunction
+                else CHECK(count_op(x, xn, 54) >= count_op(w, nw, 54) + 1, "mode 9: functions added");
+                if (val) CHECK(validate(x, xn, mode == 1 ? "raw loads mode 1" : "raw loads mode 9"), "raw loads mode %d valid", mode);
+                free(x);
+            }
+            for (int mode = 0; mode <= 5; mode += 5) {
+                int calls = 0; uint32_t *x = vka_spv_rawload(w, nw, mode, &on, &calls, err, sizeof err);
+                CHECK(!x && !err[0], "raw loads mode %d does nothing (%s)", mode, err);
+                free(x);
+            }
+            printf("t_android_spvpatch: %s: raw loads %d calls (mode 1), %d (mode 9)\n", rl, got[0], got[1]);
+            free(w); }
     }
     printf("t_android_spvpatch: %s%s\n", g_fail ? "FAILED" : "ok", val ? "" : " (no spirv-val: structure only)");
     return g_fail != 0;

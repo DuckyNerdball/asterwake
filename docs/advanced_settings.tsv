@@ -534,6 +534,7 @@ DM_VK_GPL_GIVEUP	developer	Graphics			text			both
 DM_VK_GPL_PROBE	developer	Diagnostics			text			both							
 DM_VK_GPUPROF	developer	Diagnostics			text			both							
 DM_VK_GPUPROF_LIST	developer	Diagnostics			text			both							
+DM_VK_GPUPROF_MESH	developer	Diagnostics			text			both							
 DM_VK_GPUPROF_SPLIT	developer	Diagnostics			text			both							
 DM_VK_GPU_FLOOR	developer	Graphics			text			both							
 DM_VK_GPU_FLOOR_ADPF	developer	Graphics			text			both							
@@ -565,6 +566,8 @@ DM_VK_GW_SORT_KEEP	developer	Graphics			text			both
 DM_VK_HANG_EXIT	developer	Graphics			text			both							
 DM_VK_HANG_S	developer	Graphics			text			both							
 DM_VK_HOOKDIR	developer	Diagnostics			text			both							
+DM_VK_ID_LOG	developer	Diagnostics			text			both							
+DM_VK_ID_LOG_N	developer	Diagnostics			text			both							
 DM_VK_IMGMEM	developer	Memory			text			both							
 DM_VK_IMG_DIAG	developer	Diagnostics			text			both							
 DM_VK_IMG_LIMIT_MB	advanced	Memory	Texture cache limit	the game is killed for memory (lower it) or textures keep reloading (raise it)	number	512..8192 MiB|1024,2048,3072,4096	Measured from free memory	both	Too high a limit lets Android kill the game.						
@@ -596,13 +599,21 @@ DM_VK_MAPS_HIST	developer	Diagnostics			text			both
 DM_VK_MAPS_PERIOD_S	developer	Diagnostics			text			both							
 DM_VK_MDI_GPU	developer	Graphics			text			both							
 DM_VK_MEMLOG	developer	Diagnostics			text			both							
+DM_VK_MEMU_BENCH	developer	Diagnostics			text			both							
 DM_VK_MEMU_LIB	internal	Diagnostics			text			both						test harness	
 DM_VK_MEMU_OUT	internal	Diagnostics			text			both						test harness	
 DM_VK_MEM_LOCK_WHOLE	developer	Diagnostics			text			both							
 DM_VK_MESH	developer	Graphics			text		On; off with Qualcomm's driver, where mesh draws go through compute	both							
 DM_VK_MESH_EMU	developer	Graphics			text			both							
 DM_VK_MESH_EMU_BAR	developer	Graphics			text			both							
+DM_VK_MESH_EMU_COND	developer	Graphics			text			both							
+DM_VK_MESH_EMU_HOLLOW	developer	Diagnostics			text			both							
 DM_VK_MESH_EMU_MB	developer	Graphics			text			both							
+DM_VK_MESH_EMU_PREDICT	developer	Graphics			text			both							
+DM_VK_MESH_EMU_SEARCH	developer	Graphics			text			both							
+DM_VK_MESH_EMU_SOA	developer	Graphics			text			both							
+DM_VK_MESH_EMU_START_MB	developer	Graphics			text			both							
+DM_VK_MESH_EMU_VCUT	developer	Graphics			text			both							
 DM_VK_MESH_IND	developer	Graphics			text			both							
 DM_VK_MESH_LOG	developer	Diagnostics			text			both							
 DM_VK_MESH_PAYLOAD_DIRECT	developer	Graphics			text			both							
@@ -636,6 +647,7 @@ DM_VK_PCACHE	developer	Diagnostics			text			both
 DM_VK_PCACHE_KEEP	developer	Memory			text			both							
 DM_VK_PCACHE_SAVE_S	developer	Memory			text			both							
 DM_VK_PCACHE_SAVE_SLOW_S	developer	Memory			text			both							
+DM_VK_PFB_LOG	developer	Diagnostics			text			both							
 DM_VK_PFB_SPV_DIR	internal	Diagnostics			text			both						test harness	
 DM_VK_PICTURE_ASPECT	developer	Graphics			text			both							
 DM_VK_PICTURE_SIZE	developer	Graphics			text			both							
@@ -649,6 +661,7 @@ DM_VK_PLACE_SHADER_POOLS	developer	Memory			text			both
 DM_VK_POOL_EAGER	developer	Graphics			text			both							
 DM_VK_POOL_FB	developer	Memory			text			both							
 DM_VK_POOL_FB_EARLY	developer	Diagnostics			text			both							
+DM_VK_POOL_SHARE	developer	Graphics			text			both							
 DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both							
 DM_VK_PREFAULT	developer	Diagnostics			text			both							
 DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip, 0 (off) with other drivers	both							
@@ -681,6 +694,9 @@ DM_VK_RANGE_WATCH	developer	Diagnostics			text			both
 DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_FROM	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_LINES	developer	Diagnostics			text			both							
+DM_VK_RAWLOAD	developer	Diagnostics			text			both							
+DM_VK_RAWLOAD_SPV	internal	Diagnostics			text			both						test harness	
+DM_VK_RC_GPU	developer	Graphics			text			both							
 DM_VK_RC_LOG	developer	Diagnostics			text			both							
 DM_VK_RC_LOG_FROM	developer	Diagnostics			text			both							
 DM_VK_RC_QUERY_MEM	developer	Diagnostics			text			both							
@@ -689,6 +705,7 @@ DM_VK_RD_TOUCH	developer	Graphics			text			both
 DM_VK_READTEXELS	developer	Graphics			text			both							
 DM_VK_REMAP_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_REPLAY_NICE	developer	Graphics			text			both							
+DM_VK_REUP_LOG	developer	Diagnostics			text			both							
 DM_VK_ROWS	developer	Graphics			text			both							
 DM_VK_RP_AREA	developer	Graphics			text			both							
 DM_VK_RT_LOG	developer	Diagnostics			text			both							
@@ -737,6 +754,7 @@ DM_VK_TEX_SOFT_LEVELS	advanced	Memory	Soft texture levels	the game still runs ou
 DM_VK_TEX_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_TEX_STATS	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_DRAWS	developer	Diagnostics			text			both							
+DM_VK_TEX_STATS_LEVELS	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_LINES	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_TABLE	developer	Diagnostics			text			both							
 DM_VK_TEX_TRACK	developer	Diagnostics			text			both							
@@ -766,6 +784,8 @@ DM_VK_VIN_SKIP	developer	Graphics			text			both
 DM_VK_WB_FOLLOW	developer	Graphics			text			both							
 DM_VK_WORKER	developer	Graphics			text			both							
 DM_VK_WORKER_FRAMES	developer	Memory			text			both							
+DM_VK_XP_DISCARD	developer	Diagnostics			text			both							
+DM_VK_XP_DISCARD_W	developer	Diagnostics			text			both							
 DM_VK_XP_SCISSOR	developer	Diagnostics			text			both							
 DM_VK_XP_TS	developer	Diagnostics			text			both							
 DM_VK_XP_TS_SEL	developer	Diagnostics			text			both							

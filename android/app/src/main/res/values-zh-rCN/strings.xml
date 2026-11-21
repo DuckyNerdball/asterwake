@@ -186,7 +186,7 @@
     <string name="settings_select_a_user">选择用户</string>
     <string name="settings_show">显示</string>
     <string name="settings_show_hide_button">显示/隐藏按钮</string>
-    <string name="settings_showing_the_rows_made_for">正在显示为测试而设的选项：高级分辨率、放大器和动态分辨率</string>
+    <string name="settings_showing_the_rows_made_for">正在显示为测试而设的选项：高级分辨率和动态分辨率</string>
     <string name="settings_starting">正在启动…</string>
     <string name="settings_storage">存储</string>
     <string name="settings_test_builds_shows_sample_tiles">测试版：在主页显示示例磁贴以评估外观</string>
@@ -1361,6 +1361,7 @@
     <string name="prepare_gpu">正在准备 GPU</string>
     <string name="prepare_gpu_handoff">正在启动游戏 · 等待 GPU 缓存释放</string>
     <string name="prepare_gpu_wait_game">关闭游戏后将继续准备 GPU</string>
+    <string name="prepare_wait_play">正在玩游戏：关闭游戏后将自动继续准备</string>
     <string name="prepare_gpu_failed">可选的 GPU 准备步骤未完成。你可以现在开始游戏，也可以重试此步骤。</string>
     <string name="err_imported_pack_mismatch">此资源包与导入的版本及其模块不匹配。请重新准备此转储。</string>
     <string name="prepare_imported_changed">导入的构建版本已更改。请重新添加此转储。</string>

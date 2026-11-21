@@ -55,6 +55,8 @@ Moving objects get their ambient light from eight values per object in a storage
 - `nfp`'s extended application area.
 - A warm run opened a 968 MiB driver cache and checkpointed it after two pipelines. Android later recorded a foreground low-memory exit. [Driver cache loading and checkpoint memory](../../../docs/reference/memory.md#private-memory-during-driver-cache-loading-and-checkpoint-writes-android)
 - [Texture view comparison and builder offsets](../../../docs/reference/nvn-objects.md#texture-view-comparison-and-builder-offsets). The game also calls `nvnBlendStateSetAdvancedNormalizedDst`.
+- [A leftover the app cannot delete made the save read-only](../../../docs/reference/services.md#a-leftover-the-app-cannot-delete-made-the-save-read-only-android): its loading screen never ended.
+- [Driver compiles leave memory maps behind that never come back](../../../docs/reference/memory.md#driver-compiles-leave-memory-maps-behind-that-never-come-back-android): on Turnip its prewarm stopped at half of the maps (86 % through 4,058 keys, 60 % through 5,255); it now goes on from the driver's cache, and the overlay line ends.
 
 ## Android on Adreno 740
 

@@ -186,7 +186,7 @@
     <string name="settings_select_a_user">Sélectionnez un utilisateur</string>
     <string name="settings_show">Afficher</string>
     <string name="settings_show_hide_button">Bouton afficher / masquer</string>
-    <string name="settings_showing_the_rows_made_for">Affichage des lignes prévues pour les tests : Résolution avancée, Upscaler et Résolution dynamique</string>
+    <string name="settings_showing_the_rows_made_for">Affichage des lignes prévues pour les tests : Résolution avancée et Résolution dynamique</string>
     <string name="settings_starting">Démarrage…</string>
     <string name="settings_storage">Stockage</string>
     <string name="settings_test_builds_shows_sample_tiles">Versions de test : affiche des vignettes d\'exemple sur l\'Accueil pour juger de l\'aspect</string>
@@ -1375,6 +1375,7 @@
     <string name="prepare_gpu">Préparation du GPU</string>
     <string name="prepare_gpu_handoff">Démarrage du jeu · en attente de la libération du cache du GPU</string>
     <string name="prepare_gpu_wait_game">La préparation du GPU reprendra à la fermeture du jeu</string>
+    <string name="prepare_wait_play">un jeu est en cours : la préparation reprendra d\'elle-même à la fermeture du jeu</string>
     <string name="prepare_gpu_failed">La préparation facultative du GPU n’a pas abouti. Vous pouvez jouer maintenant ou réessayer.</string>
     <string name="err_imported_pack_mismatch">Ce pack ne correspond ni à la version importée ni à ses modules. Préparez à nouveau ce dump.</string>
     <string name="prepare_imported_changed">La version importée a changé. Ajoutez à nouveau ce dump.</string>

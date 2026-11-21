@@ -186,7 +186,7 @@
     <string name="settings_select_a_user">Wybierz użytkownika</string>
     <string name="settings_show">Pokaż</string>
     <string name="settings_show_hide_button">Przycisk pokaż / ukryj</string>
-    <string name="settings_showing_the_rows_made_for">Pokazano wiersze przeznaczone do testów: Zaawansowana rozdzielczość, Skaler i Rozdzielczość dynamiczna</string>
+    <string name="settings_showing_the_rows_made_for">Pokazano wiersze przeznaczone do testów: Zaawansowana rozdzielczość i Rozdzielczość dynamiczna</string>
     <string name="settings_starting">Uruchamianie…</string>
     <string name="settings_storage">Pamięć</string>
     <string name="settings_test_builds_shows_sample_tiles">Wersje testowe: pokazuje przykładowe kafelki na ekranie głównym, by ocenić wygląd</string>
@@ -1382,6 +1382,7 @@
     <string name="prepare_gpu">Przygotowywanie GPU</string>
     <string name="prepare_gpu_handoff">Uruchamianie gry · oczekiwanie na zwolnienie pamięci podręcznej GPU</string>
     <string name="prepare_gpu_wait_game">Przygotowywanie GPU zostanie wznowione po zamknięciu gry</string>
+    <string name="prepare_wait_play">trwa gra: przygotowywanie wznowi się samo po zamknięciu gry</string>
     <string name="prepare_gpu_failed">Nie udało się ukończyć opcjonalnego przygotowania GPU. Możesz już grać lub spróbować ponownie.</string>
     <string name="err_imported_pack_mismatch">Ten pakiet nie pasuje do zaimportowanej wersji ani jej modułów. Przygotuj ponownie ten zrzut.</string>
     <string name="prepare_imported_changed">Zaimportowana kompilacja uległa zmianie. Dodaj ponownie ten zrzut.</string>

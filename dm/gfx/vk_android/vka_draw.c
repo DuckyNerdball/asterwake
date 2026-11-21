@@ -448,6 +448,7 @@ static void crash_dispatch(const char *kind, uint64_t key) {
     if (atomic_load_explicit(&vka_crash_active, memory_order_relaxed)) vka_crash_mark(kind, 0, 0, key, 0);
 }
 void vka_rp_end(void) {
+    vka_rcg_pass_end();   // conditional rendering begun in the pass ends in it, before anything else is recorded (vka_exec.c Render conditions on the GPU)
     if (PC.n) pc_flush();
     if (!R.on) return;
     if (g_zlog_pass && zlog_room()) VLOG("zlog pass %llu end", (unsigned long long)vka_n_rp);
@@ -1586,6 +1587,7 @@ static int sets_push(const vka_layout *lay, VkPipelineBindPoint bp, int any_pool
         vk.vkCmdBindDescriptorSets(g_cb, bp, lay->layout, 0, 1, &set, 0, NULL);
     }
     if (g_prof) g_ps[2] += cntvct() - t2_;
+    if (any_pool) vka_tex_null_flush(g_cb);   // slots written with the null view whose storage now has an image (vka_tex.c "Texture objects over storage an image holds")
     if (any_pool) vka_tex_pfb_draw();   // (its pool reads are reported: this submission copies the bitmap out, vka_tex.c "Texture pool reads")
     if (any_pool) {   // set 1 the pool, and in the same call set 2 the pool reads' bitmap when they are reported (vka_tex.c "Texture pool reads")
         VkDescriptorSet ps[2] = {vka_bindless_set(), vka_pfb_set()};
@@ -2009,6 +2011,7 @@ void vka_draw_pace(char *b, size_t n, double *draw_us) {
     if (o < n) o += (size_t)snprintf(b + o, n - o, "%svertex input kept %.0f %% (DM_VK_VIN_SKIP), vertex buffers kept %.0f %%, driver segments %.0f %% by their inputs (DM_VK_DRV_STAMP) of %.0f %% bound again",
                                       o ? "; " : "", vk + vb ? 100.0 * vk / (double)(vk + vb) : 0.0, bk + bb ? 100.0 * bk / (double)(bk + bb) : 0.0, dh ? 100.0 * ds / (double)dh : 0.0, dh + dm ? 100.0 * dh / (double)(dh + dm) : 0.0);
 }
+static int vegetation_cut_p(const vka_dstate *d, vka_shader *const *sh);   // (below; the look-ahead of vka_memu_draw.inc asks it for the draws it prepares)
 #include "vka_memu_draw.inc"
 static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const p_draw *dw, const p_draw_idx *di);
 // A draw, timed when it is DM_VK_PROF's (every draw) or the pace line's sample (one in DM_VK_PACE_PROF, default 16: ten counter reads in a timed draw, none in the others)
@@ -2072,8 +2075,9 @@ void vka_draw(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc
     draw_body(d, rt, has_rt, sc, has_sc, dw, di);
     g_pt_tot += cntvct() - t0; g_pt_n++; g_prof = g_prof_all;
 }
-// Lower vegetation detail removes only the profile's reviewed mesh draws.
-static int vegetation_cut(const vka_dstate *d, vka_shader *const *sh) {
+// Lower vegetation detail removes only the profile's reviewed mesh draws. vegetation_cut_p says whether a draw is one of them and changes nothing (the look-ahead of
+// vka_memu_draw.inc asks it with the same shaders, so a draw the cut omits gets no mesh work); vegetation_cut is the draw site's and counts
+static int vegetation_cut_p(const vka_dstate *d, vka_shader *const *sh) {
     if (!DM_GAME_NMESH_VEGETATION_CUT || VKA_ENV("DM_VK_VEGETATION", 1) || d->tf_on) return 0;
     static const uint64_t keys[] = DM_GAME_MESH_VEGETATION_CUT;
     unsigned i = 0;
@@ -2089,6 +2093,10 @@ static int vegetation_cut(const vka_dstate *d, vka_shader *const *sh) {
                 return 0;
         }
     }
+    return 1;
+}
+static int vegetation_cut(const vka_dstate *d, vka_shader *const *sh) {
+    if (!vegetation_cut_p(d, sh)) return 0;
     static uint64_t omitted;
     if (++omitted == 1 || omitted % 4096 == 0)
         VLOG("lower vegetation detail: %llu mesh draws omitted", (unsigned long long)omitted);
@@ -2364,6 +2372,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             memu_e = memu_find();
             if (!memu_e) { vka_memu_n_skip++; SKIP("mesh draw through compute that the look-ahead did not prepare: skipped"); }
             if (!memu_e->ok) { g_skipped++; g_skip_dev[VKS_SHADER]++; return; }   // (logged where its shaders were refused)
+            if (VKA_ENV("DM_VK_MESH_EMU_HOLLOW", 0)) { g_skipped++; return; }   // (diagnostic: no mesh dispatch wrote its geometry, vka_memu_draw.inc)
             if (memu_e->ms != sh[7] || memu_e->ts != sh[6]) {   // the look-ahead's state at this draw was not the replay's: its compute work and vertex shader are another program's
                 vka_memu_n_skip++;
                 SKIP("mesh draw through compute prepared for mesh %016llx, drawn with mesh %016llx (the look-ahead's state differed): skipped", memu_e->ms ? (unsigned long long)memu_e->ms->key : 0ull, (unsigned long long)sh[7]->key);
@@ -2629,7 +2638,17 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     int bias = (d->poly.offset_en & bias_bit) != 0;
     DY_SET1(dbe, (uint32_t)(bias), vk.vkCmdSetDepthBiasEnable(g_cb, DY.dbe));
     { float db[3] = {bias ? d->po.units : 0, bias && V.depth_bias_clamp ? d->po.clamp : 0, bias ? d->po.factor : 0}; DY_SET(db, db, vk.vkCmdSetDepthBias(g_cb, db[0], db[1], db[2])); }
-    DY_SET1(rd, (uint32_t)(d->rast_discard != 0), vk.vkCmdSetRasterizerDiscardEnable(g_cb, DY.rd));
+    // DM_VK_XP_DISCARD=k (live, 0 = off; an experiment with a wrong picture): rasterizer discard for the draws of one kind, to split the GPU time of a depth prepass
+    // and of its colour pass into what stays (the vertex work up to the binning pass, a mesh draw's compute) and what goes (rasterization, the tile passes, the
+    // pixel shaders). Bit 0: the colour draws (depth test EQUAL, no depth write); bit 1: the prepass draws (LESS or LEQUAL with depth write).
+    // Bit 2: a draw whose vertex shader reads raw global memory (the pool table is among its bindings) is not drawn at all, so its vertex work goes too.
+    // DM_VK_XP_DISCARD_W=w: only in passes whose target is w pixels wide (0: any)
+    int xrd = 0, xd = VKA_ENV("DM_VK_XP_DISCARD", 0), xw = xd ? VKA_ENV("DM_VK_XP_DISCARD_W", 0) : 0;
+    if (xd && (!xw || R.full_w == (uint32_t)xw)) {
+        if (DY.dt) xrd = ((xd & 1) && !DY.dw && d->ds.df == NVN_DEPTH_FUNC_EQUAL) || ((xd & 2) && DY.dw && (DY.dc == VK_COMPARE_OP_LESS || DY.dc == VK_COMPARE_OP_LESS_OR_EQUAL));
+        if ((xd & 4) && sh[0] && sh[0]->e) for (unsigned i = 0; i < sh[0]->e->bind_count; i++) if (sh[0]->b[i].kind == DMSH_VK_KIND_GMEM_MAP) return;
+    }
+    DY_SET1(rd, (uint32_t)(d->rast_discard != 0 || xrd), vk.vkCmdSetRasterizerDiscardEnable(g_cb, DY.rd));
     DY_SET(bc, d->blend_color, vk.vkCmdSetBlendConstants(g_cb, d->blend_color));
     if (!DY.valid) vk.vkCmdSetLineWidth(g_cb, 1.0f);
     int restart = di && d->restart.on;
@@ -2642,9 +2661,9 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
                                                                                           fs ? fs->fcomp[i] : 0, k.att[i].en, k.att[i].src, k.att[i].dst, k.att[i].op, k.att[i].srca, k.att[i].dsta, k.att[i].opa);
         int32_t cnt = dw ? dw->count : di->count, ins = dw ? dw->instances : di->instances;
         VLOG("rt log draw %u: %s %016llx fragment %016llx prim %d count %d instances %d indirect %#llx; cull %u (NVN %d) front %u (NVN %d) depth test %u write %u op %u clamp %u stencil %u discard %u "
-             "alpha func %u; vp %g,%g %gx%g %g-%g sc %d,%d %ux%u;%s", g_rtl_d++, mesh ? "mesh" : "vertex", (unsigned long long)(mesh ? (sh[7] ? sh[7]->key : 0) : sh[0] ? sh[0]->key : 0),
+             "alpha func %u a2c %u samples %u; vp %g,%g %gx%g %g-%g sc %d,%d %ux%u;%s", g_rtl_d++, mesh ? "mesh" : "vertex", (unsigned long long)(mesh ? (sh[7] ? sh[7]->key : 0) : sh[0] ? sh[0]->key : 0),
              (unsigned long long)(sh[1] ? sh[1]->key : 0), prim, cnt, ins, (unsigned long long)ind, DY.cull, d->poly.cull, DY.ff, d->poly.front, DY.dt, DY.dw, DY.dc, k.depth_clamp, DY.stt, DY.rd,
-             k.alpha_func, DY.vp.x, DY.vp.y, DY.vp.width, DY.vp.height, DY.vp.minDepth, DY.vp.maxDepth, DY.sc.offset.x, DY.sc.offset.y, DY.sc.extent.width, DY.sc.extent.height, cm);
+             k.alpha_func, (unsigned)k.a2c, (unsigned)k.samples, DY.vp.x, DY.vp.y, DY.vp.width, DY.vp.height, DY.vp.minDepth, DY.vp.maxDepth, DY.sc.offset.x, DY.sc.offset.y, DY.sc.extent.width, DY.sc.extent.height, cm);
         // Attribute 0 (the position, as these volume boxes use it): format, stream, and for a direct draw of 16- or 32-bit floats the extent of the vertices of its first 256 vertices / indices
         if (!mesh && d->nattr > 0 && rtl_room()) {
             va_st a = d->attr[0]; uint32_t sd = a.stream < 16 ? d->stream[a.stream].stride : 0; uint64_t base = a.stream < 16 ? d->vbuf[a.stream].address : 0;
@@ -2688,6 +2707,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     }
     g_zpart_d++;
     vka_oq_draw();   // counting samples passed: the pass's first draw (or the first after a report, a reset or a clear) begins an occlusion query
+    vka_rcg_draw();  // a block of a render condition decided on the GPU: conditional rendering begins (again, after a pass restart) before its draw
 
     PT(7);
     if (g_fs_sub) g_sub_drawn = 1;   // (prepass_draw: its depth reached the draw)

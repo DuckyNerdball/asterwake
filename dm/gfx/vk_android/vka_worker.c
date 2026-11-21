@@ -263,8 +263,8 @@ static void qs_step(int have) {   // the parked queues whose waits hold now; wit
     qs_publish();
 }
 static void qs_stats(uint64_t ticket) {
-    static uint64_t p0, w0, r0, f0[QS_NWHY], g0, gw0, gc0, gt0, gn0, pq0, po0, pm0;
-    uint64_t gw, gc, gt, gn; vka_gate_stats(&gw, &gc, &gt, &gn);
+    static uint64_t p0, w0, r0, f0[QS_NWHY], g0, gw0, gc0, gt0, gn0, gi0, pq0, po0, pm0;
+    uint64_t gw, gc, gt, gn, gi; vka_gate_stats(&gw, &gc, &gt, &gn, &gi);
     uint64_t df[QS_NWHY], any = g_qs.n_park - p0 + g_qs.n_gate - g0;
     for (int i = 0; i < QS_NWHY; i++) { df[i] = g_qs.n_force[i] - f0[i]; any += df[i]; }
     if (any) {
@@ -278,11 +278,12 @@ static void qs_stats(uint64_t ticket) {
         { static uint64_t sw0, sc0; uint64_t sw, sc; vka_tex_slot_counts(&sw, &sc);
           VLOG("texture pool table up to present %llu: %llu slots written, %llu of them changed the view a slot held (each a write under parts that may read it)", (unsigned long long)ticket,
                (unsigned long long)(sw - sw0), (unsigned long long)(sc - sc0)); sw0 = sw; sc0 = sc; }
-        if (g_qs.n_gate - g0) VLOG("GPU waits for the CPU up to present %llu: %llu gated (the replay went on, the GPU waited %.2f ms each); opened by their event %llu, by a CPU wait %llu, by their time %llu",
+        if (g_qs.n_gate - g0) VLOG("GPU waits for the CPU up to present %llu: %llu gated (the replay went on; a gate stood %.2f ms from its recording to its opening, %.2f ms of that with the GPU done with the work before it); opened by their event %llu, by a CPU wait %llu, by their time %llu",
                                    (unsigned long long)ticket, (unsigned long long)(g_qs.n_gate - g0), (gw - gw0 + gc - gc0 + gt - gt0) ? (gn - gn0) / 1e6 / (double)(gw - gw0 + gc - gc0 + gt - gt0) : 0.0,
+                                   (gw - gw0 + gc - gc0 + gt - gt0) ? (gi - gi0) / 1e6 / (double)(gw - gw0 + gc - gc0 + gt - gt0) : 0.0,
                                    (unsigned long long)(gw - gw0), (unsigned long long)(gc - gc0), (unsigned long long)(gt - gt0));
     }
-    g0 = g_qs.n_gate; gw0 = gw; gc0 = gc; gt0 = gt; gn0 = gn;
+    g0 = g_qs.n_gate; gw0 = gw; gc0 = gc; gt0 = gt; gn0 = gn; gi0 = gi;
     p0 = g_qs.n_park; w0 = g_qs.n_whole; r0 = g_qs.n_release; memcpy(f0, g_qs.n_force, sizeof f0);
     pq0 = g_qs.n_pass_queued; po0 = g_qs.n_pass_old; pm0 = g_qs.n_pass_mem;
 }

@@ -186,7 +186,7 @@
     <string name="settings_select_a_user">Nutzer auswählen</string>
     <string name="settings_show">Anzeigen</string>
     <string name="settings_show_hide_button">Ein-/Ausblenden-Taste</string>
-    <string name="settings_showing_the_rows_made_for">Zeigt die Zeilen für Tests: Erweiterte Auflösung, Upscaler und Dynamische Auflösung</string>
+    <string name="settings_showing_the_rows_made_for">Zeigt die Zeilen für Tests: Erweiterte Auflösung und Dynamische Auflösung</string>
     <string name="settings_starting">Wird gestartet…</string>
     <string name="settings_storage">Speicher</string>
     <string name="settings_test_builds_shows_sample_tiles">Test-Builds: zeigt Beispielkacheln auf Home, um das Aussehen zu beurteilen</string>
@@ -1368,6 +1368,7 @@
     <string name="prepare_gpu">GPU wird vorbereitet</string>
     <string name="prepare_gpu_handoff">Spiel wird gestartet · Warte auf GPU-Cache</string>
     <string name="prepare_gpu_wait_game">Die GPU-Vorbereitung wird fortgesetzt, sobald du das Spiel schließt</string>
+    <string name="prepare_wait_play">ein Spiel läuft: die Vorbereitung geht von selbst weiter, wenn das Spiel geschlossen wird</string>
     <string name="prepare_gpu_failed">Die optionale GPU-Vorbereitung wurde nicht abgeschlossen. Du kannst jetzt spielen oder die Vorbereitung erneut versuchen.</string>
     <string name="err_imported_pack_mismatch">Dieses Paket passt nicht zur importierten Version und ihren Modulen. Bereite diesen Dump erneut vor.</string>
     <string name="prepare_imported_changed">Der importierte Build hat sich geändert. Füge diesen Dump erneut hinzu.</string>

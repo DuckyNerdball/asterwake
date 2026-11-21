@@ -33,6 +33,16 @@ def rows(text):
     return [list(map(int, line.split())) for line in text.strip().splitlines()]
 
 
+class UpscalerStretch(unittest.TestCase):
+    def test_every_game_sends_the_present_scaling(self):
+        """GameUpscaler.lines (Android-only, not on the JVM) must send the choice's DM_VK_PRESENT_SCALE for games without the DLSS stand-in too: without it the host
+        stretched the window to the screen bilinear under SGSR 1 (DM_VK_FSR and DM_VK_PRESENT_NEAREST have no SGSR 1)"""
+        src = (JAVA / 'GameUpscaler.java').read_text(encoding='utf-8')
+        body = src[src.index('static List<String> lines(Context c, String titleId)'):]
+        body = body[:body.index('\n    }\n')]
+        self.assertIn('DlssTune.presentScaleLine(m)', body.split('if (Prefs.dlssGame(titleId))', 1)[1])
+
+
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class PanelJvm(unittest.TestCase):
     def compiled(self, d):

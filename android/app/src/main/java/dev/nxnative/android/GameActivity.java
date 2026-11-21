@@ -94,8 +94,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private volatile AudioDeviceCallback route;
     private boolean routeReady;
 
+    private boolean movedToTop;   // this instance only handed its start to the top screen (ThorLowerScreen.moveToTop): nothing of its own to release
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (saved == null && ThorLowerScreen.moveToTop(this)) { movedToTop = true; return; }   // the Thor: started on the lower screen, the game starts on the top one instead
         fitOrientation();
         setShowWhenLocked(true);
         setTurnScreenOn(true);
@@ -593,7 +596,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String lang = GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
         if (lang != null) env.add(lang);
         env.addAll(Users.env(this));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
-        if (ThorProfile.tuned(this, id)) ThorProfile.addDefaults(env);
+        if (ThorProfile.tuned(this, id)) ThorProfile.addOotDefaults(env, Prefs.fullVegetation(this, id));
         else if (ThorProfile.kirbyTuned(this, id)) ThorProfile.addKirbyDefaults(this, id, env);
         return gpuNote;
     }
@@ -1111,6 +1114,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * The game itself is left as it is: onStop has suspended it
      */
     @Override protected void onDestroy() {
+        if (movedToTop) { super.onDestroy(); return; }   // the static GPU lease and the screens' owners may already be the new instance's
         releaseUnstartedGpu();
         if (layer != null) { layer.stop(); layer = null; }
         TextInput.gone(this);
@@ -1481,6 +1485,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        ThorLowerScreen.keepOnTop(this);   // the Thor: the game moved to the lower screen is sent back to the top one
         fitOrientation();   // a fold or an unfold changes the display: the other screen may want the other answer
         if (started) Native.motionRotation(getDisplay().getRotation());
     }

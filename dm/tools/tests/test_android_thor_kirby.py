@@ -70,6 +70,13 @@ class Fixture {
         Prefs.in.put("ndsr_choice2",2); check(mode(c,k)==2);
         Prefs.in.put("ndsr_choice2"+k,3); check(mode(c,k)==3);
         java.util.List<String> e = new java.util.ArrayList<>();
+        for (boolean full : new boolean[]{true, false}) {
+            e.clear(); ThorProfile.addOotDefaults(e,full);
+            check(!e.contains("DM_VK_OCCLUSION=0"));
+            check(e.contains("DM_OOT_FOLIAGE_DISTANCE=35") == !full);
+            check(e.contains("DM_OOT_LOD_SCALE=0.3") == !full);
+        }
+        e.clear();
         ThorProfile.addKirbyDefaults(c,k,e);
         check(e.containsAll(java.util.Arrays.asList("DM_VK_CHUNK=96","DM_VK_GPL=0",
               "DM_FPS_LIMIT=30","DM_MEM_FILEBACK_KINDS=shader,texture")));
@@ -88,3 +95,22 @@ class Fixture {
             file.write_text(src)
             subprocess.run(['javac', file], cwd=tmp, check=True)
             subprocess.run(['java', '-cp', tmp, 'Fixture'], cwd=tmp, check=True)
+
+    def test_only_the_thor_lower_screen_moves_to_the_top(self):
+        lower = (JAVA / 'ThorLowerScreen.java').read_text()
+        names = lower[lower.index('    private static final String MODEL'):lower.index('    private static final String TOP')]
+        rule = lower[lower.index('    static boolean lowerScreen('):lower.index('    private static boolean onLowerScreen(')]
+        src = 'class Display { static final int DEFAULT_DISPLAY = 0; }\nclass Lower {\n' + names + rule + '''
+    static void check(boolean b) { if (!b) throw new AssertionError(); }
+    public static void main(String[] args) {
+        check(lowerScreen("AYN Thor", 4, "Screen-2"));
+        check(!lowerScreen("AYN Thor", 0, "Screen-2"));
+        check(!lowerScreen("AYN Thor", 5, "HDMI Screen"));
+        check(!lowerScreen("Pixel 8", 4, "Screen-2"));
+    }
+}'''
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / 'Lower.java'
+            file.write_text(src)
+            subprocess.run(['javac', file], cwd=tmp, check=True)
+            subprocess.run(['java', '-cp', tmp, 'Lower'], cwd=tmp, check=True)

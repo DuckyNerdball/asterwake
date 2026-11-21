@@ -395,7 +395,7 @@ final class Prefs {
     }
     /**
      * Tester rows (Settings › Help › Tester settings, off by default): the launcher rows that only testers need. For a game with Resolution presets they are the Advanced choice with
-     * its Window and 3D scene rows, the Upscaler and the Dynamic resolution slider (simpleRes); a player sees Resolution's presets alone. What is stored keeps applying either way
+     * its Window and 3D scene rows and the Dynamic resolution slider (simpleRes); a player sees Resolution's presets alone (and the Upscaler, which every game shows). What is stored keeps applying either way
      */
     static boolean testerRows(Context c) { return of(c).getBoolean("tester_rows", false); }
     static void testerRows(Context c, boolean on) { of(c).edit().putBoolean("tester_rows", on).commit(); }

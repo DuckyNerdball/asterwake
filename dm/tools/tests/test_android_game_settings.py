@@ -93,6 +93,16 @@ class GameSettingsPage(unittest.TestCase):
         for env, icon in (('DM_OOT_MAX_RESOLUTION', '🔭'), ('DM_OOT_TEXTURE_POOL_X2', '🧠'), ('DM_OOT_FPS_UNLOCK', '⏩')): self.assertIn(icon, self.gs, env)
         self.assertNotIn('"Default · "', (SRC / 'PadMapUi.java').read_text(encoding='utf-8'), 'Button mapping never reads Default · Default')
 
+    def test_upscaler_for_every_game(self):   # a game with Resolution presets (Ocarina of Time) has the Upscaler too, not only testers (Prefs.simpleRes hides the resolution rows alone)
+        code = lambda s: re.sub(r'//.*', '', s)
+        rows = self.gs.split('renderRows(a, g, prof, picture, again);')[1].split('v -> display(a, g, again)')[0]
+        self.assertIn('Recommend.UPSCALER', rows)
+        self.assertNotRegex(code(rows), r'\bsimple\b', 'Game settings: the Upscaler rows hang on simpleRes again')
+        sp = (SRC / 'SidePanel.java').read_text(encoding='utf-8')
+        for call in ('GameUpscaler.rows(act, game(), box);', 'GameUpscaler.screenRows(act, game(), box);'):
+            gate = code(sp.split(call)[0].rstrip().rsplit('\n', 1)[1])
+            self.assertNotRegex(gate, r'\bsimple|simpleRes', f'the in-game panel: {call} hangs on simpleRes again')
+
     def test_option_descriptions_for_players(self):   # game.tsv option rows: plain sentences for the player, no developer wording
         rows = [l.split('\t') for p in sorted((REPO / 'dm/games').glob('*/game.tsv')) for l in p.read_text(encoding='utf-8').splitlines() if l.startswith('option\t')]
         self.assertGreater(len(rows), 2)

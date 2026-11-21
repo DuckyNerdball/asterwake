@@ -201,7 +201,7 @@
     <string name="settings_select_a_user">Select a user</string>
     <string name="settings_show">Show</string>
     <string name="settings_show_hide_button">Show / hide button</string>
-    <string name="settings_showing_the_rows_made_for">Showing the rows made for testing: Advanced resolution, Upscaler and Dynamic resolution</string>
+    <string name="settings_showing_the_rows_made_for">Showing the rows made for testing: Advanced resolution and Dynamic resolution</string>
     <string name="settings_starting">Starting…</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_test_builds_shows_sample_tiles">Test builds: shows sample tiles on Home to judge the look</string>
@@ -1468,5 +1468,6 @@
     <string name="pipelines_unsaved">Pipelines ready · cache save failed</string>
     <string name="prepare_gpu_handoff">Starting game · waiting for the GPU cache</string>
     <string name="prepare_gpu_wait_game">GPU preparation will continue after the game closes</string>
+    <string name="prepare_wait_play">a game is being played: preparing goes on by itself when the game closes</string>
     <string name="prepare_gpu_failed">Optional GPU preparation did not finish. You can play now or retry it.</string>
 </resources>

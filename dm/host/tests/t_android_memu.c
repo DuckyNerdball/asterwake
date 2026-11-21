@@ -7,6 +7,7 @@
 #include "../../gfx/vk_android/vka_memu_spv.h"
 #include "../../gfx/vk_android/vka_memu_abi.h"
 #include "../../gfx/vk_android/vka_memu_order.h"
+#include "../../gfx/vk_android/vka_memu_size.h"
 #include "../../gfx/vk_android/vka_spvpatch.h"
 #include "../../gfx/vk_android/vka_shlib.h"
 #include "memu/memu_fixtures.h"
@@ -40,12 +41,12 @@ static void dump(const char *tag, const char *kind, const uint32_t *w, size_t n)
     char p[1024]; snprintf(p, sizeof p, "%s/%s.%s.spv", g_out, tag, kind);
     FILE *f = fopen(p, "wb"); if (f) { fwrite(w, 4, n, f); fclose(f); }
 }
-static int convert(const uint32_t *w, size_t nw, int gl, const char *tag, vka_memu_layout *L) {
+static int convert1(const uint32_t *w, size_t nw, int gl, int soa, const char *tag, vka_memu_layout *L) {
     char err[256]; size_t fn = 0; uint32_t *fz = vka_spv_spec_freeze(w, nw, 0, (uint32_t)gl, &fn);
     const uint32_t *src = fz ? fz : w; size_t sn = fz ? fn : nw;
     if (!vka_memu_layout_of(src, sn, L, err, sizeof err)) { printf("  %s: layout refused: %s\n", tag, err); free(fz); return 0; }
-    size_t on = 0; uint32_t *o = vka_memu_cs(src, sn, &on, err, sizeof err);
-    int ok = o != NULL, out = g_out && !gl;
+    size_t on = 0; uint32_t *o = vka_memu_cs(src, sn, soa, &on, err, sizeof err);
+    int ok = o != NULL, out = g_out && !gl && !soa;
     if (out) dump(tag, "in", src, sn);
     if (o && out) dump(tag, "cs", o, on);
     CHECK(o, "%s: converted (%s)", tag, err);
@@ -59,12 +60,42 @@ static int convert(const uint32_t *w, size_t nw, int gl, const char *tag, vka_me
         free(o);
     }
     if (ok && !L->task) {
-        uint32_t *v = vka_memu_vs(L, &on, err, sizeof err);
+        uint32_t *v = vka_memu_vs(L, soa, &on, err, sizeof err);
         CHECK(v, "%s: vertex shader made (%s)", tag, err);
         if (v) { char t2[200]; snprintf(t2, sizeof t2, "%s_vs", tag); ok = validate(v, on, t2); CHECK(ok, "%s: vertex shader valid", tag); if (out) dump(tag, "vs", v, on); free(v); }
     }
     free(fz);
     return ok;
+}
+// Both vertex orders (DM_VK_MESH_EMU_SOA 0 and 1)
+static int convert(const uint32_t *w, size_t nw, int gl, const char *tag, vka_memu_layout *L) {
+    char t2[200]; snprintf(t2, sizeof t2, "%s_soa", tag);
+    int a = convert1(w, nw, gl, 0, tag, L), b = convert1(w, nw, gl, 1, t2, L);
+    return a && b;
+}
+
+// Where the compute form stores a vertex's words and where the vertex shader reads them (vka_memu_spv.h, the helpers both generators are built on), in both vertex
+// orders: for every slot, vertex and word of a layout the read finds the word stored, and a slot's stores fill its vertex region exactly once (nothing past it, where an
+// expanded draw's primitives are, no two words on one place). Slots: an indexed draw's vertex region starts at any multiple of vw (memu_common.glsl place), an expanded
+// draw's slot at a multiple of the slot
+static void t_vaddr(const vka_memu_layout *L, const char *tag) {
+    uint32_t region = L->max_v * L->vw, sw = L->indexed ? region : region + L->max_p * L->pw;
+    uint8_t *seen = calloc(region, 1); if (!seen) return;
+    const uint32_t bases[] = {0, 7, 1000003, 4000037};   // (in vw units: also bases that are no multiple of the region)
+    for (int soa = 0; soa < 2; soa++) for (int bi = 0; bi < 4; bi++) for (uint32_t wg = 0; wg < 3; wg++) {
+        uint32_t slot = L->indexed ? bases[bi] * L->vw + wg * region : (bases[bi] + wg) * sw;
+        int bad = 0; memset(seen, 0, region);
+        for (uint32_t v = 0; v < L->max_v; v++) for (uint32_t w = 0; w < L->vw; w++) {
+            uint32_t a = vka_memu_vword(L, soa, slot, v, w);
+            if (a < slot || a - slot >= region || seen[a - slot]++) bad++;
+            if (L->indexed && vka_memu_vread(L, soa, vka_memu_vindex(L, soa, slot, v), w) != a) bad++;
+        }
+        CHECK(!bad, "%s: vertex words placed and found again (soa %d, slot %u): %d wrong", tag, soa, slot, bad);
+    }
+    free(seen);
+    // the indices fit: OoT's arena limit (256 MiB) and the device's limit; an arena too large for them falls back to the vertex-major order
+    CHECK(vka_memu_soa_fits(L, 256u << 18, 0xffffffffu), "%s: component-major indices of a 256 MiB arena fit", tag);
+    if (L->indexed) CHECK(!vka_memu_soa_fits(L, 0xffffffffu, 0xffffffffu) && !vka_memu_soa_fits(L, 256u << 18, 0xffffffu), "%s: indices past 32 bits or the device's limit do not", tag);
 }
 
 // A batch's entries matched to the draws replayed (vka_memu_order.h): a record met twice in one look-ahead (one command list called for the depth prepass, then for
@@ -99,6 +130,26 @@ static void t_order(void) {
     // full
     vka_memu_order_reset(&o); for (int i = 0; i < VKA_MEMU_ORDER_MAX; i++) vka_memu_order_add(&o, a);
     CHECK(vka_memu_order_add(&o, b) == -1 && o.n == VKA_MEMU_ORDER_MAX, "a full batch takes no more");
+    // Render conditions crossed (DM_VK_MESH_EMU_COND): what the look-ahead knows of each mode, as the replay decides it (OP_RENDER_COND)
+    CHECK(vka_memu_cond_of(2) == VKA_MEMU_COND_DRAW && vka_memu_cond_of(3) == VKA_MEMU_COND_SKIP && vka_memu_cond_of(4) == VKA_MEMU_COND_DRAW, "SetRenderEnable is known ahead");
+    CHECK(vka_memu_cond_of(0) == VKA_MEMU_COND_MAYBE && vka_memu_cond_of(1) == VKA_MEMU_COND_MAYBE && vka_memu_cond_of(-1) == VKA_MEMU_COND_MAYBE, "a condition on counters is not");
+    // a, b prepared under a condition not known ahead, then a met again after it: the condition skips the first a, which takes its entry (vka_memu_cskip), so the
+    // second meeting of a draws its own entry, not the skipped one's
+    vka_memu_order_reset(&o); vka_memu_order_add(&o, a); vka_memu_order_add(&o, b); vka_memu_order_add(&o, a);
+    CHECK(vka_memu_order_take(&o, a) == 0 && vka_memu_order_take(&o, b) == 1 && vka_memu_order_take(&o, a) == 2, "a skipped draw's entry taken: the later meeting gets entry 2");
+}
+
+// The arena sized ahead (vka_memu_size.h): 1.5 times what the slot asked for, in whole MiB, within the start size and the per-arena limit; a persisted hint counts as
+// demand; a slot that asks little keeps the start size; demand rises at once and falls slowly
+static void t_size(void) {
+    const uint32_t MB = 262144, start = 16 * MB, maxw = 256 * MB;
+    CHECK(vka_memu_size_want(0, 0, start, maxw) == start && vka_memu_size_want(2 * MB, 0, start, maxw) == start, "a small submission gets the start size, not more");
+    CHECK(vka_memu_size_want(36 * MB, 0, start, maxw) == 54 * MB, "36 MiB asked: 54 MiB (%u)", vka_memu_size_want(36 * MB, 0, start, maxw) / MB);
+    CHECK(vka_memu_size_want(17 * MB + MB / 5, 0, start, maxw) == 26 * MB, "17.2 MiB asked: 26 MiB, whole MiB up (%u)", vka_memu_size_want(17 * MB + MB / 5, 0, start, maxw) / MB);
+    CHECK(vka_memu_size_want(200 * MB, 0, start, maxw) == maxw && vka_memu_size_want(0, 0, 300 * MB, maxw) == maxw, "never past DM_VK_MESH_EMU_MB");
+    CHECK(vka_memu_size_want(4 * MB, 40 * MB, start, maxw) == 60 * MB && vka_memu_size_want(40 * MB, 4 * MB, start, maxw) == 60 * MB, "a persisted hint is honoured as demand");
+    uint64_t d = vka_memu_size_seen(0, 30 * MB);
+    CHECK(d == 30 * MB && vka_memu_size_seen(d, 10 * MB) < d && vka_memu_size_seen(d, 10 * MB) > 29 * MB, "demand rises at once, falls slowly");
 }
 
 // A generated vertex shader against a pixel shader (vka_memu_vs_feeds' parts): the locations each writes and reads. Every pixel shader input must be a vertex output
@@ -116,8 +167,11 @@ static void t_feeds(void) {
 int main(void) {
     g_val = system("spirv-val --version >/dev/null 2>&1") == 0;
     t_order();
+    t_size();
     t_feeds();
     char err[256]; vka_memu_layout L; size_t on;
+    if (vka_memu_layout_of(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_tri");
+    if (vka_memu_layout_of(MEMU_MESH_PTS, sizeof MEMU_MESH_PTS / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_pts");
     // The layouts
     CHECK(vka_memu_layout_of(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &L, err, sizeof err), "triangle mesh layout (%s)", err);
     CHECK(!L.task && L.max_v == 64 && L.max_p == 126 && !L.points && L.nvloc == 2 && L.vloc[0] == 0 && L.vloc[1] == 2 && !L.nploc && L.vw == 12 && L.indexed && L.payload_words == 8 && L.threads == 32,
@@ -136,10 +190,21 @@ int main(void) {
     convert(MEMU_MESH_PTS, sizeof MEMU_MESH_PTS / 4, 0, "mesh_pts", &L);
     convert(MEMU_TASK, sizeof MEMU_TASK / 4, 0, "task", &L);
     {   // the converted triangle mesh stores every word of its outputs into the arena: 4 (position) + 1 (z again) + 4 (location 0) + 1 (location 2's component) + 3 (indices)
-        size_t n; uint32_t *o = vka_memu_cs(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &n, err, sizeof err);
+        size_t n; uint32_t *o = vka_memu_cs(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, 0, &n, err, sizeof err);
         CHECK(o && count_op(o, n, 62) >= 13, "13 word stores into the arena at least (%d stores)", o ? count_op(o, n, 62) : -1);
-        int bind = 0; for (size_t i = 5; o && i < n; i += o[i] >> 16) if ((o[i] & 0xffff) == 71 && o[i + 2] == 33 && (o[i + 3] == VKA_MEMU_ARENA_BINDING || o[i + 3] == VKA_MEMU_REC_BINDING)) bind++;
-        CHECK(bind == 2, "the arena and the records bound at VKA_MEMU_ARENA_BINDING / _REC_BINDING");
+        int bind = 0; for (size_t i = 5; o && i < n; i += o[i] >> 16) if ((o[i] & 0xffff) == 71 && o[i + 2] == 33 && (o[i + 3] == VKA_MEMU_ARENA_BINDING || o[i + 3] == VKA_MEMU_REC_BINDING || o[i + 3] == VKA_MEMU_CTL_BINDING)) bind++;
+        CHECK(bind == 3, "the arena, the records and the control words bound at VKA_MEMU_ARENA_BINDING / _REC_BINDING / _CTL_BINDING");
+        CHECK(o && count_op(o, n, 234) == 1, "one OpAtomicIAdd: the workgroup count of the statistics (%d)", o ? count_op(o, n, 234) : -1);
+        {   // added once a draw (its first workgroup), the draw's count: the atomic's value is no constant (a constant 1 would be once a workgroup)
+            int one = 0; for (size_t i = 5; o && i < n; i += o[i] >> 16) if ((o[i] & 0xffff) == 234) { uint32_t v = o[i + 6]; for (size_t j = 5; j < i; j += o[j] >> 16) one |= (o[j] & 0xffff) == 43 && o[j + 2] == v; }
+            CHECK(!one, "the workgroup count adds the draw's workgroups, not 1 a workgroup");
+        }
+        // the search: 17 steps, each one a selection on the tasks left (DM_VK_MESH_EMU_SEARCH), so at least 17 more merges than the task module's own
+        CHECK(o && count_op(o, n, 247) >= 17, "the search's 17 guarded steps (%d selection merges)", o ? count_op(o, n, 247) : -1);
+        int shl0 = o ? count_op(o, n, 196) : -1;
+        size_t n1; uint32_t *o1 = vka_memu_cs(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, 1, &n1, err, sizeof err);
+        CHECK(o1 && count_op(o1, n1, 196) == shl0 + 1 && count_op(o1, n1, 62) == count_op(o, n, 62), "component-major: the index bias shifted (vka_memu_vindex), as many stores");
+        free(o1);
         // position invariance: each floating-point result NoContraction, once (the fixture's OpFMul, and its OpFAdd that already was)
         CHECK(o && count_dec(o, n, 42) == 2, "the OpFMul and the OpFAdd NoContraction, each once (%d)", o ? count_dec(o, n, 42) : -1);
         free(o);
@@ -173,6 +238,7 @@ int main(void) {
                     if (!vka_memu_layout_of(w, nb / 4, &L2, e2, sizeof e2)) { refused++; if (refused <= 8) printf("  %s refused: %s\n", tag, e2); break; }
                     if (!gl) { if (ts) nt++; else { nm++; nidx += L2.indexed; npts += L2.points; nprim += L2.nploc > 0; } }
                     if (!convert(w, nb / 4, gl, gl ? t2 : tag, &L2)) bad++;
+                    if (!gl && ms) t_vaddr(&L2, tag);
                 }
             }
             free(w);

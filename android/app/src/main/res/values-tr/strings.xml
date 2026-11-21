@@ -186,7 +186,7 @@
     <string name="settings_select_a_user">Kullanıcı seç</string>
     <string name="settings_show">Göster</string>
     <string name="settings_show_hide_button">Göster / gizle düğmesi</string>
-    <string name="settings_showing_the_rows_made_for">Test için yapılmış satırlar gösteriliyor: Gelişmiş çözünürlük, Yükseltici ve Dinamik çözünürlük</string>
+    <string name="settings_showing_the_rows_made_for">Test için yapılmış satırlar gösteriliyor: Gelişmiş çözünürlük ve Dinamik çözünürlük</string>
     <string name="settings_starting">Başlatılıyor…</string>
     <string name="settings_storage">Depolama</string>
     <string name="settings_test_builds_shows_sample_tiles">Test sürümleri: görünümü değerlendirmek için Ana ekranda örnek kutucuklar gösterir</string>
@@ -1368,6 +1368,7 @@
     <string name="prepare_gpu">GPU hazırlanıyor</string>
     <string name="prepare_gpu_handoff">Oyun başlatılıyor · GPU önbelleğinin serbest kalması bekleniyor</string>
     <string name="prepare_gpu_wait_game">Oyun kapatıldığında GPU hazırlığı devam edecek</string>
+    <string name="prepare_wait_play">bir oyun oynanıyor: oyun kapatıldığında hazırlık kendiliğinden devam edecek</string>
     <string name="prepare_gpu_failed">İsteğe bağlı GPU hazırlığı tamamlanmadı. Şimdi oynayabilir veya yeniden deneyebilirsiniz.</string>
     <string name="err_imported_pack_mismatch">Bu paket, içe aktarılan sürüm ve bileşenleriyle eşleşmiyor. Bu dökümü yeniden hazırlayın.</string>
     <string name="prepare_imported_changed">İçe aktarılan derleme değişti. Bu dökümü yeniden ekleyin.</string>

@@ -10,7 +10,8 @@ import java.io.File;
  * ondemand &lt;dump 0|1&gt;                                                → the on-demand row's text, then a tab and the note (ShaderState.onDemandText, onDemandNote)
  * writable &lt;pack&gt; &lt;temp|-&gt;                                          → "writable true|false" (ShaderLibs.layerWritable)
  * import &lt;lib&gt; &lt;title ID&gt; &lt;current&gt; &lt;abi&gt; &lt;compat|-&gt; &lt;inputs|-&gt;     → "import ok v-&lt;V&gt;" or "import &lt;why not&gt;" (ShaderLibs.importProblem)
- * legacy &lt;dump 0|1&gt;                                                  → ShaderLibs.legacyWarning
+ * declined &lt;pack&gt; &lt;playing lib|-&gt; &lt;current&gt;                          → "declined true|false" (ShaderLibs.sampleDeclined)
+ * legacy &lt;dump 0|1&gt;                                                → ShaderLibs.legacyWarning
  * </pre>
  */
 public final class ShaderStateJvmTest {
@@ -35,6 +36,9 @@ public final class ShaderStateJvmTest {
                 System.out.println("import " + (why == null ? "ok v-" + h.vkChain : why));
                 break;
             }
+            case "declined":
+                System.out.println("declined " + ShaderLibs.sampleDeclined(new File(a[1]), a[2].equals("-") ? null : new File(a[2]), a[3]));
+                break;
             case "legacy":
                 System.out.println(ShaderLibs.legacyWarning(a[1].equals("1")));
                 break;

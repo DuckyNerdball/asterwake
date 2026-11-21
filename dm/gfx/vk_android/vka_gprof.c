@@ -18,7 +18,7 @@
 
 enum { NQ = 8192, DESC = 96 };   // NQ: room for DM_VK_GPUPROF_SPLIT=1 over a frame of ~4,000 draws
 enum { NK = 4 };
-typedef struct { char k; uint64_t key, pkey; uint32_t n; uint64_t work; } gp_key;   // k: 'v' vertex draw, 'm' mesh draw, 'c' dispatch
+typedef struct { char k; uint64_t key, pkey; uint32_t n; uint64_t work; const volatile uint32_t *cnt; } gp_key;   // k: 'v' vertex draw, 'm' mesh draw, 'c' dispatch; cnt: its work, read at the report
 typedef struct { uint32_t nv, nm, nc, nk; gp_key key[NK]; } gp_what;
 typedef struct { const char *file; int line; int kind; uint64_t draws, passes, ops; char desc[DESC]; gp_what w; } gp_mark;   // kind: 0 barrier, 1 submission start, 2 part start, 3 commit
 static gp_mark g_m[NQ]; static int g_n;
@@ -39,13 +39,20 @@ void vka_gp_note(char k, uint64_t key, uint64_t pkey, uint64_t work) {
     if (i == g_w.nk) { if (g_w.nk == NK) return; g_w.key[g_w.nk++] = (gp_key){k, key, pkey, 0, 0}; }
     g_w.key[i].n++; g_w.key[i].work += work;
 }
+// A task or mesh dispatch through compute: its workgroups are decided on the GPU, so the note keeps where the count will be (cnt, vka_memu_prof_word; NULL none).
+// A key noted more than once in a step shows its first dispatch's count
+void vka_gp_note_wg(uint64_t key, const volatile uint32_t *cnt) {
+    if (!vka_gp_active) return;
+    vka_gp_note('m', key, 0, 0);
+    for (uint32_t i = 0; i < g_w.nk; i++) if (g_w.key[i].k == 'm' && g_w.key[i].key == key && g_w.key[i].n == 1) g_w.key[i].cnt = cnt;
+}
 static void what_str(const gp_what *w, char *o, size_t on) {
     size_t n = (size_t)snprintf(o, on, "; %uv %um %uc", w->nv, w->nm, w->nc);
     gp_key k[NK]; memcpy(k, w->key, sizeof k);
     for (uint32_t a = 0; a < w->nk; a++) for (uint32_t b = a + 1; b < w->nk; b++) if (k[b].n > k[a].n) { gp_key t = k[a]; k[a] = k[b]; k[b] = t; }
     for (uint32_t a = 0; a < w->nk && a < 2 && n < on; a++)
         n += (size_t)snprintf(o + n, on - n, " %c %016llx/%016llx x%u (%llu %s)", k[a].k, (unsigned long long)k[a].key, (unsigned long long)k[a].pkey, k[a].n,
-                              (unsigned long long)k[a].work, k[a].k == 'v' ? "vertices" : "workgroups");
+                              (unsigned long long)(k[a].cnt ? *k[a].cnt : k[a].work), k[a].k == 'v' ? "vertices" : "workgroups");
     if (w->nk == NK && n < on) snprintf(o + n, on - n, " +more");
 }
 

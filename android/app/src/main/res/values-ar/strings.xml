@@ -186,7 +186,7 @@
     <string name="settings_select_a_user">اختر مستخدمًا</string>
     <string name="settings_show">إظهار</string>
     <string name="settings_show_hide_button">زر الإظهار / الإخفاء</string>
-    <string name="settings_showing_the_rows_made_for">عرض الصفوف المخصصة للاختبار: الدقة المتقدمة ومكبّر الدقة والدقة الديناميكية</string>
+    <string name="settings_showing_the_rows_made_for">عرض الصفوف المخصصة للاختبار: الدقة المتقدمة والدقة الديناميكية</string>
     <string name="settings_starting">جارٍ البدء…</string>
     <string name="settings_storage">التخزين</string>
     <string name="settings_test_builds_shows_sample_tiles">إصدارات الاختبار: تعرض بطاقات تجريبية في الرئيسية لتقييم الشكل</string>
@@ -1396,6 +1396,7 @@
     <string name="prepare_gpu">جارٍ تجهيز معالج الرسوميات</string>
     <string name="prepare_gpu_handoff">جارٍ بدء اللعبة · بانتظار إتاحة ذاكرة التخزين المؤقت لمعالج الرسوميات</string>
     <string name="prepare_gpu_wait_game">سيُستأنف تجهيز معالج الرسوميات بعد إغلاق اللعبة</string>
+    <string name="prepare_wait_play">تُلعب لعبة الآن: سيستمر التجهيز تلقائيًا عند إغلاق اللعبة</string>
     <string name="prepare_gpu_failed">لم يكتمل التجهيز الاختياري لمعالج الرسوميات. يمكنك اللعب الآن أو إعادة المحاولة.</string>
     <string name="err_imported_pack_mismatch">لا تطابق هذه الحزمة الإصدار المستورد ووحداته. جهّز هذا التفريغ مرة أخرى.</string>
     <string name="prepare_imported_changed">تغيّر الإصدار المستورد. أضِف هذا التفريغ مرة أخرى.</string>

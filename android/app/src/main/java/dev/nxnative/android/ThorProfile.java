@@ -54,15 +54,16 @@ final class ThorProfile {
         if (!Prefs.of(c).contains("fps_cap") && !Prefs.of(c).contains(Prefs.gameKey("fps_cap", title)))
             env.add("DM_FPS_LIMIT=30");
     }
-    static void addDefaults(List<String> env) {
+    static void addOotDefaults(List<String> env, boolean fullVegetation) {
         env.add("DM_VK_PROFILE_EDITS=1");
         env.add("DM_VK_MESH_PAYLOAD_DIRECT=1");
-        env.add("DM_VK_OCCLUSION=0");
         env.add("DM_VK_PREWARM=1");
         env.add("DM_VK_PSO_SLOTS=1");
         env.add("DM_MEM_FILEBACK_KINDS=shader,texture");
-        env.add("DM_OOT_FOLIAGE_DISTANCE=35");
-        env.add("DM_OOT_LOD_SCALE=0.3");
+        if (!fullVegetation) {
+            env.add("DM_OOT_FOLIAGE_DISTANCE=35");
+            env.add("DM_OOT_LOD_SCALE=0.3");
+        }
     }
     private ThorProfile() {}
 }

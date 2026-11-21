@@ -78,6 +78,16 @@ int main(void) {
     CHECK(vkpg_spec_ok(11645, 65530, 50) && vkpg_spec_ok(32764, 65530, 50), "speculative compiles start under half of the limit (a compile adds up to 28,000 maps: 43 %%)");
     CHECK(!vkpg_spec_ok(32765, 65530, 50) && !vkpg_spec_ok(57807, 65530, 50) && !vkpg_spec_ok(66276, 65530, 50) && !vkpg_spec_ok(11645, 65530, 10), "and not from half of it on (#338 ran prewarm on at 57,807 and 64,529)");
     CHECK(vkpg_spec_ok(-1, 65530, 50) && vkpg_spec_ok(60000, 0, 50) && vkpg_spec_ok(60000, -1, 50) && vkpg_spec_ok(60000, 65530, 0), "an unknown count or limit holds nothing");
+    CHECK(vkpg_spec_mode(32764, 65530, 50, 1) == 2 && vkpg_spec_mode(32764, 65530, 50, 0) == 2 && vkpg_spec_mode(-1, 65530, 50, 0) == 2 && vkpg_spec_mode(60000, 65530, 0, 0) == 2,
+          "under the share (or with it unknown or off) a speculative build compiles as usual");
+    CHECK(vkpg_spec_mode(32929, 65530, 50, 1) == 1 && vkpg_spec_mode(43485, 65530, 50, 1) == 1 && vkpg_spec_mode(49146, 65530, 50, 1) == 1,
+          "over it, up to the maps' budget, it is made from the driver's cache alone (Kirby Air Riders: held at 32,929, its 5,255 keys end at 43,485)");
+    CHECK(vkpg_spec_mode(49148, 65530, 50, 1) == 0 && vkpg_spec_mode(57807, 65530, 50, 1) == 0 && vkpg_spec_mode(32929, 65530, 50, 0) == 0,
+          "at the budget (75 %%) and above it waits, as it does over the share with no way to ask the cache alone");
+    {   uint64_t s = 1000000000ull, ms = 1000000ull;   // a hold that began at 1 s
+        CHECK(!vkpg_spec_stalled(0, 900 * s) && !vkpg_spec_stalled(s, s) && !vkpg_spec_stalled(s, s + 13000 * ms), "no hold, or one as long as a long compile (13 s), is not the end of the prewarm");
+        CHECK(!vkpg_spec_stalled(s, s + (VKPG_SPEC_STALL_MS - 1) * ms) && vkpg_spec_stalled(s, s + VKPG_SPEC_STALL_MS * ms) && vkpg_spec_stalled(s, 700 * s), "a hold of 30 s or more is reported as its end (Kirby Air Riders stood at 86 %% for 11 minutes)");
+    }
     // The default cap by driver
     CHECK(vkpg_cap_default(1) == 1 && vkpg_cap_default(0) == VKPG_CAP, "one compile at a time on Turnip, the cap elsewhere");
     CHECK(vkpg_slots(6430, 10616, 65530, vkpg_cap_default(1)) == 1, "Turnip with memory and maps to spare: still one");

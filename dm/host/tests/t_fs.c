@@ -445,6 +445,24 @@ int main(void) {
         g_test_users = 1;
     }
 
+    printf("⑩ a leftover .new this process cannot delete (its folders belong to another user: a save copied in over adb)\n");
+    if (geteuid()) {   // (root deletes it anyway: nothing to check)
+        char neu[1100], sub[1200], f[1300], cmd2[2600]; int nf2 = g_nfail;
+        snprintf(neu, sizeof neu, "%s.new", save); snprintf(sub, sizeof sub, "%s/sub", neu); snprintf(f, sizeof f, "%s/f", sub);
+        snprintf(p, sizeof p, "%s/a", save);
+        // at mount: the session before could not clear the version its commit swapped out
+        g_nmnt = 0; mkdir(neu, 0755); mkdir(sub, 0755); put(f, "foreign"); chmod(sub, 0555);
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && !g_mnt[0].ro && g_nfail == nf2, "the save still mounts writable, with no failure notice");
+        CHECK(access(neu, F_OK) != 0, "the leftover no longer holds the .new name");
+        CHECK(write_save("save:/a", "after") == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "after"), "a write commits (a = after)");
+        // at a commit: the same leftover appears while the save is mounted
+        mkdir(neu, 0755); mkdir(sub, 0755); put(f, "foreign"); chmod(sub, 0555);
+        CHECK(write_save("save:/a", "again") == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "again"), "a commit that finds one goes through (a = again)");
+        CHECK(access(neu, F_OK) != 0, "and leaves no .new behind");
+        snprintf(cmd2, sizeof cmd2, "chmod -R u+w '%s'.new.stale-* 2>/dev/null; ls -d '%s'.new.stale-* >/dev/null 2>&1", save, save);
+        CHECK(system(cmd2) == 0, "the leftovers are kept beside the save as .new.stale-<n>");
+    }
+
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
     printf("== %d checks, %d failed ==\n", checks, fails);
     return fails != 0;

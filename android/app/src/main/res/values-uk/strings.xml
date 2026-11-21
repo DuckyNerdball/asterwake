@@ -197,7 +197,7 @@
     <string name="settings_select_a_user">Оберіть користувача</string>
     <string name="settings_show">Показати</string>
     <string name="settings_show_hide_button">Кнопка показу / приховування</string>
-    <string name="settings_showing_the_rows_made_for">Показує рядки для тестування: розширена роздільна здатність, апскейлер і динамічна роздільна здатність</string>
+    <string name="settings_showing_the_rows_made_for">Показує рядки для тестування: розширена роздільна здатність і динамічна роздільна здатність</string>
     <string name="settings_starting">Запуск…</string>
     <string name="settings_storage">Сховище</string>
     <string name="settings_test_builds_shows_sample_tiles">Для тестових збірок: показує зразки плиток на головному екрані для оцінки вигляду</string>
@@ -1466,6 +1466,7 @@
     <string name="prepare_gpu">Підготовка GPU</string>
     <string name="prepare_gpu_handoff">Запуск гри · очікування на звільнення кешу GPU</string>
     <string name="prepare_gpu_wait_game">Підготовка GPU продовжиться після закриття гри</string>
+    <string name="prepare_wait_play">зараз грається гра: підготовка продовжиться сама після закриття гри</string>
     <string name="prepare_gpu_failed">Не вдалося завершити необов’язкову підготовку GPU. Можна грати вже зараз або повторити спробу.</string>
     <string name="err_imported_pack_mismatch">Цей пакунок не відповідає імпортованій версії та її модулям. Підготуйте цей дамп ще раз.</string>
     <string name="prepare_imported_changed">Імпортована збірка змінилася. Додайте цей дамп ще раз.</string>

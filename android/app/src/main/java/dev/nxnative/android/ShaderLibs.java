@@ -391,6 +391,12 @@ final class ShaderLibs {
         }
     }
 
+    /** Whether the library the game plays (playing: an older one, ShaderLibs.playable) is one this version's sample declined: its folder is v-&lt;old&gt; of a declined result, so its shaders are known to differ from this version's */
+    static boolean sampleDeclined(File packDir, File playing, String current) {
+        String[] r = playing == null ? null : sampleResult(packDir, current);
+        return r != null && r[0].equals("declined") && playing.getParentFile().getName().equals("v-" + r[1]);
+    }
+
     /**
      * The older library a sample may keep as this version's, null when none (the update goes on as it did): the pack has no library of this version, the game's layer covers it
      * and an older library of this APK's own ABI and inputs plays ({@link #optionalUpdate}: the layer is what verifies the shaders played afterwards), the sample size is not 0

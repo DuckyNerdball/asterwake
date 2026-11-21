@@ -48,6 +48,9 @@ import java.util.regex.Pattern;
  * <li>Battery below 20 % and not charging (PackPolicy): the tool is interrupted, the job waits (paused, wake lock released) and goes on by itself when charging. Each pause and
  *     each going on is a line in the step's log with the thermal status, the thermal headroom and the battery. Heat does not pause the job: a step that starts at thermal status
  *     SEVERE or worse uses one worker (PackPolicy.workers); a step already running keeps the workers it started with.</li>
+ * <li>One of this app's games runs (Ondevice.gameRunning, looked at every 5 s, so also a game started from elsewhere and one whose process died): the tool is interrupted and
+ *     the job waits like the battery pause, reason "play", so the game has the memory; it goes on by itself when the game ends. A sticky restart while a game runs does not
+ *     count the ended start toward the step's failure (PackPolicy.killCounts), and a job that waits for a game is restarted like a running one.</li>
  * <li>Android 14+'s 6 hours a day for dataSync services (onTimeout): paused like Pause, reason "timeout"; the launcher's Resume, once the app is open, goes on.</li>
  * </ul>
  * The launcher binds with a Messenger (MSG_REGISTER with replyTo) and gets MSG_STATE messages, data "job" = job.json's text, as the job changes.
@@ -65,6 +68,8 @@ public final class PackService extends Service {
     private static final int NOTE = 1;
     /** Starts of one step the process may not live through before the job fails (Job.start) */
     private static final int MAX_STARTS = 2;
+    /** How often the service looks whether one of this app's games runs (PackPolicy "play") */
+    private static final long PLAY_POLL_MS = 5_000;
     private static final Pattern PROGRESS = Pattern.compile("^progress:? (\\d+)(?: |/)(\\d+)(?: (\\S+))?");
     /** A tool's "stage: <what it is doing now>" line (Job.stepNote) */
     private static final Pattern STAGE = Pattern.compile("^stage: (.+)$");
@@ -85,7 +90,7 @@ public final class PackService extends Service {
     /** A Prepare job is running in this process (the engine takes one tool at a time: LayerService and the job share PackLock, which is what decides) */
     static boolean busy() { PackService s = live; return s != null && s.worker != null && s.worker.isAlive(); }
     private volatile String stopReason;   // user, timeout: the job pauses and the service stops
-    private volatile String autoReason;   // battery, thermal: the job waits and goes on by itself
+    private volatile String autoReason;   // battery, play: the job waits and goes on by itself
     private volatile boolean inTool;
     private PrepareText.Failure failure;   // what the last step that failed said for the card (step() sets it with its reason; the worker thread only)
     private volatile boolean heatOverride;   // Go on anyway: the heat pause is lifted while this service runs the job
@@ -95,6 +100,9 @@ public final class PackService extends Service {
     private final PowerManager.OnThermalStatusChangedListener thermalListener = s -> { thermal = s; policy(); };
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { battery(i); policy(); }
+    };
+    private final Runnable playPoll = new Runnable() {
+        @Override public void run() { policy(); main.postDelayed(this, PLAY_POLL_MS); }
     };
 
     @Override public void onCreate() {
@@ -112,11 +120,12 @@ public final class PackService extends Service {
                 : registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
         thermal = pm.getCurrentThermalStatus();
         pm.addThermalStatusListener(getMainExecutor(), thermalListener);
-        policy();
+        playPoll.run();
     }
 
     @Override public void onDestroy() {
         if (live == this) live = null;
+        main.removeCallbacks(playPoll);
         unregisterReceiver(batteryReceiver);
         pm.removeThermalStatusListener(thermalListener);
         if (wake.isHeld()) wake.release();
@@ -176,7 +185,8 @@ public final class PackService extends Service {
         if (receiptOnly) reply = android.os.Build.VERSION.SDK_INT >= 33 ? intent.getParcelableExtra(EXTRA_RECHECK_REPLY, android.os.ResultReceiver.class)
                 : (android.os.ResultReceiver) intent.getParcelableExtra(EXTRA_RECHECK_REPLY);
         // A queued home tile can be stale by the time the service receives it.
-        boolean go = receiptOnly ? acceptGpuRecheck(j) : j != null && (intent == null ? "running".equals(j.state()) && !j.gpuUserPaused() : !"done".equals(j.state()) || j.apkChanged() || j.needsPublishedGpuPass(this));
+        boolean go = receiptOnly ? acceptGpuRecheck(j) : j != null && (intent == null ? ("running".equals(j.state()) || "paused".equals(j.state()) && "play".equals(j.reason())) && !j.gpuUserPaused()
+                : !"done".equals(j.state()) || j.apkChanged() || j.needsPublishedGpuPass(this));
         if (reply != null && (!go || worker != null)) reply.send(0, null);
         if (worker != null) {
             startForeground(job);
@@ -190,7 +200,14 @@ public final class PackService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (go && intent == null) stepLog(j, "going on after Android ended the job's process (a sticky restart; " + readings() + ")");
+        if (go && intent == null) {
+            boolean playing = Ondevice.gameRunning(this);
+            stepLog(j, "going on after Android ended the job's process (a sticky restart; " + readings() + ")");
+            if (!PackPolicy.killCounts(playing)) {
+                stepLog(j, "a game runs: this end does not count toward the step's failure, and the job waits for the game");
+                j.endedAll();
+            }
+        }
         if (!go) {
             // startForegroundService must be answered by startForeground even when there is nothing to do
             if (intent != null) startForeground(receiptOnly ? null : j);
@@ -312,15 +329,17 @@ public final class PackService extends Service {
 
     private String readings() { return PackPolicy.readings(batteryPct, charging, thermal, headroom()); }
 
-    /** The automatic pause (PackPolicy): below 20 % on battery. Heat does not pause: a step started hot uses one worker */
+    /** The automatic pause (PackPolicy): below 20 % on battery, or while one of this app's games runs (not in the GPU pass, which waits for play its own way). Heat does not pause: a step started hot uses one worker */
     private void policy() {
-        String r = PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride);
+        Job j = job;
+        boolean playing = !gpuRecheckOnly && (j == null || !j.gpuPhase()) && Ondevice.gameRunning(this);
+        String r = PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, playing);
         String was = autoReason;
         autoReason = r;
-        Job j = job;
         boolean working = worker != null && worker.isAlive();
         if (r != null && !r.equals(was)) {
-            String why = r.equals("battery") ? "battery below " + PackPolicy.BATTERY_MIN + " % and not charging" : "thermal status " + PackPolicy.thermalName(thermal);
+            String why = r.equals("battery") ? "battery below " + PackPolicy.BATTERY_MIN + " % and not charging"
+                    : r.equals("play") ? "a game of this app runs, so it has the memory; the job goes on when it ends" : "thermal status " + PackPolicy.thermalName(thermal);
             if (working) stepLog(j, "pausing: " + r + ": " + why + "; " + readings());
             else Log.i(TAG, "pausing: " + r + " (no job running): " + readings());
             if (inTool) engine.interrupt();
