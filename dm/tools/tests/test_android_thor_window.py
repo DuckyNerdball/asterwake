@@ -66,7 +66,7 @@ public class WindowTest {
     def test_present_tickets(self):
         src = PRESENT.read_text()
         state = src[src.index('static _Atomic uint64_t g_last_game_present;'):src.index('static int present_one(')]
-        accepted = src[src.index('    VkResult pr = r ? r : vk.vkQueuePresentKHR'):].split('    vka_qhold_add', 1)[0]
+        accepted = src[src.index('    if (it->ticket && (pr == VK_SUCCESS'):].split('    vka_qhold_add', 1)[0]
         self.assertIn('gi.ticket = 0;', src[src.index('static int present_one('):])
         code = '''
 #include <assert.h>
@@ -82,6 +82,7 @@ STATE
 static void present(uint64_t ticket, int r, int result) {
     struct { uint64_t ticket; } item = {ticket}, *it = &item;
     int pi = 0; answer = result;
+    VkResult pr = r ? r : vk.vkQueuePresentKHR(V.q, &pi);
 ACCEPTED
 }
 int main(void) {

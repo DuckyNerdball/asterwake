@@ -178,7 +178,10 @@ static _Atomic uint64_t g_saved_at, g_save_ns;
 static uint64_t now_ns(void) { return clock_ns; }
 static uint64_t vka_shader_lib_id(void) { return 1; }
 static uint64_t pck_hash_of(void *ctx, uint64_t k) { (void)ctx; return k; }
-static char g_pc_path[1024], g_pw_path[1100];
+static char g_pc_path[1024], g_pw_path[1100], g_pw_shared[1100];
+#define VKA_PWLIST_SHARED "keys"
+static void vka_pwlist_name(char *p, size_t n, const char *d, const char *t) { snprintf(p, n, "%s/keys-%s", d, t ? t : "system"); }
+static void unf_load(void) {}
 static int g_pc_persisted, g_sv_up, creates, snapshots, reject;
 static VkPipelineCache g_pc;
 static vka_pck_stamp g_pck;
