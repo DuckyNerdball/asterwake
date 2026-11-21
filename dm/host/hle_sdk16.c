@@ -415,7 +415,16 @@ HLE_FORCE("_ZN2nn3nfp5MountERKNS0_12DeviceHandleENS0_9ModelTypeE", "mount tag (t
 HLE_FORCE("_ZN2nn3nfp7UnmountERKNS0_12DeviceHandleE", "unmount tag: no tag", Result, h_nfp_Unmount, const NfpDeviceHandle *h) { (void)h; return nfp_no_tag("Unmount"); }
 HLE_FORCE("_ZN2nn3nfp13GetCommonInfoEPNS0_10CommonInfoERKNS0_12DeviceHandleE", "common info: no tag", Result, h_nfp_CommonInfo, void *out, const NfpDeviceHandle *h) { (void)out; (void)h; return nfp_no_tag("GetCommonInfo"); }
 HLE_FORCE("_ZN2nn3nfp15GetRegisterInfoEPNS0_12RegisterInfoERKNS0_12DeviceHandleE", "register info: no tag", Result, h_nfp_RegInfo, void *out, const NfpDeviceHandle *h) { (void)out; (void)h; return nfp_no_tag("GetRegisterInfo"); }
-HLE_FORCE("_ZN2nn3nfp8GetStateEv", "amiibo library state: uninitialized (0) / initialized (1)", int, h_nfp_LibState, void) { return atomic_load(&g_nfp_lib); }
+// A game that imports GetState and not Initialize cannot bring the library up through the host: told 0 it starts a client of its own, which connects to nfp:user, a service
+// the host does not serve, and the SDK aborts (Kirby Air Riders 1.3.3 imports GetState alone: `sf: the game connects to service nfp:user itself`, then Result 0xe15 at
+// sdk+0x501e98 at boot). Such a game is answered 1, as every game was before the state was kept. A workaround: the cause is the missing nfp:user service
+// (docs/reference/services.md "A game that reads the amiibo state without importing Initialize", open)
+static _Atomic int g_nfp_through = -1;   // the game imports nn::nfp::Initialize (asked once: dm_game_imports walks the import tables)
+HLE_FORCE("_ZN2nn3nfp8GetStateEv", "amiibo library state: uninitialized (0) / initialized (1); 1 for a game that does not import Initialize", int, h_nfp_LibState, void) {
+    int t = atomic_load(&g_nfp_through);
+    if (t < 0) { t = dm_game_imports("_ZN2nn3nfp10InitializeEv") != 0; atomic_store(&g_nfp_through, t); }
+    return t ? atomic_load(&g_nfp_lib) : 1;
+}
 HLE_FORCE("_ZN2nn3nfp8FinalizeEv", "amiibo library finalize; the host has no session", void, h_nfp_Fini, void) { atomic_store(&g_nfp_lib, 0); }
 HLE_FORCE("_ZN2nn3nfp5FlushERKNS0_12DeviceHandleE", "flush tag: no tag", Result, h_nfp_Flush, const NfpDeviceHandle *h) { (void)h; return nfp_no_tag("Flush"); }
 HLE_FORCE("_ZN2nn3nfp19OpenApplicationAreaERKNS0_12DeviceHandleEj", "open application area: no tag", Result, h_nfp_OpenArea, const NfpDeviceHandle *h, uint32_t id) { (void)h; (void)id; return nfp_no_tag("OpenApplicationArea"); }

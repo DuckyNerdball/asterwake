@@ -175,6 +175,9 @@ static void pool_access(void) {   // CPU mappings follow the pool's CPU access; 
 }
 
 int main(void) {
+    // Call counts are opt-in (the uncounted trampolines unless DM_NVN_COUNT=1, hle_nvn.c nvn_counting); the Barrier and
+    // unimplemented-function counts below read them. nvn_counting caches its answer at its first call, which comes later.
+    setenv("DM_NVN_COUNT", "1", 1);
     // An empty DM_NVN_TSV (set but empty, as an `env NAME=` line or env.txt can leave it) must count as off: no counting
     // trampolines. nvn_counting caches its answer at its first call, so read it in a forked child.
     { pid_t p = fork();
@@ -576,12 +579,12 @@ int main(void) {
         memcpy(&rh, m, sizeof rh); d = draw_idx_rec(m + 8, rh.size, &dt);
         EXPECT("indirect draw keeps its address", 0x20000, d->ind);
         // An indirect-count multi-draw: one record per draw, each naming the whole multi-draw (its size and stride: the Vulkan replay makes it at its first record with the
-        // count read by the GPU), in the same 0x38 bytes a record took before
+        // count read by the GPU): each record is its 8-byte header and the whole 0x38-byte p_draw_idx, 0x40 bytes
         P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
         P(nvnCommandBufferMultiDrawElementsIndirectCount)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 0x10000, 0x20000, 0x30000, 3, 32);
         P(nvnCommandBufferEndRecording)(&c2);
-        EXPECT("multi-draw of 3: three 0x38-byte records + END", 3 * 0x38 + 8, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
-        { int ok = 1; for (int i = 0; i < 3; i++) { memcpy(&rh, m + i * 0x38, sizeof rh); d = draw_idx_rec(m + i * 0x38 + 8, rh.size, &dt);
+        EXPECT("multi-draw of 3: three 0x40-byte records + END", 3 * (8 + sizeof(p_draw_idx)) + 8, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
+        { int ok = 1; for (int i = 0; i < 3; i++) { const uint8_t *r = m + i * (8 + sizeof(p_draw_idx)); memcpy(&rh, r, sizeof rh); d = draw_idx_rec(r + 8, rh.size, &dt);
               ok &= rh.op == OP_DRAW_IDX && d->ind == 0x20000 + 32u * (unsigned)i && d->mdi_cnt == 0x30000 && d->mdi_i == i && d->mdi_n == 3 && d->mdi_stride == 32; }
           EXPECT("multi-draw records: record i at 0x20000 + 32 i, count address, index, size 3, stride 32", 1, ok); }
         // A single texture bind keeps its handle 16 bytes into the command, where a game that patches recorded commands writes a new one (Luigi's Mansion 3: base + GetCommandMemoryUsed + 0x10)
@@ -1150,9 +1153,12 @@ int main(void) {
     }
 
     // 7. Unimplemented functions: return 0, report a failure, report only once
-    // Use a function that is still unimplemented (nvnBufferBuilderSetDefaults, used before, was implemented later and crashes on NULL)
-    unsigned ui = 0; while (strcmp(nvn_names[ui], "nvnBufferBuilderGetDevice")) ui++;
-    ((void (*)(void *))proc("nvnBufferBuilderGetDevice"))(NULL); ((void (*)(void *))proc("nvnBufferBuilderGetDevice"))(NULL);
+    // Use whichever function is still unimplemented (a fixed name went stale twice: nvnBufferBuilderSetDefaults, then nvnBufferBuilderGetDevice, were implemented and crash on NULL)
+    unsigned ui = 0; while (ui < NVN_NFUNC && nvn_slot[ui].fn != (void *)nvn_unimpl_entry) ui++;
+    EXPECT("an unimplemented function is left to test", 1, ui < NVN_NFUNC);
+    if (ui == NVN_NFUNC) ui = 0;   // (the checks below then fail instead of reading past nvn_names)
+    printf("unimplemented function under test: %s\n", nvn_names[ui]);
+    ((void (*)(void *))proc(nvn_names[ui]))(NULL); ((void (*)(void *))proc(nvn_names[ui]))(NULL);
     EXPECT("unimplemented function marked as reported ([RED]) after a call", 1, g_unimpl_seen[ui] > 0);
     EXPECT("unimplemented function count 2", 2, nvn_slot[ui].cnt);
 

@@ -503,6 +503,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `hle_sdk16.c` keeps the library state as on Horizon: 0 until `Initialize`, 1 until `Finalize`, like the `nfc` hooks beside it. `dm/host/tests/t_nfc.c` checks it.
 - **Found on:** [The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md) 1.4.3 (GitHub issue #613; when the poll first runs was not found; the abort came after about 15 minutes of play, and was not reproduced here).
 
+### A game that reads the amiibo state without importing Initialize
+
+- **Symptom:** the game aborts at boot: `[RED] sf: the game connects to service nfp:user itself, which the host does not serve`, then `game called nn::diag abort: Result 0xe15, call site sdk+0x501e98` (Kirby Air Riders 1.3.3 on 0.3.45-aw24; it ran on 0.3.44-aw23).
+- **Cause:** the game imports `nn::nfp::GetState` and no other `nn::nfp` function (its `main` names that symbol alone). Since [the state is kept as on Horizon](#the-amiibo-librarys-state-before-initialize) it read 0, uninitialized, and brought the library up through a client of its own, which opens `nfp:user`. The host takes the amiibo library over by its public functions and serves no `nfp:user`, so the SDK aborted. Before the state was kept, `GetState` answered 1 and the game never started its client.
+- **Fix:** a workaround in `hle_sdk16.c` (`h_nfp_LibState`): a game that does not import `nn::nfp::Initialize` (`dm_game_imports`) cannot initialize the library through the host and is answered 1, as before; a game that imports it gets the kept state. `dm/host/tests/t_nfc.c` checks both. Open: the cause is the missing `nfp:user` service; which of the game's code opens it was not looked up (no copy of its code outside the phone).
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md) (AYN Thor, 2026-11-20, after the merge of upstream v0.3.45).
+
 ### Vibration values flushed by the SDK's vibration graph
 
 - **Symptom:** abort in `nn::sm::Initialize` under `nn::hid::VibrationNode::Update`.
