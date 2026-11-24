@@ -45,6 +45,7 @@ static VkResult reset_result;
 static VkResult reset(VkCommandBuffer cb, VkCommandBufferResetFlags f) { assert(!lost); reset_calls++; return reset_result; }
 static VkResult begin(VkCommandBuffer cb, const VkCommandBufferBeginInfo *i) { assert(!lost); begin_calls++; return VK_SUCCESS; }
 static int vka_hung(void) { return lost; }
+static VkCommandBufferResetFlags vka_cb_reset_flags(void) { return 0; }   // (vka.h: DM_VK_CB_RELEASE off)
 static void vka_device_lost(const char *s) { lost = 1; }
 static pthread_mutex_t g_oq_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_oq_acc, g_sh[1][SHN][SEGQ];
