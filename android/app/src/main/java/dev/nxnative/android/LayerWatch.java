@@ -27,8 +27,8 @@ final class LayerWatch {
     static final String EXTRA_SEED_DUMP = "seed_dump", EXTRA_SEED_VERSION = "seed_version";
     /** The kept library's folder (a sample kept it: ShaderLibs.kept) the service's builds leave the verification of to verify runs, and whether this run is one (shader_layer.py --kept, --verify) */
     static final String EXTRA_KEPT = "kept", EXTRA_VERIFY = "verify";
-    /** A verify run starts at most this often, and not before the game has run this long (the verification is the background's: after the picture has settled) */
-    static final long VERIFY_EVERY_MS = 60000, VERIFY_AFTER_MS = 120000;
+    /** A verify run starts not before the game has run this long (the verification is the background's: after the picture has settled), then back to back while the phone is calm (LayerGuard.verifyDue) */
+    static final long VERIFY_AFTER_MS = LayerGuard.VERIFY_AFTER_MS;
 
     interface Shown { void show(String text); }
 
@@ -57,7 +57,7 @@ final class LayerWatch {
     private File keptFolder;
     private LayerKept kept;
     private long lastVerify;
-    private int nVerify;
+    private int nVerify, verifySettled;
 
     /** The library the game plays is one a sample kept (ShaderLibs.kept): the shaders it covers are verified in the background, not counted as missing (LayerKept) */
     void keep(File lib, String titleId) {
@@ -215,9 +215,11 @@ final class LayerWatch {
                 }
             }
         } else if (n == 0) { emptyRuns = 0; lastSettled = -1; }
-        // The verification of a kept library: only when nothing is missing, the phone is calm (no pause, no warm note) and the game has run a while; a few shaders a run
-        if (nVerify > 0 && n == 0 && keptFolder != null && !busy && now - startedAt >= VERIFY_AFTER_MS && now - lastVerify >= VERIFY_EVERY_MS && verifyCalm(ctx)) {
-            lastVerify = now;
+        // The verification of a kept library: only when nothing is missing, the phone is calm (no pause, no warm note) and the game has run a while; a few shaders a run, one worker,
+        // the next a few seconds after the last ended (a minute after one that verified none). With no game open the launcher verifies instead (Ondevice.verifyPump)
+        int vs = nVerify > 0 && n == 0 && keptFolder != null && !busy && now - startedAt >= VERIFY_AFTER_MS ? LayerPending.settled(root, version) : -1;   // (built.tsv read only when a run may be due)
+        if (vs >= 0 && LayerGuard.verifyDue(nVerify, n, busy, now - startedAt, now - lastVerify, lastVerify != 0 && vs <= verifySettled, verifyCalm(ctx))) {
+            lastVerify = now; verifySettled = vs;
             try {
                 ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
                         .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, 1).putExtra(EXTRA_WARM_OK, false).putExtra(EXTRA_KEPT, keptFolder.getPath()).putExtra(EXTRA_VERIFY, true));

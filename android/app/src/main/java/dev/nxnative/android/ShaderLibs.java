@@ -357,6 +357,19 @@ final class ShaderLibs {
 
     /** Whether a library is one a sample kept (its folder holds the marker): its played shaders are verified by the layer, and requests it covers are not dropped (LayerGuard.dropCovered) */
     static boolean kept(File lib) { return lib != null && lib.getParentFile() != null && new File(lib.getParentFile(), KEEP_FILE).isFile(); }
+    /**
+     * Whether the layer verifies a kept library's played shaders: a sampled keep's, since a sample can miss a difference. A library kept through a known transition (the
+     * marker's kind, {@link #knownRecord}) is this version's by the table's contract (differences with no visible effect that mix safely): the host plays its entries
+     * whatever the layer holds and asks for none (vka_shader.c vka_prog_shaders, vka_layerreq.h vka_kept_layer_wins), so there is nothing to verify and the requests it
+     * covers are dropped as a prepared library's are. Until 2026-11-21 it was verified too: in Kirby Air Riders the packer started in the game about once a minute from the
+     * second minute on and was ended by the low-memory killer each time (some 400 MB each), so it verified nothing there
+     * (docs/reference/memory.md "Shader modules kept after their pipelines"). A marker that cannot be read counts as a sampled keep's
+     */
+    static boolean keptVerifies(File lib) {
+        if (!kept(lib)) return false;
+        try { return !new String(Files.readAllBytes(new File(lib.getParentFile(), KEEP_FILE).toPath()), StandardCharsets.UTF_8).contains("\"known-transition\""); }
+        catch (IOException e) { return true; }
+    }
 
     /** The sample size the player's lines for the game give (DM_SHADER_SAMPLE=&lt;n&gt;, 0 = no sampled keep), SAMPLE_DEFAULT without one */
     static int sampleSize(String gameEnv) { return envInt(gameEnv, "DM_SHADER_SAMPLE", SAMPLE_ON_BY_DEFAULT ? SAMPLE_DEFAULT : 0); }
@@ -389,6 +402,20 @@ final class ShaderLibs {
         } catch (IOException e) {
             return null;
         }
+    }
+
+    /**
+     * Whether the library the host plays from the pack is this version's and one kept for it from an older chain (a known transition or a sampled keep): shaders/v-&lt;current&gt;/
+     * dmsh_vk.lib, whole and of titleId as the host takes it ({@link #hostLibrary}'s first choice), its header of this version, its {@link #KEEP_FILE}, and this version's
+     * sample result accepted ({@link #sampleResult}). Prepare's job counts its shader step as settled by it (Job.keptLibrarySettles). Reads the library's tables: not for every frame
+     */
+    static boolean keptFor(File packDir, String titleId, String current) {
+        File own = new File(packDir, "shaders/v-" + current + "/dmsh_vk.lib");
+        if (!own.isFile() || !kept(own)) return false;
+        String[] r = sampleResult(packDir, current);
+        if (r == null || !r[0].equals("accepted")) return false;
+        Header h = header(own);
+        return h != null && current.equals(h.vkChain) && whole(own, titleId);
     }
 
     /** Whether the library the game plays (playing: an older one, ShaderLibs.playable) is one this version's sample declined: its folder is v-&lt;old&gt; of a declined result, so its shaders are known to differ from this version's */

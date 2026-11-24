@@ -848,7 +848,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // Requests the library the host plays already has (one built on a computer moved into the pack, or Prepare finished since) are not built for nothing
             File hostLib = ShaderLibs.hostLibrary(packDir, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
             runLibrary = hostLib != null;
-            runKept = hostLib != null && ShaderLibs.kept(hostLib) ? hostLib : null;
+            runKept = hostLib != null && ShaderLibs.keptVerifies(hostLib) ? hostLib : null;   // (a sampled keep: its played shaders are verified; a known transition's are not)
             seedDump = runLayer && !runLibrary ? game.getPath() : null; seedVersion = pack.version;
             int dropped = runLayer ? LayerGuard.dropCovered(layerRoot, hostLib, id) : 0;   // (layer off: no watcher and no build, the old requests are left as they are and no line claims them dropped)
             if (dropped > 0) unknownNotes.add("[nxlaunch] shader layer: " + dropped + " requests the shader library already has are dropped");

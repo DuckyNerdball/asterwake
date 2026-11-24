@@ -147,6 +147,10 @@ static inline int vka_cache_publish(const char *path, const void *bytes, size_t 
     unlink(tmp);
     return 0;
 }
+// Whether a due save can leave the driver's cache alone (vka_pso.c save_now): its file is this cache as it was last read or written (synced), and the driver reports
+// the size it reported then (a size query copies nothing). A driver's pipeline cache only gains objects (Mesa's vk_pipeline_cache drops none), so the same size is the
+// same set of pipelines. size_now 0: the query failed. 0 = take a snapshot
+static inline int vka_cache_same_size(int synced, size_t size_then, size_t size_now) { return synced && size_then && size_now == size_then; }
 static inline int vka_cache_replace(const char *path, const void *bytes, size_t size) {
     return vka_cache_publish(path, bytes, size, 0, NULL);
 }

@@ -129,7 +129,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 1 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario Kart World](#mario-kart-world) | 0 | 5 | 0 | 0 | 1 | `build` → `game` ×2 |
-| [Mario Tennis Fever](#mario-tennis-fever) | 0 | 10 | 0 | 0 | 3 | `build` → `game` ×5 |
+| [Mario Tennis Fever](#mario-tennis-fever) | 0 | 10 | 0 | 0 | 4 | `build` → `game` ×5 |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -481,6 +481,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 16422 at `+0x11d661c`: layout draw info setup: str q23,[sp,#0x20] before bl nro0+0x665fc (the projection copy); x1 the stack matrix (x row first) scaled, x0 the draw info
   - gate 24614 at `+0x75a98`: nn::ui2d draw constant-buffer setup, before its bl to the projection getter; x0 the draw info, pane matrix x23, size x22 (a full-canvas pane reads a stand-in)
   - gate 32806 at `+0x8a2ec`: nn::ui2d text setup, before its bl to the same getter; x0 the draw info, pane x21 (a full-canvas pane reads a stand-in)
+  - host [mtf_glyph.c:21](../../dm/host/android/mtf_glyph.c#L21): build check
   - host [mtf_size.c:18](../../dm/host/android/mtf_size.c#L18): build check
   - host [mtf_speed.c:34](../../dm/host/android/mtf_speed.c#L34): build check
   - host [mtf_wide.c:38](../../dm/host/android/mtf_wide.c#L38): build check

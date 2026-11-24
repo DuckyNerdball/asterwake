@@ -78,6 +78,12 @@ static void test_snapshot_pages(const char *path) {
 
 int main(void) {
     test_recipe_saves();
+    // A due save leaves the driver's cache alone only when its file is that cache and the driver reports the size it had then (vka_pso.c save_now)
+    assert(vka_cache_same_size(1, 1296178461u, 1296178461u));    // a warm start that compiled nothing: Kirby Air Riders' 1.3 GB, not written again
+    assert(!vka_cache_same_size(1, 1296178461u, 1296261885u));   // one pipeline compiled: saved
+    assert(!vka_cache_same_size(0, 1296178461u, 1296178461u));   // the file is not this cache (not read, another library's, a save that failed)
+    assert(!vka_cache_same_size(1, 0, 0));                       // a cold start: no size known, and a failed size query
+    assert(!vka_cache_same_size(1, 4096, 0));
     char dir[] = "/tmp/nx-cachefile-XXXXXX"; assert(mkdtemp(dir));
     char path[256], tmp[260], missing[256];
     snprintf(path, sizeof path, "%s/cache", dir);

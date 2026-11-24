@@ -872,6 +872,8 @@
     <string name="game_the_game_plays_with_its">"The game plays with its shader library meanwhile. "</string>
     <string name="game_shaders_built_while_playing">Shaders: built while playing</string>
     <string name="game_all_shaders_ready">All shaders ready</string>
+    <string name="game_checking_shaders_in_the_background">Checking shaders in the background: %1$s left</string>
+    <string name="game_shaders_checked">Shaders checked</string>
     <string name="game_shaders_not_built_while_playing">Shaders: not built while playing (off for this run)</string>
     <string name="game_shaders_from_the_prepared_library">Shaders: from the prepared library only (building while playing is off)</string>
     <string name="prepare_import_a_library_on_the">Import a library on the game\'s page takes a library built on a computer.</string>

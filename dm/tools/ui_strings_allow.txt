@@ -99,6 +99,11 @@ ondevice/java/dev/nxnative/android/PackService.java	an intent without \"from\"
 ondevice/java/dev/nxnative/android/PackService.java	going on anyway: the heat pause is lifted (from 
 ondevice/java/dev/nxnative/android/PackService.java	going on after Android ended the job's process (a sticky restart; 
 ondevice/java/dev/nxnative/android/PackService.java	a game runs: this end does not count toward the step's failure, and the job waits for the game
+ondevice/java/dev/nxnative/android/PackService.java	the job's shaders are from the Vulkan chain 
+ondevice/java/dev/nxnative/android/PackService.java	, but the pack's library of 
+ondevice/java/dev/nxnative/android/PackService.java	 was kept for this one (known transition or sampled keep): not translating them again
+ondevice/java/dev/nxnative/android/PackService.java	the pack is complete and its library of 
+ondevice/java/dev/nxnative/android/PackService.java	 on) are recorded done from the pack, nothing is translated
 ondevice/java/dev/nxnative/android/PackService.java	pausing: timeout: Android's daily limit for background work (6 h of dataSync) is reached; 
 ondevice/java/dev/nxnative/android/PackService.java	pausing: refused: Android did not let the job start in the background (
 ondevice/java/dev/nxnative/android/PackService.java	pause asked (from 

@@ -180,6 +180,9 @@ public final class PackService extends Service {
         } catch (IOException e) {
             Log.w(TAG, "job: " + e.getMessage());
         }
+        // Before anything decides on apkChanged (go, the GPU recheck's eligibility, work()'s "translating them again"): a finished job whose shaders are of an older Vulkan
+        // chain, in a pack whose library was kept for this one (a known transition or a sampled keep), is settled by that library; whatever the start was for goes on
+        if (j != null && worker == null) settleKept(j);
         boolean receiptOnly = ACTION_GPU_RECHECK.equals(action);
         android.os.ResultReceiver reply = null;
         if (receiptOnly) reply = android.os.Build.VERSION.SDK_INT >= 33 ? intent.getParcelableExtra(EXTRA_RECHECK_REPLY, android.os.ResultReceiver.class)
@@ -368,6 +371,19 @@ public final class PackService extends Service {
         }
     }
 
+    /** Job.settleKeptChain, saved and logged: the job's shader step counts as done by the pack's kept library, so no run of it translates the whole set again */
+    private void settleKept(Job j) {
+        String old = j.settleKeptChain();
+        if (old == null) return;
+        stepLog(j, "the job's shaders are from the Vulkan chain " + old + ", but the pack's library of " + BuildConfig.NX_DMSH_VK_CHAIN
+                + " was kept for this one (known transition or sampled keep): not translating them again");
+        try {
+            j.save();
+        } catch (IOException e) {
+            Log.e(TAG, "job.json: " + e);
+        }
+    }
+
     private boolean acceptGpuRecheck(Job j) {
         if (j == null || !j.homeGpuPass(this) || Ondevice.gameRunning(this)) return false;
         File other = Job.remembered(this);
@@ -432,6 +448,11 @@ public final class PackService extends Service {
                 j.resetChainSteps();
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
+            }
+            if (j.keptLibraryEndsReset()) {   // reset for the chain, but the pack is complete and plays a library kept for this chain: nothing to translate
+                stepLog(j, "the pack is complete and its library of " + BuildConfig.NX_DMSH_VK_CHAIN + " was kept for this chain: the job's remaining steps ("
+                        + Job.STEPS[j.next()] + " on) are recorded done from the pack, nothing is translated");
+                j.endWithKeptLibrary();
             }
             ranNow.clear();
             dropMissing(j, "before it goes on");

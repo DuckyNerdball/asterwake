@@ -208,8 +208,22 @@ static void test_requests(void) {
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); if (system(cmd)) {}
 }
 
+// Which entry a kept library's program takes when the layer has the shader too (vka_shader.c vka_prog_shaders)
+static void test_kept(void) {
+    CHECK(vka_kept_kind(NULL) == VKA_KEPT_NO, "no marker");
+    CHECK(vka_kept_kind("{\"kind\": \"known-transition\", \"old\": \"5059bb97119b\", \"version\": \"a0229957fa6d\", \"sample\": 0}") == VKA_KEPT_KNOWN, "a known transition's marker");
+    CHECK(vka_kept_kind("{\"kind\": \"sampled-keep\", \"old\": \"x\", \"sample\": 400, \"mismatches\": 0}") == VKA_KEPT_SAMPLED && vka_kept_kind("") == VKA_KEPT_SAMPLED, "a sampled keep's marker, and one that says nothing");
+    for (int kind = VKA_KEPT_NO; kind <= VKA_KEPT_KNOWN; kind++) {
+        CHECK(vka_kept_layer_wins(kind, 1, 1, 1) && vka_kept_layer_wins(kind, 1, 1, 0), "a program that lacks a stage takes the layer's stages (kind %d)", kind);
+        CHECK(vka_kept_layer_wins(kind, 0, 0, 0), "a stage only the layer has (kind %d)", kind);
+        CHECK(!vka_kept_layer_wins(kind, 0, 1, 1), "the same bytes: the played library's shader, with its prewarmed pipelines (kind %d)", kind);
+    }
+    CHECK(!vka_kept_layer_wins(VKA_KEPT_KNOWN, 0, 1, 0), "a known transition keeps its entry though the layer's differs (Kirby Air Riders' 344)");
+    CHECK(vka_kept_layer_wins(VKA_KEPT_SAMPLED, 0, 1, 0), "a sampled keep's differing entry is the layer's");
+}
+
 int main(void) {
-    test_root(); test_empty(); test_keyset(); test_lifetime(); test_requests();
+    test_root(); test_empty(); test_keyset(); test_lifetime(); test_requests(); test_kept();
     if (g_fail) { printf("t_android_layerreq: %d failure(s)\n", g_fail); return 1; }
     printf("t_android_layerreq: ok\n");
     return 0;

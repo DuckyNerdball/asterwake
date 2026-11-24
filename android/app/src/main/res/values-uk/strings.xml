@@ -867,6 +867,8 @@
     <string name="game_the_game_plays_with_its">"Тим часом гра працює з наявною бібліотекою шейдерів. "</string>
     <string name="game_shaders_built_while_playing">Шейдери: збираються під час гри</string>
     <string name="game_all_shaders_ready">Усі шейдери готові</string>
+    <string name="game_checking_shaders_in_the_background">Перевірка шейдерів у фоні: залишилося %1$s</string>
+    <string name="game_shaders_checked">Шейдери перевірено</string>
     <string name="game_shaders_not_built_while_playing">Шейдери: не збираються під час гри (вимкнено для цього запуску)</string>
     <string name="game_shaders_from_the_prepared_library">Шейдери: лише з підготовленої бібліотеки (збірку під час гри вимкнено)</string>
     <string name="prepare_import_a_library_on_the">«Імпортувати бібліотеку» на сторінці гри приймає бібліотеку, зібрану на комп\'ютері.</string>

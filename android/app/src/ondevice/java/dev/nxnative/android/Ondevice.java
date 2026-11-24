@@ -242,7 +242,7 @@ final class Ondevice {
         boolean foreign = false;   // a run of an earlier process of the app still holds the packer
         for (SampleItem it : sampleItems.values()) foreign |= LayerPending.building(sampleWork(it.pack), System.currentTimeMillis());
         long sinceStart = SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis();
-        String why = SampleQueue.holdReason(sinceStart, game, foreign || sampleStopping != null || busyNow(), LayerWatch.backgroundCalm(c), SystemClock.elapsedRealtime(), sampleNotBefore);
+        String why = SampleQueue.holdReason(sinceStart, game, foreign || sampleStopping != null || busyNow() || verifyRunning != null, LayerWatch.backgroundCalm(c), SystemClock.elapsedRealtime(), sampleNotBefore);
         sampleHold = why == null ? "" : holdText(why);
         if (why != null) return;
         long now = System.currentTimeMillis();
@@ -320,6 +320,143 @@ final class Ondevice {
         sampleNotBefore = SystemClock.elapsedRealtime() + SAMPLE_PLAY_HOLD_MS;
         if (key != null) stopSample(sampleCtx, key);
         if (SAMPLES.any()) samplePump(sampleCtx);
+        if (verifyRunning != null) stopVerify(sampleCtx);   // the background verify stops too (its own look at the game would within 2 s)
+        verifyNotBefore = SystemClock.elapsedRealtime() + SAMPLE_PLAY_HOLD_MS;
+    }
+
+    // ---- the background verify of a kept library (android/SHADERS.md "Verify what is played") ----
+
+    /** A pack whose kept library has played shaders to verify: its layer folder, the kept library's folder, the build key LayerService reads the profile with, and how many were left */
+    private static final class VerifyItem {
+        final String titleId, buildKey;
+        final File root, kept;
+        final int left;
+        VerifyItem(String titleId, String buildKey, File root, File kept, int left) { this.titleId = titleId; this.buildKey = buildKey; this.root = root; this.kept = kept; this.left = left; }
+    }
+
+    private static final java.util.Map<String, VerifyItem> verifyItems = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The count left when this process last started a background verify of the pack: asked again only once fewer are left (a verify that cannot run is not started at every card) */
+    private static final java.util.Map<String, Integer> verifyTried = new java.util.concurrent.ConcurrentHashMap<>();
+    private static String verifyRunning;   // the pack whose background verify runs (main thread)
+    /** LayerKept.toVerify's count of each pack at its card's last evaluation (keptVerify), for verifyText; none: not a kept library the launcher verifies */
+    private static final java.util.Map<String, Integer> verifyCounted = new java.util.concurrent.ConcurrentHashMap<>();
+    private static int verifyBase;   // verify.json's checked count when the running verify started (main thread)
+    private static long verifyStartedAt, verifyNotBefore;
+    private static boolean verifyStopSent, verifySeen;   // (verifySeen: its marker was seen, so it ran; a start the packer refused leaves the next card free to ask again)
+    private static final Runnable VERIFY_RUN = () -> verifyPump(sampleCtx);
+
+    /**
+     * The card of a pack was evaluated (MainActivity.check, off the main thread: it reads the library and the requests): when the library the host plays is one a sample kept
+     * (ShaderLibs.kept), Shaders while playing is on and the pack's layer folder has played shaders that only verify that library (LayerKept.toVerify), the launcher verifies them
+     * while no game runs (verifyPump), instead of only the game's watcher, a few at a time and only while the game is open
+     */
+    static void keptVerify(Context c, File packDir, String titleId) {
+        if (!ShaderLibs.layerCovers(titleId, Prefs.layerEnv(c, titleId))) return;
+        File lib = ShaderLibs.hostLibrary(packDir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+        File root = new File(new File(packDir, "shaders"), LayerDir.NAME);   // (the pack's layer folder only: a layer in the game's temporary folder is verified in the game)
+        String key = packDir.getPath();
+        if (lib == null || !ShaderLibs.keptVerifies(lib) || !new File(root, "req").isDirectory()) { verifyCounted.remove(key); return; }
+        int left;
+        try (LayerKept k = new LayerKept(lib, titleId)) { left = k.ok() ? k.toVerify(root, BuildConfig.NX_DMSH_VK_CHAIN).size() : 0; }
+        verifyCounted.put(key, left);
+        Integer was = verifyTried.get(key);
+        if (left == 0 || (was != null && left >= was)) return;
+        String buildKey;
+        try { buildKey = Pack.read(packDir).generatedKey(); } catch (IOException | RuntimeException e) { buildKey = null; }
+        verifyItems.put(key, new VerifyItem(titleId, buildKey, root, lib.getParentFile(), left));
+        Context app = c.getApplicationContext();
+        sampleUi.post(() -> { sampleCtx = app; verifyPump(app); });
+    }
+
+    private static void verifyPump(Context c) {
+        sampleUi.removeCallbacks(VERIFY_RUN);
+        if (verifyItems.isEmpty() && verifyRunning == null) return;
+        try { verifyStep(c); } catch (RuntimeException e) { android.util.Log.w("nxnative", "background verify: " + e); }
+        sampleUi.postDelayed(VERIFY_RUN, SAMPLE_BEAT_MS);
+    }
+
+    /**
+     * One look: a running verify that ended leaves the line (the next card evaluation asks again when some are left); one runs while its marker is fresh and is stopped when a
+     * sampled check waits (the check comes first). Else the first pack starts when SampleQueue.holdReason lets a background job start: no game, no check, Prepare job or
+     * build, the app has settled, the battery is not low, no refusal cooling
+     */
+    private static void verifyStep(Context c) {
+        long now = SystemClock.elapsedRealtime();
+        if (verifyRunning != null) {
+            VerifyItem it = verifyItems.get(verifyRunning);
+            boolean building = it != null && LayerPending.building(it.root, System.currentTimeMillis());
+            verifySeen |= building;
+            if (it != null && (building || now - verifyStartedAt < SAMPLE_START_GRACE_MS)) {
+                if (SAMPLES.any() || gameRunning(c)) stopVerify(c);
+                return;
+            }
+            if (!verifySeen) verifyTried.remove(verifyRunning);
+            verifyItems.remove(verifyRunning);
+            verifyRunning = null;
+            verifyNotBefore = now + SampleQueue.RETRY_MS;
+            return;
+        }
+        boolean busy = SAMPLES.any() || sampleStopping != null || busyNow();
+        for (VerifyItem it : verifyItems.values()) busy |= LayerPending.building(it.root, System.currentTimeMillis());   // (a build or verify of another process: the game that just ended)
+        long sinceStart = SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis();
+        if (SampleQueue.holdReason(sinceStart, gameRunning(c), busy, LayerWatch.backgroundCalm(c), now, verifyNotBefore) != null) return;
+        java.util.Iterator<java.util.Map.Entry<String, VerifyItem>> i = verifyItems.entrySet().iterator();
+        if (i.hasNext()) { java.util.Map.Entry<String, VerifyItem> e = i.next(); startVerify(c, e.getKey(), e.getValue()); }
+    }
+
+    /** Starts LayerService's background verify (EXTRA_IDLE): a foreground service, as the sampled check, so it goes on when the launcher leaves the screen */
+    private static void startVerify(Context c, String key, VerifyItem it) {
+        try {
+            Intent i = new Intent(c, LayerService.class).putExtra(LayerService.EXTRA_GAME, it.titleId).putExtra(LayerService.EXTRA_ROOT, it.root.getPath()).putExtra(LayerWatch.EXTRA_BUILD, it.buildKey)
+                    .putExtra(LayerWatch.EXTRA_KEPT, it.kept.getPath()).putExtra(LayerWatch.EXTRA_VERIFY, true).putExtra(LayerService.EXTRA_IDLE, true);
+            verifyTried.put(key, it.left);
+            verifyRunning = key;
+            verifyBase = LayerStatus.verifyChecked(verifyJson(it.root));
+            verifyStartedAt = SystemClock.elapsedRealtime();
+            verifyStopSent = false; verifySeen = false;
+            c.startForegroundService(i);
+            android.util.Log.i("nxnative", "shader layer: " + it.left + " played shaders of the kept library to verify, the packer verifies them while no game runs");
+        } catch (IllegalStateException e) {   // (the app is in the background: refused for now, tried again later)
+            verifyTried.remove(key);
+            verifyRunning = null;
+            verifyNotBefore = SystemClock.elapsedRealtime() + SampleQueue.RETRY_MS;
+        } catch (RuntimeException e) {
+            verifyItems.remove(key);
+            verifyRunning = null;
+            android.util.Log.w("nxnative", "background verify not started: " + e);
+        }
+    }
+
+    /**
+     * The background verify's words for a pack (LayerStatus.verifyText; main thread): "Checking shaders in the background: N left" while it runs for this pack, "Shaders checked"
+     * when the card's last count found none left and some were checked, null otherwise. The game page's shaders row and the Home tile's ring show it
+     */
+    static String verifyText(File packDir) {
+        String key = packDir.getPath();
+        VerifyItem it = verifyItems.get(key);
+        boolean running = key.equals(verifyRunning) && it != null;
+        Integer counted = verifyCounted.get(key);
+        if (!running && counted == null) return null;
+        int now = LayerStatus.verifyChecked(verifyJson(new File(new File(packDir, "shaders"), LayerDir.NAME)));
+        return LayerStatus.verifyText(running, running ? it.left : 0, verifyBase, now, counted == null ? -1 : counted);
+    }
+
+    /** Whether the background verify runs for this pack now (main thread) */
+    static boolean verifying(File packDir) { return packDir.getPath().equals(verifyRunning) && verifyItems.containsKey(verifyRunning); }
+
+    /** Whether the pack has played shaders of its kept library to verify (its card's last count) or its verify runs: its Home tile looks at it (MainActivity.verifyTick) */
+    static boolean verifyWanted(File packDir) {
+        Integer c = verifyCounted.get(packDir.getPath());
+        return verifying(packDir) || c != null && c > 0;
+    }
+
+    private static File verifyJson(File root) { return new File(root, "lib/v-" + BuildConfig.NX_DMSH_VK_CHAIN + "/verify.json"); }
+
+    /** The background verify stops after the shaders in hand (LayerService.EXTRA_STOP); what it translated stays and the next run carries it */
+    private static void stopVerify(Context c) {
+        if (verifyStopSent) return;
+        verifyStopSent = true;
+        try { c.startService(new Intent(c, LayerService.class).putExtra(LayerService.EXTRA_STOP, true)); } catch (RuntimeException e) { /* it sees the game by itself */ }
     }
 
     /** Whether the player's skip (or a give-up) of this pack's check still holds: 7 days or until the APK changes (the game's page offers Check again) */

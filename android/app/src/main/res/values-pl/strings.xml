@@ -826,6 +826,8 @@
     <string name="game_the_game_plays_with_its">"Gra w międzyczasie działa z własną biblioteką shaderów. "</string>
     <string name="game_shaders_built_while_playing">Shadery: zbudowane w trakcie gry</string>
     <string name="game_all_shaders_ready">Wszystkie shadery gotowe</string>
+    <string name="game_checking_shaders_in_the_background">Sprawdzanie shaderów w tle: pozostało %1$s</string>
+    <string name="game_shaders_checked">Shadery sprawdzone</string>
     <string name="game_shaders_not_built_while_playing">Shadery: nie budowane w trakcie gry (wyłączone dla tego uruchomienia)</string>
     <string name="game_shaders_from_the_prepared_library">Shadery: tylko z przygotowanej biblioteki (budowanie w trakcie gry wyłączone)</string>
     <string name="prepare_import_a_library_on_the">Importuj bibliotekę na stronie gry przyjmuje bibliotekę zbudowaną na komputerze.</string>

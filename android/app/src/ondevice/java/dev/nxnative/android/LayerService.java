@@ -22,6 +22,10 @@ import java.io.File;
  * startForegroundService): a plain started service of an app in the background is stopped by Android about a minute later ("Stopping service due to app idle"), the
  * :pack process is then cached and the freezer stops it with the tool mid-run, holding the packer's lock (2026-11-16 phone test: the check "hung" with its CPU time frozen
  * and no stack dump as soon as the launcher left the screen). A layer build runs while its game is in front, which keeps the app's uid active.
+ * The launcher's background verify of a kept library ({@link #EXTRA_IDLE}, Ondevice.verifyPump: no game open) runs the same way, in the foreground with a wake lock, and goes
+ * on run after run in this service ({@link #verifyIdle}: a start from the launcher in the background would be refused), each with LayerGuard.procs's workers and a larger batch,
+ * until nothing is left to verify, a game runs (looked at every 2 s here as well; the launcher's Play also sends {@link #EXTRA_STOP}), a Prepare job claims the packer, the
+ * battery is low or the layer is past its quota (LayerGuard.idleVerifyStop).
  */
 public final class LayerService extends Service {
     static final String EXTRA_GAME = LayerPending.EXTRA_GAME, EXTRA_ROOT = LayerPending.EXTRA_ROOT;
@@ -31,6 +35,10 @@ public final class LayerService extends Service {
     static final String EXTRA_SAMPLE_FIRST = "sample_first";
     /** The launcher asks the running sampled-keep check to stop (the player starts a game, or skips the check): it stops after the shader in hand and writes no verdict (shader_sample.py EXIT_STOPPED) */
     static final String EXTRA_STOP = "sample_stop";
+    /** The launcher's background verify of a kept library (with EXTRA_KEPT): no game open, run after run in the foreground until LayerGuard.idleVerifyStop says why not; EXTRA_STOP ends it too */
+    static final String EXTRA_IDLE = "verify_idle";
+    /** How often the background verify looks whether a game runs (it stops at once then: the game has the phone, and its own watcher verifies) */
+    private static final long GAME_LOOK_MS = 2000;
     /** A file in the check's work folder that says why the service did not run a check it was asked for: "busy" (a Prepare job or another build holds the packer), "calm" (the battery is low), else "other". The launcher reads it: a refusal is no try ({@link SampleQueue}) */
     static final String REFUSED = "refused.txt";
     private static final String TAG = "nxlayer";
@@ -52,12 +60,14 @@ public final class LayerService extends Service {
             return START_NOT_STICKY;
         }
         boolean isSample = intent != null && intent.getStringExtra(EXTRA_SAMPLE_OLD) != null;
+        boolean idle = intent != null && intent.getBooleanExtra(EXTRA_IDLE, false);   // (started with startForegroundService as the check is)
         // startForegroundService must be answered by startForeground, whatever follows; refused (the app went to the background meanwhile): the check does not run, as a busy packer
-        if (isSample && !foreground()) { refused(intent, intent.getStringExtra(EXTRA_ROOT), "other"); end(startId); return START_NOT_STICKY; }
+        if ((isSample || idle) && !foreground()) { refused(intent, intent.getStringExtra(EXTRA_ROOT), "other"); end(startId); return START_NOT_STICKY; }
         String game = intent == null ? null : intent.getStringExtra(EXTRA_GAME), root = intent == null ? null : intent.getStringExtra(EXTRA_ROOT);
         if (game == null || root == null || !game.matches("[0-9A-F]{16}")) { end(startId); return START_NOT_STICKY; }
         // a sampled check runs with no game in front: the background rule (LayerWatch.backgroundCalm: only a low battery holds it). With the watcher's warm rule
         // (uptime 0: a game in front) a severe phone refused every check the launcher's line had let start (phone test 2026-11-16, status 3: "layer build waits: phone is hot")
+        // (the background verify, EXTRA_IDLE, sends no EXTRA_WARM_OK: pauseReason(this, false) is the same background rule, only a low battery holds it)
         String paused = isSample ? LayerWatch.backgroundPause(this) : LayerWatch.pauseReason(this, intent.getBooleanExtra(LayerWatch.EXTRA_WARM_OK, false));
         if (paused != null) { refused(intent, root, "calm"); Log.i(TAG, "layer build waits: " + paused); end(startId); return START_NOT_STICKY; }
         if (!PackLock.tryLayer()) { refused(intent, root, "busy"); Log.i(TAG, "layer build waits: " + (PackLock.jobRunning() ? "a Prepare job runs" : "a build runs")); end(startId); return START_NOT_STICKY; }
@@ -97,16 +107,17 @@ public final class LayerService extends Service {
                 beat.start();
                 if (sampleOld != null && samplePack != null && sampleDump != null) {
                     // the quick check runs with no game in front: the CPU stays awake for it (a stopped screen froze the process at its first minute, 2026-11-16 phone test)
-                    android.os.PowerManager.WakeLock wl = null;
-                    try {
-                        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
-                        if (pm != null) { wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "nxnative:sample"); wl.acquire(30 * 60 * 1000L); }
-                    } catch (RuntimeException e) { Log.w(TAG, "sampled keep: no wake lock: " + e); }
+                    android.os.PowerManager.WakeLock wl = wakeLock("nxnative:sample");
                     try { sample(game, dir, new File(samplePack), new File(sampleDump), sampleVersion, sampleOld, sampleN, sampleFirst, procs); } finally { if (wl != null && wl.isHeld()) wl.release(); }
                     return;
                 }
+                if (idle && keptDir != null) {   // the launcher's background verify: no game in front either, the same wake lock
+                    android.os.PowerManager.WakeLock wl = wakeLock("nxnative:verify");
+                    try { verifyIdle(game, dir, keptDir, wl); } finally { if (wl != null && wl.isHeld()) wl.release(); }
+                    return;
+                }
                 if (seedDump != null) { try { seed(game, dir, new File(seedDump), seedVersion, procs); } catch (java.io.IOException | RuntimeException e) { Log.w(TAG, "starter set not seeded", e); } }   // (the build below goes on without it)
-                build(game, dir, maxBytes, procs, keptDir, verify);
+                build(game, dir, maxBytes, procs, keptDir, verify, false);
             } catch (RuntimeException | java.io.IOException e) { Log.e(TAG, "layer build failed", e); }
             finally {
                 if (beat != null) beat.interrupt();
@@ -119,6 +130,57 @@ public final class LayerService extends Service {
         }, "nxlayer");
         t.start();
         return START_NOT_STICKY;
+    }
+
+    /** A partial wake lock for a job with no game in front (30 minutes at most a hold), null when the system gives none */
+    private android.os.PowerManager.WakeLock wakeLock(String tag) {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null) return null;
+            android.os.PowerManager.WakeLock wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, tag);
+            wl.setReferenceCounted(false);   // (one holder; a second acquire only renews the hold: verifyIdle does at every run)
+            wl.acquire(30 * 60 * 1000L);
+            return wl;
+        } catch (RuntimeException e) { Log.w(TAG, tag + ": no wake lock: " + e); return null; }
+    }
+
+    /**
+     * The launcher's background verify (android/SHADERS.md "Verify what is played"): verify runs of the kept library's played shaders one after the other, while no game runs.
+     * Before each run it counts what is left (LayerKept.toVerify), measures the quota (LayerGuard.usage, quota: the watcher's rule) and asks LayerGuard.idleVerifyStop whether
+     * to go on; each run takes LayerGuard.procs's workers for what is left (a calm phone with many left: half the cores, 2 to 3; warm: 1) and VERIFY_BATCH_IDLE new shaders,
+     * 16 a translator call. A thread looks every 2 s whether a game runs and interrupts the run (the translation stops after the shaders in hand; their results stay and the
+     * next run carries them), as {@link #EXTRA_STOP} does
+     */
+    private void verifyIdle(String game, File root, String keptDir, android.os.PowerManager.WakeLock wl) throws java.io.IOException {
+        String version = BuildConfig.NX_DMSH_VK_CHAIN;
+        File lib = new File(keptDir, "dmsh_vk.lib");
+        Thread watch = new Thread(() -> {
+            try {
+                while (!Thread.currentThread().isInterrupted()) {
+                    Thread.sleep(GAME_LOOK_MS);
+                    if (Ondevice.gameRunning(this)) { sampleStop = true; PackEngine e = sampleEngine; if (e != null) e.interrupt(); return; }
+                }
+            } catch (InterruptedException e) { /* the verify ended */ }
+        }, "nxlayer-game");
+        watch.setDaemon(true);
+        watch.start();
+        try {
+            int before = -1;
+            for (int run = 1; ; run++) {
+                int left, settled = LayerPending.settled(root, version);
+                try (LayerKept k = new LayerKept(lib, game)) { left = k.ok() ? k.toVerify(root, version).size() : 0; }
+                long used = LayerGuard.usage(root, version), quota = LayerGuard.quota(root, version, used);
+                LayerGuard.noteFull(root, used, quota);
+                String why = LayerGuard.idleVerifyStop(Ondevice.gameRunning(this), sampleStop, PackLock.layerStopAsked(), LayerWatch.backgroundPause(this), used > quota, left, before >= 0 && settled <= before);
+                if (why != null) { Log.i(TAG, "background verify ends: " + why + " (" + left + " played shaders of the kept library left to verify, " + (run - 1) + " runs)"); return; }
+                int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), LayerWatch.thermal(this), left, LayerWatch.headroom(this));
+                Log.i(TAG, "background verify: " + left + " played shaders of the kept library to verify, run " + run + " (" + procs + (procs == 1 ? " worker)" : " workers)"));
+                before = settled;
+                if (wl != null) wl.acquire(30 * 60 * 1000L);   // renewed a run: the whole verify may take longer than one hold, and with the screen off it would stand still
+                int code = build(game, root, quota, procs, keptDir, true, true);
+                if (code != 0) { Log.i(TAG, "background verify ends: " + (sampleStop ? "stopped (a game starts, or the launcher asked)" : "the run's exit " + code)); return; }
+            }
+        } finally { watch.interrupt(); }
     }
 
     /** A start this service does not run: the service ends unless a build or check runs in it (then its own thread ends it) */
@@ -254,9 +316,10 @@ public final class LayerService extends Service {
         f.delete();
     }
 
-    private void build(String game, File root, long maxBytes, int procs, String keptDir, boolean verify) throws java.io.IOException {
+    /** One layer build (or verify run: keptDir and verify); idle: the launcher's background verify (a larger batch, smaller translator calls, stopped by EXTRA_STOP). → the tool's exit, -1 when it did not run */
+    private int build(String game, File root, long maxBytes, int procs, String keptDir, boolean verify, boolean idle) throws java.io.IOException {
         PackEngine engine = PackEngine.create(this);
-        if (engine.simulated()) return;
+        if (engine.simulated()) return -1;
         PackEngine.setenv("DM_GAME", game);   // (shader_split.py reads the profile when it is imported)
         PackEngine.setenv("XLATE", "libdmsh_xlate.so");
         PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
@@ -266,13 +329,18 @@ public final class LayerService extends Service {
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);
         File log = new File(root, "layer.log");
         root.mkdirs();
-        if (PackLock.layerStopAsked()) { Log.i(TAG, "layer build not started: a Prepare job starts"); return; }   // (a job that claimed the lock since: it waits for this run to end)
+        if (PackLock.layerStopAsked()) { Log.i(TAG, "layer build not started: a Prepare job starts"); return -1; }   // (a job that claimed the lock since: it waits for this run to end)
         long t0 = System.currentTimeMillis();
         java.util.List<String> argv = new java.util.ArrayList<>(java.util.Arrays.asList("--game", game, "--root", root.getPath(), "--build", "--max-bytes", Long.toString(maxBytes)));
         if (keptDir != null) { argv.add("--kept"); argv.add(keptDir); if (verify) argv.add("--verify"); }   // (a kept library: its verification runs apart from the missing shaders' builds)
-        int code = engine.run("dm/gfx/tools/shader_layer.py", argv.toArray(new String[0]), log.getPath());
+        if (idle) argv.addAll(java.util.Arrays.asList("--verify-batch", Integer.toString(LayerGuard.VERIFY_BATCH_IDLE), "--xlate-batch", Integer.toString(LayerGuard.VERIFY_XLATE_IDLE)));
+        if (idle && sampleStop) return -1;   // (stopped between the count and here)
+        if (idle) sampleEngine = engine;   // the launcher's stop and the game look interrupt it
+        int code;
+        try { code = engine.run("dm/gfx/tools/shader_layer.py", argv.toArray(new String[0]), log.getPath()); } finally { if (idle) sampleEngine = null; }
         Log.i(TAG, "shader_layer.py: exit " + code + " in " + (System.currentTimeMillis() - t0) / 1000 + " s (log " + log + ")");
         String timing = LayerPending.lastTiming(log);   // the run's own split (shader_layer.py PhaseClock): one line in logcat per run, so a phone run shows where the time goes
         if (timing != null) Log.i(TAG, timing);
+        return code;
     }
 }

@@ -804,6 +804,8 @@
     <string name="game_the_game_plays_with_its">"그동안 게임은 셰이더 라이브러리로 플레이돼요. "</string>
     <string name="game_shaders_built_while_playing">셰이더: 플레이 중 빌드</string>
     <string name="game_all_shaders_ready">모든 셰이더 준비 완료</string>
+    <string name="game_checking_shaders_in_the_background">백그라운드에서 셰이더 확인 중: %1$s개 남음</string>
+    <string name="game_shaders_checked">셰이더 확인 완료</string>
     <string name="game_shaders_not_built_while_playing">셰이더: 플레이 중 빌드 안 함(이번 실행에서 꺼짐)</string>
     <string name="game_shaders_from_the_prepared_library">셰이더: 준비된 라이브러리만 사용(플레이 중 빌드 꺼짐)</string>
     <string name="prepare_import_a_library_on_the">게임 페이지의 라이브러리 가져오기로 컴퓨터에서 빌드한 라이브러리를 가져올 수 있어요.</string>

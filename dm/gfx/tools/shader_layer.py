@@ -305,6 +305,7 @@ def main(argv=None):
     ap.add_argument('--kept', help='the folder of a library kept by a sample (shader_sample.py: v-<V> with sampled-keep.json): the requests of shaders it has are not built by an ordinary run; with --verify they are, and compared with it')
     ap.add_argument('--verify', action='store_true', help='with --kept: build the requests the kept library covers (at most --verify-batch new ones) and compare them with its entries')
     ap.add_argument('--verify-batch', type=int, default=VERIFY_BATCH)
+    ap.add_argument('--xlate-batch', type=int, default=0, help='shaders a translator call (DMSH_VK_BATCH for this run; 0: the build\'s default, 64): the launcher\'s background verify takes 16, so a stop (a game starts) lands within seconds')
     ap.add_argument('--max-bytes', type=int, default=0, help='no build when the layer folder holds more than this (the app\'s quota, LayerGuard); 0: no limit')
     a = ap.parse_args(argv)
     game = G.load(a.game)
@@ -348,6 +349,7 @@ def main(argv=None):
     # stopped it) leaves results the next run carries over; saved after the carry, which made the results of the last state this one's
     save_state(vdir, game_in, layer_in, partners)
     env = {'DM_GAME': game.id, 'DM_GAMES_DIR': str(profs), 'DM_GAMES_FIRST': '1', 'DMSH_VK_KEEP': '1', 'DMSH_VK_DELTA_FROM': '', 'DMSH_VK_REQUIRE_ALL': '', 'DMSH_VK_RESULTS': ''}   # (a failed shader is left out of the layer, not a stop for the others)
+    if a.xlate_batch > 0: env['DMSH_VK_BATCH'] = str(a.xlate_batch)   # (put back after the run, with the rest of env)
     clock = PhaseClock(clock=time.time); clock.t0 = T0   # (the run's start: argument parsing, the request list and the package are "setup")
     mem0 = clock.meminfo(); out0 = sys.stdout; sys.stdout = _Tee(out0, clock)
     try: rc = run_build(str(pkg), str(lib), env)

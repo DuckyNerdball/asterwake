@@ -159,6 +159,40 @@ final class LayerGuard {
         return cores >= 6 && thermal < THERMAL_LIGHT ? 2 : 1;
     }
 
+    // ---- verifying a kept library's played shaders (android/SHADERS.md "Verify what is played") ----
+
+    /**
+     * In the game: a verify run starts no sooner than VERIFY_AFTER_MS into the game, then VERIFY_GAP_MS after the last one started (it is not started while the last one's marker
+     * is fresh, so this is a short gap after its end), or VERIFY_SLOW_MS after a run that verified none (a packer that cannot run is not asked every few seconds)
+     */
+    static final long VERIFY_AFTER_MS = 120_000, VERIFY_GAP_MS = 5_000, VERIFY_SLOW_MS = 60_000;
+    /** With no game: new shaders a background verify run takes (shader_layer.py --verify-batch; the game's runs keep its 32) and a translator call's size (--xlate-batch: a stop lands within seconds) */
+    static final int VERIFY_BATCH_IDLE = 256, VERIFY_XLATE_IDLE = 16;
+
+    /**
+     * Whether the game's watcher starts a verify run now: requests only to verify (verifying) and none missing, no build's marker fresh (busy), the game has run VERIFY_AFTER_MS,
+     * the gap since the last start (sinceLastMs) is past ({@link #VERIFY_SLOW_MS} after a run that verified none, else {@link #VERIFY_GAP_MS}), and the phone is calm (LayerWatch.verifyCalm)
+     */
+    static boolean verifyDue(int verifying, int missing, boolean busy, long uptimeMs, long sinceLastMs, boolean lastVerifiedNone, boolean calm) {
+        return verifying > 0 && missing == 0 && !busy && uptimeMs >= VERIFY_AFTER_MS && sinceLastMs >= (lastVerifiedNone ? VERIFY_SLOW_MS : VERIFY_GAP_MS) && calm;
+    }
+
+    /**
+     * Why the launcher's background verify (no game open; LayerService, run after run) ends before its next run, null when it goes on: a game runs (it has the phone; its own
+     * watcher verifies then), the launcher asked it to stop, a Prepare job claims the packer (PackLock), a low battery (pause), the layer past its quota (full), nothing left to
+     * verify, or the last run verified none (a failure: the next card evaluation asks again)
+     */
+    static String idleVerifyStop(boolean gameRunning, boolean stopAsked, boolean jobAsked, String pause, boolean full, int left, boolean lastVerifiedNone) {
+        if (gameRunning) return "a game runs";
+        if (stopAsked) return "the launcher stopped it";
+        if (jobAsked) return "a Prepare job starts";
+        if (pause != null) return pause;
+        if (full) return "storage";
+        if (left <= 0) return "nothing left to verify";
+        if (lastVerifiedNone) return "the last run verified none";
+        return null;
+    }
+
     // ---- requests a prepared library already has ----
 
     /**
@@ -169,7 +203,7 @@ final class LayerGuard {
      * → the requests removed; 0 when the library cannot be read
      */
     static int dropCovered(File layer, File lib, String titleId) {
-        if (lib == null || ShaderLibs.kept(lib)) return 0;   // (a library a sample kept: its requests are the layer's verification of what is played, LayerKept)
+        if (lib == null || ShaderLibs.keptVerifies(lib)) return 0;   // (a library a sample kept: its requests are the layer's verification of what is played, LayerKept; not one of a known transition)
         File req = new File(layer, "req");
         File[] fs = req.listFiles((d, name) -> name.endsWith(".ctl") && name.length() == 20);
         if (fs == null || fs.length == 0) return 0;

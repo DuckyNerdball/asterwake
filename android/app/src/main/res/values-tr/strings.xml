@@ -818,6 +818,8 @@
     <string name="game_the_game_plays_with_its">"Oyun bu arada gölgelendirici kitaplığıyla oynanır. "</string>
     <string name="game_shaders_built_while_playing">Gölgelendiriciler: oynarken oluşturuldu</string>
     <string name="game_all_shaders_ready">Tüm gölgelendiriciler hazır</string>
+    <string name="game_checking_shaders_in_the_background">Gölgelendiriciler arka planda denetleniyor: %1$s kaldı</string>
+    <string name="game_shaders_checked">Gölgelendiriciler denetlendi</string>
     <string name="game_shaders_not_built_while_playing">Gölgelendiriciler: oynarken oluşturulmuyor (bu çalıştırma için kapalı)</string>
     <string name="game_shaders_from_the_prepared_library">Gölgelendiriciler: yalnızca hazırlanan kitaplıktan (oynarken oluşturma kapalı)</string>
     <string name="prepare_import_a_library_on_the">Oyun sayfasındaki Kitaplık içe aktar, bir bilgisayarda oluşturulmuş kitaplığı alır.</string>

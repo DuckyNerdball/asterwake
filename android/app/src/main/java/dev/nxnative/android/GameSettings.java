@@ -64,6 +64,7 @@ final class GameSettings {
         // (not when this version's sample declined that library and a dump can rebuild it: then the update card below; nothing starts by itself)
         boolean stale = Pack.isDump(new File(g.gameDir)) && Pack.shadersKnownStale(new File(g.packDir), g.titleId);
         if (!stale && Pack.shaderLayerFills(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) { shadersOnDemandRow(a, content, g, again); return; }
+        if (Ondevice.verifyText(new File(g.packDir)) != null) { keptVerifyRow(a, content, g, again); return; }   // a kept library whose played shaders the launcher verifies, or verified
         if (!Pack.isDump(new File(g.gameDir))) { olderShadersRow(a, content, g, again); return; }   // the update is made on the phone from a dump only
         if (!Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId)) return;
         if (Pack.isDump(new File(g.gameDir)) && Ondevice.sampleSkipHolds(new File(g.packDir)) && Pack.sampledKeepCandidate(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId)) != null) shaderCheckSkippedRow(a, content, g, again);
@@ -134,6 +135,33 @@ final class GameSettings {
             @Override public void onViewDetachedFromWindow(View v) { on[0] = false; card.removeCallbacks(tick); }
         });
         if (first != null) { bar.setIndeterminate(first.running && first.bar == 0); bar.setProgress(first.bar); }
+    }
+
+    /**
+     * The library the game plays is one kept for this version and the launcher verifies its played shaders while no game runs (Ondevice.verifyPump): one small row, "Shaders"
+     * with "Checking shaders in the background: N left" while it runs, "Shaders checked" once none are left (Ondevice.verifyText). It follows the verify every 2 s while the page
+     * shows and builds the page again when the verify ends
+     */
+    private static void keptVerifyRow(MainActivity a, LinearLayout content, Game g, Runnable again) {
+        File pack = new File(g.packDir);
+        LinearLayout one = Ui.add(content, Ui.listCard(a), 8);
+        Ui.Setting row = new Ui.Setting(a, "🔎", Tx.s(R.string.game_shaders), null).value(Ondevice.verifyText(pack));
+        one.addView(row.view);
+        final boolean[] was = {Ondevice.verifying(pack)};
+        Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (!one.isAttachedToWindow()) return;
+                boolean now = Ondevice.verifying(pack);
+                if (was[0] && !now) { again.run(); return; }   // it ended: the page is built again from the next count
+                was[0] = now;
+                row.value(Ondevice.verifyText(pack));
+                one.postDelayed(this, 2000);
+            }
+        };
+        one.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { one.postDelayed(tick, 2000); }
+            @Override public void onViewDetachedFromWindow(View v) { one.removeCallbacks(tick); }
+        });
     }
 
     /** A skipped check (Ondevice.sampleSkipHolds): one small row says so and offers Check again; the 7 days' memory is the check's own (SampleQueue.skipped) */

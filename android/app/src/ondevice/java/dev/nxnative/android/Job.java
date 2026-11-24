@@ -21,7 +21,7 @@ import java.util.Locale;
  *
  * <pre>
  * { "format": 1, "title_id", "name", "version", "dump", "work", "pack": the pack folder the job writes,
- *   "apk": { "engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source", "version_code" }: what the outputs depend on (a change restarts the translation),
+ *   "apk": { "engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source", "version_code" }: what the outputs depend on (a change restarts the translation, unless the pack's library was kept for the new Vulkan chain: settleKeptChain, "kept_from"),
  *   "state": "pending" | "running" | "paused" | "done" | "failed", "reason": why paused (user, battery, play, thermal, timeout) or "", "error": why failed,
  *   "step": the current step, "steps": { "&lt;step&gt;": { "state": "pending" | "running" | "done", "done", "total", "stage" } }, "code_only": true for a job with no shader translation (create / adopt codeOnly), "updated": ms }
  * </pre>
@@ -144,6 +144,58 @@ final class Job {
         if (a == null) return true;
         for (String k : new String[] {"engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source"}) if (!b.optString(k).equals(a.optString(k))) return true;
         return false;
+    }
+
+    /**
+     * Whether the pack's library settles the job's shader step although apkChanged says otherwise: the job finished every step (its pack is published), the APK's versions
+     * differ from the job's only in dmsh_vk_chain, and the library the host plays from the pack is this version's and was kept for it (a known transition or a sampled keep:
+     * ShaderLibs.keptFor). The game plays that library and the layer verifies what is played (android/SHADERS.md "Known transitions"), so translating the whole set again
+     * would only rebuild what the keep took over. A library that was not kept, or none, does not settle it: that job still translates
+     */
+    synchronized boolean keptLibrarySettles() {
+        if (codeOnly() || next() >= 0) return false;
+        JSONObject a = o.optJSONObject("apk"), b = apk();
+        if (a == null || b.optString("dmsh_vk_chain").equals(a.optString("dmsh_vk_chain"))) return false;
+        for (String k : new String[] {"engine", "dmsh_chain", "xlate_source"}) if (!b.optString(k).equals(a.optString(k))) return false;
+        return ShaderLibs.keptFor(pack(), titleId(), BuildConfig.NX_DMSH_VK_CHAIN);
+    }
+
+    /**
+     * Records this APK in the job when the pack's kept library settles its shader step (keptLibrarySettles), so apkChanged no longer asks for a translation; "kept_from" keeps
+     * the Vulkan chain it was made with. The caller saves the job. → that older chain, null when nothing changed
+     */
+    synchronized String settleKeptChain() {
+        if (!keptLibrarySettles()) return null;
+        String old = o.optJSONObject("apk").optString("dmsh_vk_chain");
+        try {
+            o.put("apk", apk()).put("kept_from", old);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return old;
+    }
+
+    /**
+     * Whether a job sent back to its shader step by a chain move (resetChainSteps: a run of a finished job whose Vulkan chain was older, before settleKeptChain existed, or one
+     * that stopped in its steps under the older APK) is to end with what its pack already holds: the pack plays a library kept for this chain. job.json does not keep the apk
+     * it had before the reset, so the narrowest signs that are safe stand in for it: the job records this APK (apkChanged false) and is not code-only, its next step is the
+     * split, the shaders or the pack (identify and rewrite done), its pack's library of this version passes ShaderLibs.keptFor, the job was created before that library was
+     * kept (the marker's time: a full build the player starts after the keep is not cut short), and its pack is complete as Play judges it (publishedPack). A first Prepare
+     * (no complete pack) or a pack with no kept library never qualifies
+     */
+    boolean keptLibraryEndsReset() {
+        synchronized (this) {
+            int n = next();
+            if (codeOnly() || apkChanged() || n < SHADERS - 1) return false;
+        }
+        File keep = new File(pack(), "shaders/v-" + BuildConfig.NX_DMSH_VK_CHAIN + "/" + ShaderLibs.KEEP_FILE);
+        if (!keep.isFile() || keep.lastModified() <= created()) return false;
+        return ShaderLibs.keptFor(pack(), titleId(), BuildConfig.NX_DMSH_VK_CHAIN) && publishedPack();
+    }
+
+    /** Records the remaining steps done (keptLibraryEndsReset: the pack already holds their result); the shader results of the reset run stay until the job ends done */
+    synchronized void endWithKeptLibrary() {
+        for (int i = Math.max(next(), 0); i < STEPS.length; i++) stepState(STEPS[i], "done");
     }
 
     /** Starts the chain's steps over with this APK's versions; the caller deletes their outputs */

@@ -83,6 +83,34 @@ final class LayerStatus {
                 + Words.s("game_storage_u203a_shader_cache_built", ". Storage \u203a Shader cache built while playing frees this cache; it is then built again as you play.");
     }
 
+    /**
+     * The launcher's background verify of a kept library (Ondevice.verifyPump, android/SHADERS.md "Verify what is played"), on the game's page and as the description of the Home
+     * tile's ring. running: it runs for this pack; leftAtStart: LayerKept.toVerify's count when it started; checkedAtStart, checkedNow: {@link #verifyChecked} then and now; counted:
+     * toVerify's count at the card's last evaluation (-1: not a kept library). While it runs, what is left; when the last count found none left and some were checked, "Shaders
+     * checked"; else null (nothing to verify, nothing to say)
+     */
+    static String verifyText(boolean running, int leftAtStart, int checkedAtStart, int checkedNow, int counted) {
+        if (running) {
+            int left = Math.max(0, leftAtStart - Math.max(0, checkedNow - checkedAtStart));
+            return Words.s("game_checking_shaders_in_the_background", "Checking shaders in the background: %1$s left", String.format(Locale.US, "%,d", left));
+        }
+        return counted == 0 && checkedNow > 0 ? Words.s("game_shaders_checked", "Shaders checked") : null;
+    }
+
+    /** How many played shaders the verify compared so far: verify.json's {"verified": n, "mismatched": m} (shader_sample.record_verify) as n + m; 0 when there is none */
+    static int verifyChecked(java.io.File verifyJson) {
+        if (verifyJson == null || !verifyJson.isFile() || verifyJson.length() > 4096) return 0;
+        try {
+            String t = new String(java.nio.file.Files.readAllBytes(verifyJson.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            long n = 0;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"(?:verified|mismatched)\"\\s*:\\s*(\\d{1,9})").matcher(t);
+            while (m.find()) n += Long.parseLong(m.group(1));
+            return (int) Math.min(n, Integer.MAX_VALUE);
+        } catch (java.io.IOException e) {
+            return 0;
+        }
+    }
+
     /** What the switch says under it: the host reads the setting once, when the game starts */
     static String SWITCH_NOTE() { return Words.s("game_applies_at_the_next_start_3", "Applies at the next start."); }
 }

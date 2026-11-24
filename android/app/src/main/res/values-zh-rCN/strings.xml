@@ -814,6 +814,8 @@
     <string name="game_the_game_plays_with_its">"在此期间，游戏使用其着色器库运行。 "</string>
     <string name="game_shaders_built_while_playing">着色器：游玩时生成</string>
     <string name="game_all_shaders_ready">所有着色器已就绪</string>
+    <string name="game_checking_shaders_in_the_background">正在后台检查着色器：剩余 %1$s 个</string>
+    <string name="game_shaders_checked">着色器已检查</string>
     <string name="game_shaders_not_built_while_playing">着色器：游玩时不生成（本次运行已关闭）</string>
     <string name="game_shaders_from_the_prepared_library">着色器：仅来自已准备的库（游玩时生成已关闭）</string>
     <string name="prepare_import_a_library_on_the">游戏页面上的“导入库”可导入在电脑上生成的库。</string>

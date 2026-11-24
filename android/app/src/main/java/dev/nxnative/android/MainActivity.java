@@ -1023,6 +1023,7 @@ public final class MainActivity extends Activity {
         Ondevice.pause(this);
         ExitWatch.pause();
         updateUi.removeCallbacks(updateRun);
+        updateUi.removeCallbacks(verifyRun);
         super.onPause();
     }
 
@@ -1043,6 +1044,23 @@ public final class MainActivity extends Activity {
         if (!resumed) return;
         if (!Ondevice.sampleSignature().equals(sampleSig)) { refresh(); return; }   // a check started, ended, was skipped, or the line moved: the tiles are built again
         if (Ondevice.sampleAny()) updateUi.postDelayed(sampleRun, 2000);
+    }
+
+    // ---- The launcher's background verify of a kept library (Ondevice.verifyPump): a ready tile with shaders to verify is looked at every 2 s while Home shows; while the verify
+    // runs for its pack the tile shows the corner ring, its words "Checking shaders in the background: N left" (Ondevice.verifyText); when it ends the cards are checked again ----
+    private final java.util.Map<TextView, Game> verifyTiles = new java.util.HashMap<>();
+    private final Runnable verifyRun = this::verifyTick;
+
+    private void verifyTick() {
+        updateUi.removeCallbacks(verifyRun);
+        if (!resumed || verifyTiles.isEmpty()) return;
+        for (java.util.Map.Entry<TextView, Game> e : verifyTiles.entrySet()) {
+            if (e.getKey().getParent() == null) continue;   // a card of an older list
+            File pack = new File(e.getValue().packDir);
+            if (Ondevice.verifying(pack)) { state(e.getKey(), Ondevice.verifyText(pack), R.color.bn_leaf, ST_SOFT | ST_WORKING); continue; }
+            if ((kindOf(e.getKey()) & ST_WORKING) != 0) { refresh(); return; }   // it ended: the cards are counted again (none left: the game page says "Shaders checked")
+        }
+        updateUi.postDelayed(verifyRun, 2000);
     }
 
     private void updateTick() {
@@ -1096,6 +1114,7 @@ public final class MainActivity extends Activity {
     /** Home's games: one artwork tile per game in a row that scrolls sideways (also a progress tile while a game is being prepared); with none, a single welcome */
     void refresh() {
         updating.clear();
+        verifyTiles.clear();
         sampleSig = Ondevice.sampleSignature();
         updateUi.removeCallbacks(sampleRun);
         if (Ondevice.sampleAny()) updateUi.postDelayed(sampleRun, 2000);
@@ -1635,6 +1654,7 @@ public final class MainActivity extends Activity {
             String restamped = Pack.restamp(new File(g.packDir), g.titleId);
             if (restamped != null) android.util.Log.i("nxnative", g.titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
             Problem problem = problem(g);
+            if (problem == null) Ondevice.keptVerify(this, new File(g.packDir), g.titleId);   // a library a sample kept: its played shaders are verified while no game runs
             Boolean ok = null;
             if (problem == null || problem.onDemand || problem.playable || problem.legacy)
                 try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
@@ -1648,7 +1668,12 @@ public final class MainActivity extends Activity {
                 if (!own && problem != null && problem.shadersOnly && problem.prepare) Ondevice.autoUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId);
                 if (problem == null && Profile.dumpKey(new File(g.gameDir), g.titleId) != null)
                     state(st, Tx.s(R.string.prepare_generated_ready), R.color.bn_accent, 0);
-                else if (problem == null) state(st, Tx.s(R.string.home_ready), R.color.bn_leaf, ST_HIDDEN);
+                else if (problem == null) {   // ready; while the launcher verifies a kept library's played shaders, the tile's ring says so (verifyTick)
+                    File pack = new File(g.packDir);
+                    boolean verifying = Ondevice.verifying(pack);
+                    state(st, verifying ? Ondevice.verifyText(pack) : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
+                    if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
+                }
                 else if (problem.onDemand) state(st, problem.label, R.color.bn_leaf, ST_HIDDEN);   // Play starts it; the layer builds the shaders as it runs
                 else if (problem.playable && !problem.prepare) state(st, PrepareText.READY_OLDER(), R.color.bn_leaf, ST_SOFT);   // not a dump: nothing is updated on the phone (the page says where new ones come from)
                 else if (problem.playable && Ondevice.sampling(new File(g.packDir))) { state(st, PrepareText.CHECKING_SHADERS(), R.color.bn_leaf, ST_SOFT | ST_WORKING); updating.put(st, g); updateTick(); updateUi.removeCallbacks(sampleRun); updateUi.postDelayed(sampleRun, 2000); }   // the quick check of the older library (Ondevice.sampledKeep): the card follows it

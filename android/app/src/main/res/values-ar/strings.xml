@@ -834,6 +834,8 @@
     <string name="game_the_game_plays_with_its">"تعمل اللعبة في هذه الأثناء بمكتبة مُظلِّلاتها. "</string>
     <string name="game_shaders_built_while_playing">المُظلِّلات: تُبنى أثناء اللعب</string>
     <string name="game_all_shaders_ready">كل المُظلِّلات جاهزة</string>
+    <string name="game_checking_shaders_in_the_background">جارٍ فحص المُظلِّلات في الخلفية: تبقّى %1$s</string>
+    <string name="game_shaders_checked">تم فحص المُظلِّلات</string>
     <string name="game_shaders_not_built_while_playing">المُظلِّلات: لا تُبنى أثناء اللعب (متوقف لهذا التشغيل)</string>
     <string name="game_shaders_from_the_prepared_library">المُظلِّلات: من المكتبة المجهّزة فقط (البناء أثناء اللعب متوقف)</string>
     <string name="prepare_import_a_library_on_the">«استيراد مكتبة» في صفحة اللعبة يأخذ مكتبة بُنيت على حاسوب.</string>

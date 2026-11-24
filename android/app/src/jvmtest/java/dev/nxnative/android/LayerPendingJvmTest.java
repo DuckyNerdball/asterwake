@@ -39,6 +39,13 @@ public final class LayerPendingJvmTest {
                 break;
             }
             case "kept": System.out.println("kept " + ShaderLibs.kept(new File(a[1]))); break;
+            case "keptverifies": System.out.println("keptverifies " + ShaderLibs.keptVerifies(new File(a[1]))); break;
+            case "verifytext": {   // verifytext <verify.json> <running> <left at start> <checked at start> <counted>: the background verify's words (LayerStatus.verifyText)
+                int now = LayerStatus.verifyChecked(new File(a[1]));
+                String w = LayerStatus.verifyText(Boolean.parseBoolean(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]), now, Integer.parseInt(a[5]));
+                System.out.println("verifytext " + now + " " + (w == null ? "-" : w));
+                break;
+            }
             case "lock": lock(); System.out.println("lock ok"); break;
             case "pause": { String r = LayerGuard.pauseReason(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Boolean.parseBoolean(a[3])); System.out.println("pause " + (r == null ? "-" : LayerGuard.pausedText(r))); break; }
             case "label": { String l = LayerStatus.label(Integer.parseInt(a[1]), a[2].equals("-") ? null : a[2], Boolean.parseBoolean(a[3])); System.out.println("label " + (l == null ? "-" : l)); break; }
@@ -49,7 +56,13 @@ public final class LayerPendingJvmTest {
             case "label2": System.out.println("label2 " + LayerStatus.label(Integer.parseInt(a[1]), a[2].equals("-") ? null : a[2], Boolean.parseBoolean(a[3]), Boolean.parseBoolean(a[4]), Integer.parseInt(a[5]), a[6].equals("-") ? null : a[6])); break;
             case "building-own": { LayerPending.selfPackage = a[3]; LayerPending.alive = pid -> a[4].equals("alive"); System.out.println("building-own " + LayerPending.building(new File(a[1]), Long.parseLong(a[2]))); break; }
             case "clear-stale": { LayerPending.selfPackage = a[3]; LayerPending.alive = pid -> a[4].equals("alive"); System.out.println("clear-stale " + LayerPending.clearStale(new File(a[1]), Long.parseLong(a[2]))); break; }
-            case "procs": System.out.println("procs " + LayerGuard.procs(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]), a.length > 4 ? Float.parseFloat(a[4]) : Float.NaN)); break;
+            case "verifydue": System.out.println("verifydue " + LayerGuard.verifyDue(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Boolean.parseBoolean(a[3]), Long.parseLong(a[4]), Long.parseLong(a[5]), Boolean.parseBoolean(a[6]), Boolean.parseBoolean(a[7]))); break;
+            case "idlestop": { String w = LayerGuard.idleVerifyStop(Boolean.parseBoolean(a[1]), Boolean.parseBoolean(a[2]), Boolean.parseBoolean(a[3]), a[4].equals("-") ? null : a[4], Boolean.parseBoolean(a[5]), Integer.parseInt(a[6]), Boolean.parseBoolean(a[7])); System.out.println("idlestop " + (w == null ? "-" : w)); break; }
+            case "toverify": {   // toverify <layer> <library> <title ID> <version>: what is still to verify (LayerKept.toVerify: verify-only less what built.tsv settles)
+                try (LayerKept k = new LayerKept(new File(a[2]), a[3])) { System.out.println("toverify " + String.join(",", new java.util.TreeSet<>(k.toVerify(new File(a[1]), a[4])))); }
+                break;
+            }
+            case "procs":System.out.println("procs " + LayerGuard.procs(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]), a.length > 4 ? Float.parseFloat(a[4]) : Float.NaN)); break;
             default: throw new IllegalArgumentException(a[0]);
         }
     }

@@ -178,6 +178,25 @@ class Layer(unittest.TestCase):
         self.assertEqual(head(stray)['inputs'], '999999999999')
         self.assertEqual(set(L.read_built(root, v)), {a, b, c})
 
+    def test_verify_batch_and_xlate_batch(self):
+        """A verify run takes at most --verify-batch new shaders; --xlate-batch is that run's DMSH_VK_BATCH only (the launcher's background verify: a stop lands between calls)"""
+        root = self.d / 'layer'; root.mkdir()
+        self.req = root / 'req'; self.req.mkdir()
+        keys = [self.put(5, i) for i in range(1, 6)]
+        seen = []
+        def run(pkg, lib, env):
+            seen.append((env.get('DMSH_VK_BATCH'), len((Path(env['DM_GAMES_DIR']) / GAME / 'shader_map.tsv').read_text().splitlines()) - 1))
+            return 1   # (no built.tsv, no verify record: only what the run was given counts here)
+        orig = (L.run_build, L.kept_keys)
+        try:
+            L.run_build = run; L.kept_keys = lambda lib: set(keys)   # every request is one the kept library has: all only verify
+            args = ['--game', GAME, '--root', str(root), '--build', '--work', str(self.d / 'w'), '--kept', str(self.d / 'kept'), '--verify']
+            self.assertEqual(L.main(args + ['--verify-batch', '3', '--xlate-batch', '16']), 1)
+            self.assertEqual(L.main(args), 1)
+        finally: L.run_build, L.kept_keys = orig
+        self.assertEqual(seen, [('16', 3), (None, 5)])   # the background's batch and call size; the in-game run keeps the defaults (32 a run, the build's 64 a call)
+        self.assertNotIn('DMSH_VK_BATCH', os.environ)
+
     def test_chain_version(self):
         self.assertRegex(L.chain_version(), r'^[0-9a-f]{12}$')
 

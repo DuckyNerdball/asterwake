@@ -261,4 +261,21 @@ static inline int vka_ly_set(vka_lylife *l, void *obj) {   // 0 = out of memory 
     vka_ly_put(l, old);
     return 1;
 }
+
+// ---------- A kept library and the layer's translations of its shaders (vka_shader.c lib_load, vka_prog_shaders) ----------
+// A library a chain move kept has sampled-keep.json beside it, and the launcher translates the shaders played into the layer to compare them with the kept entries
+// (android/SHADERS.md "Verify what is played"). Until 2026-11-21 a program took the layer's entry of every stage the layer had: another shader object than the one the
+// prewarm list's pipelines were made from, so each such pipeline was made again on the frame path at the start, and compiled there when the entry's bytes differed (Kirby
+// Air Riders after a known transition: 1,753 shaders in the layer, 344 of them differing; 559 pipelines on the frame path by frame 1,500, and no start survived).
+// The kind of keep, from the marker's text (shader_sample.py: "kind": "known-transition" or "sampled-keep"); NULL = no marker
+enum { VKA_KEPT_NO = 0, VKA_KEPT_SAMPLED = 1, VKA_KEPT_KNOWN = 2 };
+static inline int vka_kept_kind(const char *marker) { return !marker ? VKA_KEPT_NO : strstr(marker, "\"known-transition\"") ? VKA_KEPT_KNOWN : VKA_KEPT_SAMPLED; }
+// Whether a program's stage takes the layer's entry (1) or the played library's (0), when the layer has the shader. program_lacks: the played library lacks one of
+// the program's stages, so the program takes every stage the layer has (the layer pads a vertex shader for the pixel shaders it is paired with). main_has: the played
+// library has this stage. same: the two entries are the same bytes
+static inline int vka_kept_layer_wins(int kind, int program_lacks, int main_has, int same) {
+    if (program_lacks || !main_has) return 1;
+    if (same) return 0;                  // one shader: the played library's, whose pipelines the prewarm list and the driver's cache hold
+    return kind != VKA_KEPT_KNOWN;       // a known transition's differences have no visible effect and mix safely (vka_known_transitions.tsv); a sampled keep's differing entry is the layer's
+}
 #endif

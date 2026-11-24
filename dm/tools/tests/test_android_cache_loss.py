@@ -30,7 +30,7 @@ typedef int VkResult;
 enum { VK_SUCCESS = 0, VK_INCOMPLETE = 5, VK_ERROR_DEVICE_LOST = -4, VK_ERROR_OUT_OF_HOST_MEMORY = -1, VK_ERROR_UNKNOWN = -13 };
 enum scenario { HEALTHY, LOST_BEFORE, LOST_AFTER_SIZE, LOST_AFTER_COPY, DRIVER_LOST_SIZE,
                 DRIVER_LOST_COPY, INCOMPLETE_ONCE, INCOMPLETE_ALWAYS, LOST_AFTER_INCOMPLETE,
-                SAME_BYTES, EMPTY_SUCCESS, BAD_HEADER, BUSY_STAGE, STALE_STAGE, OVERSIZE_SUCCESS, RESERVE_FAIL, SYNC_FAIL, LOST_BEFORE_RENAME };
+                SAME_BYTES, EMPTY_SUCCESS, BAD_HEADER, BUSY_STAGE, STALE_STAGE, OVERSIZE_SUCCESS, RESERVE_FAIL, SYNC_FAIL, LOST_BEFORE_RENAME, NOT_GROWN };
 static int fileback;
 static size_t query_size(void) { return fileback ? VKA_CACHE_FILE_THRESHOLD : 36; }
 static unsigned char good[36] = {32, 0, 0, 0, 1, [32] = 0x42};
@@ -40,6 +40,7 @@ static int reports, queries, copies, recipe_calls;
 static uint64_t clock_ns, g_made = 2;
 static _Atomic uint64_t g_saved_at = 1, g_save_ns_total;
 static int g_pc = 1, g_pc_lib = 1, g_pc_persisted = 1;
+static size_t g_pc_size;
 static char g_pc_path[1024] = "cache";
 typedef int vka_pck_ent;
 static struct { int n, dead; vka_pck_ent *ent; } g_pck;
@@ -130,17 +131,20 @@ int main(int argc, char **argv) {
     fail_sync = mode == SYNC_FAIL;
     lose_during_sync = mode == LOST_BEFORE_RENAME;
     lost = mode == LOST_BEFORE;
-    int success = mode == HEALTHY || mode == INCOMPLETE_ONCE || mode == SAME_BYTES || mode == STALE_STAGE;
+    // The driver reports the size it had when the file was read: the file is the cache, nothing is copied, the stamp is still brought up to date
+    if (mode == NOT_GROWN) g_pc_size = query_size();
+    int success = mode == HEALTHY || mode == INCOMPLETE_ONCE || mode == SAME_BYTES || mode == STALE_STAGE || mode == NOT_GROWN, wrote = success && mode != NOT_GROWN;
     assert(save_now() == success);
+    assert(g_pc_size == (success ? (mode == NOT_GROWN ? query_size() : sizeof good) : 0));   // the size a later save compares with
     assert(recipe_calls == 1 && vka_cache_equal("cache.keys", "CPU", 3));
-    assert(vka_cache_equal("cache", success ? (void *)good : old, success ? sizeof good : old_size));
+    assert(vka_cache_equal("cache", wrote ? (void *)good : old, wrote ? sizeof good : old_size));
     assert(vka_cache_equal("cache.lib", success ? "NEW" : "OLD", 3));
     assert(g_saved_at == (success ? 2 : 1));
     assert(!stat("cache", &after));
-    if (!success || mode == SAME_BYTES) assert(before.st_ino == after.st_ino);
+    if (!wrote || mode == SAME_BYTES) assert(before.st_ino == after.st_ino);
     assert(reports == (mode == DRIVER_LOST_SIZE || mode == DRIVER_LOST_COPY));
     int expected_queries = mode == LOST_BEFORE ? 0 : mode == INCOMPLETE_ONCE ? 2 : mode == INCOMPLETE_ALWAYS ? 3 : 1;
-    int expected_copies = mode == LOST_AFTER_SIZE || mode == DRIVER_LOST_SIZE || mode == BUSY_STAGE || mode == RESERVE_FAIL ? 0 : expected_queries;
+    int expected_copies = mode == LOST_AFTER_SIZE || mode == DRIVER_LOST_SIZE || mode == BUSY_STAGE || mode == RESERVE_FAIL || mode == NOT_GROWN ? 0 : expected_queries;
     assert(queries == expected_queries && copies == expected_copies);
     if (held >= 0) {
         assert(vka_cache_equal("cache.snapshot", "KEEP", 4));
@@ -183,6 +187,7 @@ static char g_pc_path[1024], g_pw_path[1100], g_pw_shared[1100];
 static void vka_pwlist_name(char *p, size_t n, const char *d, const char *t) { snprintf(p, n, "%s/keys-%s", d, t ? t : "system"); }
 static void unf_load(void) {}
 static int g_pc_persisted, g_sv_up, creates, snapshots, reject;
+static size_t g_pc_size;
 static VkPipelineCache g_pc;
 static vka_pck_stamp g_pck;
 static struct { VkDevice dev; VkPhysicalDeviceProperties props; } V;
@@ -206,15 +211,16 @@ static VkResult create(VkDevice d, const VkPipelineCacheCreateInfo *ci, const Vk
     *p = (VkPipelineCache)1;
     return VK_SUCCESS;
 }
+static VkResult size_query(VkDevice d, VkPipelineCache c, size_t *n, void *out) { (void)d; (void)c; assert(!out); *n = 4096; return VK_SUCCESS; }
 static PFN_vkCreatePipelineCache dummy_create = create;
-static struct { PFN_vkCreatePipelineCache vkCreatePipelineCache; } vk;
+static struct { PFN_vkCreatePipelineCache vkCreatePipelineCache; PFN_vkGetPipelineCacheData vkGetPipelineCacheData; } vk;
 '''
         cases = r'''
 int main(int argc, char **argv) {
     assert(argc == 2);
     int mode = atoi(argv[1]);
     setenv("DM_VK_PCACHE", "cache", 1);
-    vk.vkCreatePipelineCache = dummy_create;
+    vk.vkCreatePipelineCache = dummy_create; vk.vkGetPipelineCacheData = size_query;
     unsigned char b[33] = {0};
     uint32_t words[4] = {32, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, 0, 0};
     memcpy(b, words, sizeof words); b[32] = 0x42;
@@ -226,6 +232,7 @@ int main(int argc, char **argv) {
     g_sv_up = 0; // Exercise the synchronous saver on the test clock.
     assert(g_pc && creates == (reject ? 2 : 1));
     assert(g_pc_persisted == (mode == 0));
+    assert(g_pc_size == (mode == 0 ? 4096 : 0));   // the driver's size of the cache it accepted: a later save skips one that has not grown
     vka_pso_save(0);
     if (mode != 0) { assert(snapshots == 1); return 0; } // Cold starts still checkpoint immediately.
     assert(!snapshots);
@@ -265,7 +272,8 @@ int main(int argc, char **argv) {
                      'three incomplete copies', 'loss during incomplete copy', 'identical cache preserves inode',
                      'empty copy', 'invalid header', 'another writer has the staging file',
                      'process death left a staging file', 'driver reports more bytes than fit',
-                     'reservation fails', 'filesystem sync fails', 'device loss just before rename')
+                     'reservation fails', 'filesystem sync fails', 'device loss just before rename',
+                     "the driver's cache has not grown")
             for fileback in (0, 1):
                 for index, case in enumerate(cases):
                     if not fileback and index in (12, 13, 15, 16, 17):

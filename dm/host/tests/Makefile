@@ -107,6 +107,7 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_rsslog
 	$(B)/t_android_psogate
 	$(B)/t_android_pwbusy
+	$(B)/t_android_modhold
 	$(B)/t_android_hangparts
 	$(B)/t_android_crash_trace
 	$(B)/t_android_auto
@@ -552,6 +553,10 @@ $(B)/t_android_crash_trace: t_android_crash_trace.c $(VKA)/vka_crash_trace.inc |
 $(B)/t_android_pwbusy: t_android_pwbusy.c $(VKA)/vka_pwbusy.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_pwbusy.c
 run: $(B)/t_android_pwbusy
+# A shader's modules only while a pipeline is built: the slot's answers, and builds on several threads sharing a shader (vka_modhold.h; vka_shader.c vka_shader_pin / vka_shader_unpin)
+$(B)/t_android_modhold: t_android_modhold.c $(VKA)/vka_modhold.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_modhold.c -pthread
+run: $(B)/t_android_modhold
 # Where in a submission the GPU stopped, from the parts' timestamps (vka_hangparts.h; vka_exec.c vka_exec_hang_parts)
 $(B)/t_android_hangparts: t_android_hangparts.c $(VKA)/vka_hangparts.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_hangparts.c
