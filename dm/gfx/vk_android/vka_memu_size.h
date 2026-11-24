@@ -22,4 +22,8 @@ static inline uint32_t vka_memu_size_want(uint64_t demand, uint64_t hint, uint32
 // A slot's demand after a submission of it asked for asked words: a rise is taken at once, a fall slowly (1/64 of the gap a submission), so one quiet frame does not
 // shrink what the next busy one gets
 static inline uint64_t vka_memu_size_seen(uint64_t demand, uint64_t asked) { return asked >= demand ? asked : demand - (demand - asked) / 64; }
+// The most mesh draws a batch takes (now cur) after a submission ended whose largest batch asked for asked words of an arena that can have maxw at most, and that
+// was made with batches of at most used draws: half of used (8 at least) when it outgrew the limit, and never more than now. Halved from the size that submission
+// was made with, not from the current one: the submissions still in flight when the first overflow is read were made with the old size and report the same overflow
+static inline int vka_memu_cap_after(int cur, uint64_t asked, uint32_t maxw, int used) { int n = used / 2 > 8 ? used / 2 : 8; return asked > maxw && n < cur ? n : cur; }
 #endif

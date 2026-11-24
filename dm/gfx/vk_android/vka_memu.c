@@ -127,14 +127,27 @@ int vka_memu_vs_feeds(vka_shader *vs, vka_shader *fs) {
 
 // ---------- The arena ----------
 // One per submission in flight: taken at the submission's first emulated batch (its counter cleared in the command buffer), given the submission's fence at its commit
-// (vka_memu_retire), free again once that fence is done. Its control words are host-visible: once the fence is done, the most the submission asked for is read
+// (vka_memu_retire), free again once that fence is done. Each batch hands it out from its start (vka_memu_draw.inc memu_restart, DM_VK_MESH_EMU_RESET), so it holds
+// the largest batch, not the whole submission. Its control words are host-visible: once the fence is done, the most a batch of the submission asked for is read
 // (harvest). Workgroups that did not fit were not drawn (geometry lost: counted, logged). Sizing ahead (vka_memu_size.h): what the submission's slot (its place among
-// the frame's mesh-using submissions) asked for lately, and for the first frames the slot's peak of earlier runs ($DM_TEMP/vk_mesh_arena.txt), times 1.5. The smallest
+// the frame's mesh-using submissions) asked for lately, and for the first frames the slot's peak of earlier runs ($DM_TEMP/vk_mesh_batch.txt; vk_mesh_arena.txt when
+// the arena is handed out across the submission, whose peaks are larger), times 1.5. The smallest
 // free arena that fits is taken, else the largest free one is made again at that size: an arena grows only when every arena large enough is in flight, so small
-// submissions keep small arenas. DM_VK_MESH_EMU_MB (default 256) is the most one arena takes, DM_VK_MESH_EMU_START_MB (16) the least; DM_VK_MESH_EMU_PREDICT=0 is the
+// submissions keep small arenas. DM_VK_MESH_EMU_MB (default 256) is the most one arena takes, and never more than the device's maxStorageBufferRange (it is bound
+// whole as a storage buffer: 128 MiB on the Adreno 740, Turnip and Qualcomm's driver); DM_VK_MESH_EMU_START_MB (16) the least; DM_VK_MESH_EMU_PREDICT=0 is the
 // old way (each arena starts at the start size and doubles after a submission of its own asked for more; no file)
+// The most mesh draws a batch takes (vka_exec.c memu_walk; at most VKA_MEMU_ORDER_MAX, 128; upstream Banana Native #620). One batch's output can still pass the
+// arena's limit (a Hyrule Field batch of Ocarina of Time asked 128.5 MiB on Turnip): when the largest batch of a finished submission asked for more than the arena
+// at its limit, the next batches take half as many draws as that submission was made with, down to 8 (vka_memu_size.h vka_memu_cap_after), for the rest of the run
+// (upstream's phone: back at 128 after a few seconds, the same batches outgrew it again). DM_VK_MESH_EMU_BATCH=<n> (live) fixes it instead
+static _Atomic int g_bcap = 128;
+int vka_memu_batch_cap(void) {
+    int f = VKA_ENV("DM_VK_MESH_EMU_BATCH", 0);
+    if (f > 0) return f < 128 ? f : 128;
+    return atomic_load_explicit(&g_bcap, memory_order_relaxed);
+}
 enum { NARENA = 6, HINT_FRAMES = 1800, CTL_BYTES = 4096 };   // CTL_BYTES: the control buffer; the compute forms bind its first 64 bytes, the rest takes DM_VK_GPUPROF's counts
-typedef struct { VkBuffer buf, ctl; VkDeviceMemory mem, cmem; volatile uint32_t *cp; uint32_t words, grow, prof_n; uint64_t fence, frame; int used, seen, slot; } arena;
+typedef struct { VkBuffer buf, ctl; VkDeviceMemory mem, cmem; volatile uint32_t *cp; uint32_t words, grow, prof_n; uint64_t fence, frame; int used, seen, slot, bcap; } arena;   // bcap: the batch size its submission was made with
 static arena g_ar[NARENA]; static int g_cur = -1;
 static uint64_t g_dem[VKA_MEMU_SLOTS], g_hint[VKA_MEMU_SLOTS], g_peak[VKA_MEMU_SLOTS], g_hint_f0 = UINT64_MAX;   // words: demand, earlier runs' peak, this run's peak with the hint
 static uint64_t g_lost_sub, g_lost_frames, g_lost_f = UINT64_MAX; static char g_hint_path[1024];
@@ -148,7 +161,7 @@ static void hint_save(void) {   // the file is written whole (a temporary file r
 }
 static void hint_load(void) {
     const char *t = getenv("DM_TEMP"); if (!t || !*t) return;
-    snprintf(g_hint_path, sizeof g_hint_path, "%s/vk_mesh_arena.txt", t);
+    snprintf(g_hint_path, sizeof g_hint_path, "%s/%s", t, VKA_ENV("DM_VK_MESH_EMU_RESET", 1) ? "vk_mesh_batch.txt" : "vk_mesh_arena.txt");   // (a batch's peaks, or a whole submission's)
     FILE *f = fopen(g_hint_path, "re"); if (!f) return;
     char ln[64]; double mb = 0;
     while (fgets(ln, sizeof ln, f)) {
@@ -160,7 +173,7 @@ static void hint_load(void) {
     VLOG("mesh draws through compute: arena sizes of earlier runs from %s (at most %.1f MiB asked), used for the first %d frames", g_hint_path, mb, HINT_FRAMES);
 }
 // The finished submissions' arenas: what each asked for, once
-static void harvest(uint64_t done, uint32_t start, uint32_t maxw, int predict) {
+static void harvest(uint64_t done, uint32_t start, uint32_t maxw, int predict, const char *lim) {   // lim: what set maxw (the log)
     int keep = 0;
     for (int i = 0; i < NARENA; i++) {
         arena *a = &g_ar[i];
@@ -169,6 +182,10 @@ static void harvest(uint64_t done, uint32_t start, uint32_t maxw, int predict) {
         uint64_t asked = a->cp[VKA_MEMU_CTL_ASKED]; int s = a->slot;
         g_wg_mesh += a->cp[VKA_MEMU_CTL_MESH_WG]; g_wg_task += a->cp[VKA_MEMU_CTL_TASK_WG]; g_words += asked;   // (every word handed out is written: whole vertex slots, every index)
         g_dem[s] = vka_memu_size_seen(g_dem[s], asked);
+        { int c = atomic_load_explicit(&g_bcap, memory_order_relaxed), used = a->bcap ? a->bcap : 128, n = VKA_ENV("DM_VK_MESH_EMU_RESET", 1) ? vka_memu_cap_after(c, asked, maxw, used) : c;   // (handed out across the submission: fewer draws a batch would not make it fit)
+          if (n != c) { atomic_store(&g_bcap, n);
+              VLOG("mesh draws through compute: a batch of at most %d draws asked for %.1f MiB, more than the arena's %u MiB (%s): batches take at most %d draws now, for the rest of the run (DM_VK_MESH_EMU_BATCH)",
+                   used, asked / 262144.0, maxw >> 18, lim, n); } }
         if (asked > g_peak[s] + g_peak[s] / 8) { g_peak[s] = asked; keep = 1; }
         if (asked <= a->words) continue;
         uint64_t w = a->words; while (w < asked && w < maxw) w *= 2; if (w > maxw) w = maxw;
@@ -176,9 +193,9 @@ static void harvest(uint64_t done, uint32_t start, uint32_t maxw, int predict) {
         g_lost_sub++; if (a->frame != g_lost_f) { g_lost_f = a->frame; g_lost_frames++; }
         uint32_t next = predict ? vka_memu_size_want(g_dem[s], 0, start, maxw) : a->grow;
         if (g_lost_sub <= 4) VRED("mesh draws through compute: submission %d of frame %llu asked for %.1f MiB of arena, it had %.1f: mesh geometry was lost in it (workgroups not drawn); "
-                                  "%s now %.1f MiB (DM_VK_MESH_EMU_MB=%u at most)", s, (unsigned long long)a->frame, asked / 262144.0, a->words / 262144.0, predict ? "arenas for that submission" : "that arena", next / 262144.0, maxw >> 18);
-        else VLOG("mesh draws through compute: submission %d of frame %llu asked for %.1f MiB of arena, it had %.1f: mesh geometry was lost in it; %s now %.1f MiB (DM_VK_MESH_EMU_MB=%u at most)",
-                  s, (unsigned long long)a->frame, asked / 262144.0, a->words / 262144.0, predict ? "arenas for that submission" : "that arena", next / 262144.0, maxw >> 18);
+                                  "%s now %.1f MiB (at most %u MiB: %s)", s, (unsigned long long)a->frame, asked / 262144.0, a->words / 262144.0, predict ? "arenas for that submission" : "that arena", next / 262144.0, maxw >> 18, lim);
+        else VLOG("mesh draws through compute: submission %d of frame %llu asked for %.1f MiB of arena, it had %.1f: mesh geometry was lost in it; %s now %.1f MiB (at most %u MiB: %s)",
+                  s, (unsigned long long)a->frame, asked / 262144.0, a->words / 262144.0, predict ? "arenas for that submission" : "that arena", next / 262144.0, maxw >> 18, lim);
     }
     if (keep && predict) hint_save();
 }
@@ -208,17 +225,18 @@ static int arena_make(arena *a, uint32_t words) {
     return 1;
 }
 int vka_memu_arena(VkCommandBuffer cb, VkBuffer *buf, VkBuffer *ctl, uint32_t *cap) {
+    int fresh = 0;
     if (g_cur < 0) {
         uint64_t done = vka_done(), f = vka_frame(); int k = -1, predict = VKA_ENV("DM_VK_MESH_EMU_PREDICT", 1) != 0;
         static uint64_t lastf = UINT64_MAX; static int ord, loaded;
         if (f != lastf) { lastf = f; ord = 0; }
         int slot = ord < VKA_MEMU_SLOTS ? ord : VKA_MEMU_SLOTS - 1; ord++;
         uint32_t maxw = (uint32_t)((uint64_t)VKA_ENV("DM_VK_MESH_EMU_MB", 256) << 18), start = (uint32_t)((uint64_t)VKA_ENV("DM_VK_MESH_EMU_START_MB", 16) << 18);   // (words)
-        uint32_t rng = V.props.limits.maxStorageBufferRange / 4; if (rng && maxw > rng) maxw = rng;   // (bound whole as a storage buffer)
+        uint32_t rng = V.props.limits.maxStorageBufferRange / 4; int byrng = rng && maxw > rng; if (byrng) maxw = rng;   // (bound whole as a storage buffer)
         if (!start || start > maxw) start = maxw;
         if (!loaded) { loaded = 1; if (predict) hint_load(); }
         if (g_hint_f0 == UINT64_MAX) g_hint_f0 = f;
-        harvest(done, start, maxw, predict);
+        harvest(done, start, maxw, predict, byrng ? "the device's maxStorageBufferRange" : "DM_VK_MESH_EMU_MB");
         uint32_t want = predict ? vka_memu_size_want(g_dem[slot], f - g_hint_f0 < HINT_FRAMES ? g_hint[slot] : 0, start, maxw) : start;
         if (predict) {   // the smallest free arena that fits, else the largest free one (made again larger)
             for (int i = 0; i < NARENA; i++) { arena *b = &g_ar[i]; if (b->buf && !b->used && b->fence <= done && b->words >= want && (k < 0 || b->words < g_ar[k].words)) k = i; }
@@ -230,11 +248,11 @@ int vka_memu_arena(VkCommandBuffer cb, VkBuffer *buf, VkBuffer *ctl, uint32_t *c
         if (!predict && a->buf) want = a->grow > a->words ? a->grow : a->words;
         if (a->buf && a->words < want) arena_free(a);
         if (!a->buf && !arena_make(a, want)) { VRED_ONCE("mesh draws through compute: no arena of %.0f MiB; the mesh draws are skipped", want / 262144.0); return 0; }
-        a->used = 1; a->seen = 0; a->grow = 0; a->prof_n = 0; a->slot = slot; a->frame = f; g_cur = k;
+        a->used = 1; a->seen = 0; a->grow = 0; a->prof_n = 0; a->slot = slot; a->frame = f; g_cur = k; fresh = 1; a->bcap = vka_memu_batch_cap();
         vk.vkCmdFillBuffer(cb, a->ctl, 0, 64, 0);   // (outside a pass; the batch's barrier after it)
     }
     arena *a = &g_ar[g_cur]; *buf = a->buf; *ctl = a->ctl; *cap = a->words;
-    return 1;
+    return fresh ? 2 : 1;
 }
 // DM_VK_GPUPROF: the next free word of the current arena's control buffer past its control words (*off: its byte offset in the buffer), for the replay to copy a
 // record's workgroup count into on the GPU; the report reads it once the submission is done (the buffer stays mapped for the process's life, a batch's scratch
@@ -289,7 +307,7 @@ void vka_memu_stats(char *b, size_t n) {
     static uint64_t f0, wm0, wt0, ww0, so0, sn0; uint64_t f = vka_frame();
     double fr = f > f0 ? (double)(f - f0) : 0; uint64_t nso = vka_memu_n_soa - so0, nsn = vka_memu_n_soa_no - sn0;
     size_t bl = strlen(b);
-    if (fr > 0 && bl < n) snprintf(b + bl, n - bl, "; per frame %.0f mesh workgroups and %.0f task workgroups ran, %.1f MiB of arena written; %llu of %llu draws component-major (DM_VK_MESH_EMU_SOA), %llu kept vertex-major (indices past the limit)",
+    if (fr > 0 && bl < n) snprintf(b + bl, n - bl, "; per frame %.0f mesh workgroups and %.0f task workgroups ran, %.1f MiB of arena asked (each submission's largest batch; DM_VK_MESH_EMU_RESET=0: all it wrote); %llu of %llu draws component-major (DM_VK_MESH_EMU_SOA), %llu kept vertex-major (indices past the limit)",
                                    (double)(g_wg_mesh - wm0) / fr, (double)(g_wg_task - wt0) / fr, (double)(g_words - ww0) / fr / 262144.0, (unsigned long long)nso, (unsigned long long)nd, (unsigned long long)nsn);
     static uint64_t vc0; uint64_t nvc = vka_memu_n_vcut - vc0; vc0 = vka_memu_n_vcut; bl = strlen(b);
     if (nvc && bl < n) snprintf(b + bl, n - bl, "; %llu draws given no mesh work for the vegetation cut (DM_VK_MESH_EMU_VCUT)", (unsigned long long)nvc);

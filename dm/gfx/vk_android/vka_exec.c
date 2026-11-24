@@ -1703,12 +1703,14 @@ int vka_mdx_args(uint64_t ind, VkBuffer *b, VkDeviceSize *o) {
 // Render targets set again (the same switch, with DM_VK_PASS_KEEP; upstream Banana Native #523): a SetRenderTargets of the targets the replay already has leaves the
 // pass open (vka_rp_set_rt) and changes nothing a mesh draw reads, but it stopped the look-ahead like a change of targets, so the next mesh draw ended the pass for a
 // batch of its own. The look-ahead steps past one (memu_same_rt: compared with S.rt, which no record it passes changes); other targets stop it as before
-// Why a look-ahead stopped (the replay statistics' "look-ahead stops" part): the record kind, by op; MEMU_STOP_LIMIT the batch's 128 draws, _HOIST a draw past a barrier,
+// Why a look-ahead stopped (the replay statistics' "look-ahead stops" part): the record kind, by op; MEMU_STOP_LIMIT the batch's most draws (128, fewer after a batch
+// outgrew the arena's limit: vka_memu.c vka_memu_batch_cap), _HOIST a draw past a barrier,
 // _CWRITE a draw that writes memory past a render condition not known ahead
 enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
 int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8_t *p, int idx, int bars, int cond);
-int vka_memu_on(void); int vka_memu_has(const uint8_t *p); void vka_memu_cur(const uint8_t *p); void vka_memu_bar_met(int kept); void vka_memu_cskip(const uint8_t *p);
+int vka_memu_on(void); int vka_memu_has(const uint8_t *p); void vka_memu_cur(const uint8_t *p); void vka_memu_bar_met(int kept); void vka_memu_cskip(const uint8_t *p); int vka_memu_batch_cap(void);
 static int g_memu_cover; static uint64_t g_memu_sub = ~0ull; static vka_dstate g_memu_st;
+static int g_memu_take;   // the mesh draws MEMU_ADD handed over in the look-ahead being made: the later walks take as many (the batch cap may move between them)
 enum { MEMU_STOP_BARRIER, MEMU_STOP_UB, MEMU_STOP_RT, MEMU_STOP_DISPATCH, MEMU_STOP_COPY, MEMU_STOP_WAIT, MEMU_STOP_COND, MEMU_STOP_OTHER, MEMU_STOP_LIMIT, MEMU_STOP_HOIST, MEMU_STOP_CWRITE, MEMU_STOP_N };
 static uint64_t g_memu_stop[MEMU_STOP_N];
 static int memu_cross(void) { return VKA_ENV("DM_VK_MESH_EMU_BAR", 1) && VKA_ENV("DM_VK_BAR_KEEP", 1); }
@@ -1730,7 +1732,7 @@ static int memu_stop_kind(uint32_t op) {
 void vka_memu_stop_stats(char *b, size_t n, double frames) {
     static uint64_t s0[MEMU_STOP_N]; uint64_t t = 0; for (int i = 0; i < MEMU_STOP_N; i++) t += g_memu_stop[i] - s0[i];
     if (frames <= 0 || !t) { if (n) b[0] = 0; memcpy(s0, g_memu_stop, sizeof s0); return; }
-    static const char *const nm[MEMU_STOP_N] = {"barrier", "inline update", "render targets", "dispatch", "copy / clear", "wait / event", "render condition", "other", "128 draws", "a draw past a barrier", "a writing draw past a render condition"};
+    static const char *const nm[MEMU_STOP_N] = {"barrier", "inline update", "render targets", "dispatch", "copy / clear", "wait / event", "render condition", "other", "the batch's most draws", "a draw past a barrier", "a writing draw past a render condition"};
     size_t o = (size_t)snprintf(b, n, "mesh look-ahead stops per frame:");
     for (int i = 0; i < MEMU_STOP_N && o < n; i++) if (g_memu_stop[i] != s0[i]) o += (size_t)snprintf(b + o, n - o, " %s %.1f,", nm[i], (g_memu_stop[i] - s0[i]) / frames);
     if (o < n && o && b[o - 1] == ',') b[o - 1] = 0;
@@ -1765,7 +1767,7 @@ static int memu_walk(const uint8_t *p, int phase) {
         if (h.op == OP_DRAW) { p_draw t; const p_draw *d = draw_rec(a, h.size, &t);
             if (d->prim == NVN_PRIM_MESH && !d->mdi_cnt) {
                 if (cond == VKA_MEMU_COND_SKIP) { p += h.size; continue; }   // (the replay skips it: no entry, in every walk alike)
-                if (n == 128) { stop = MEMU_STOP_LIMIT; break; }
+                if (n >= (phase == MEMU_TASK || phase == MEMU_MESH ? g_memu_take : vka_memu_batch_cap())) { stop = MEMU_STOP_LIMIT; break; }
                 if (phase < 0) return 1;
                 int r = vka_memu_batch(phase, &g_memu_st, d, p, n, bars, cond == VKA_MEMU_COND_MAYBE);
                 if (r <= 0) { stop = r < 0 ? MEMU_STOP_CWRITE : MEMU_STOP_HOIST; break; }
@@ -1780,7 +1782,7 @@ static void memu_scan(const uint8_t *p) {
     g_memu_cover = 1;
     vka_memu_batch(MEMU_BEGIN, NULL, NULL, NULL, 0, 0, 0);   // (also with no mesh draw ahead: an entry of the last batch the replay passed over is not taken later)
     if (S.rc_skip || !memu_walk(p, -1)) return;   // (most passes have no mesh draw: no state copied for them)
-    if (!memu_walk(p, MEMU_ADD)) return;
+    if (!(g_memu_take = memu_walk(p, MEMU_ADD))) return;
     vka_memu_batch(MEMU_SETUP, NULL, NULL, NULL, 0, 0, 0);
     memu_walk(p, MEMU_TASK);
     vka_memu_batch(MEMU_DIST, NULL, NULL, NULL, 0, 0, 0);

@@ -24,7 +24,7 @@
 enum { MEMU_MAX = VKA_MEMU_ORDER_MAX };
 typedef struct { int ok, rec, indexed, points, soa; vka_shader *vs, *ts, *ms, *tcs, *mcs; vka_layout tl, ml; VkPipeline tp, mp; } memu_ent;   // soa: its vertex order
 // soa, search: the batch's DM_VK_MESH_EMU_SOA and DM_VK_MESH_EMU_SEARCH, read once at its start, so a batch's compute forms, vertex shaders and records agree
-static struct { int live, ntask, bars, soa, search; vka_memu_order o; memu_ent e[MEMU_MAX]; uint16_t bar[MEMU_MAX]; vka_span rec; VkBuffer arena, ctl; uint32_t cap; } MB;
+static struct { int live, ntask, bars, soa, search; vka_memu_order o; memu_ent e[MEMU_MAX]; uint16_t bar[MEMU_MAX]; vka_span rec; VkBuffer arena, ctl; uint32_t cap; int fresh; } MB;
 static memu_ent *g_memu_cur;
 uint64_t vka_memu_n_cross, vka_memu_n_dropped, vka_memu_n_nbar;   // entries made past a game barrier, entries dropped at a barrier not taken in the pass, the batches' own barriers
 uint64_t vka_memu_n_cond, vka_memu_n_cskip;   // entries made under a render condition not known ahead, those whose draw the condition skipped
@@ -130,12 +130,23 @@ static void memu_bar(int last) {
     vka_memu_n_nbar++;
     if (vka_gp_active) vka_gp_mark(g_cb, __FILE_NAME__, __LINE__ + last);   // (DM_VK_GPUPROF: a step ends here)
 }
+// Each batch hands out the arena from its start (DM_VK_MESH_EMU_RESET=1, live; default 1; upstream Banana Native #620): the counter (control word 0) is cleared before
+// the batch's first full barrier. The arena then holds one batch's mesh output, not every batch of the submission, which could not pass the device's
+// maxStorageBufferRange (128 MiB on the Adreno 740). A batch's output is read only by its own draws, which come before the next batch: a batch is made when a pass is
+// about to open (or after the pass a split ended), never inside one, so the next batch's first barrier (vka_barrier: every stage to every stage) orders all of them
+// before its compute writes the arena again, and the clear before it is ordered after the last batch's compute by that batch's last barrier (memu_bar(1): compute to
+// every stage). Both barriers must stay that wide for this. The most asked (control word 1) and the workgroup counts are kept over the whole submission, so the
+// arena is sized for the largest batch. 0 hands out across the submission, as before
+static void memu_restart(void) {
+    if (MB.fresh || !VKA_ENV("DM_VK_MESH_EMU_RESET", 1)) return;   // (a fresh arena's control words were cleared when it was taken)
+    vk.vkCmdFillBuffer(g_cb, MB.ctl, (VkDeviceSize)VKA_MEMU_CTL_COUNTER * 4, 4, 0);
+}
 enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
 // Phase MEMU_ADD returns 0 when the look-ahead stops before this draw (bars: the game barriers the look-ahead crossed before it; its shaders are not hoistable), -1 when
 // it stops because a render condition not known ahead may skip the draw (cond) and its shaders write memory, else 1
 int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8_t *p, int idx, int bars, int cond) {
     if (phase == MEMU_BEGIN) {
-        vka_memu_order_reset(&MB.o); MB.live = 0; MB.ntask = 0; MB.bars = 0; g_memu_cur = NULL;
+        vka_memu_order_reset(&MB.o); MB.live = 0; MB.ntask = 0; MB.bars = 0; MB.fresh = 0; g_memu_cur = NULL;
         MB.soa = VKA_ENV("DM_VK_MESH_EMU_SOA", 0) != 0; MB.search = VKA_ENV("DM_VK_MESH_EMU_SEARCH", 0) != 0;
         return 1;
     }
@@ -150,7 +161,9 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
         if (!MB.live) {
             MB.live = -1;
             int sa = V.sb_align > 64 ? (int)V.sb_align : 64;
-            if (!vka_scratch((VkDeviceSize)MEMU_MAX * VKA_MEMU_REC_WORDS * 4, (VkDeviceSize)sa, &MB.rec) || !vka_memu_arena(g_cb, &MB.arena, &MB.ctl, &MB.cap)) return 1;
+            if (!vka_scratch((VkDeviceSize)MEMU_MAX * VKA_MEMU_REC_WORDS * 4, (VkDeviceSize)sa, &MB.rec)) return 1;
+            int got = vka_memu_arena(g_cb, &MB.arena, &MB.ctl, &MB.cap); if (!got) return 1;
+            MB.fresh = got == 2;   // (the submission's first batch: its control words were just cleared)
             vka_disp_settle(g_cb);   // (the dispatches before write what the batch reads: indirect records, buffers)
             MB.live = 1;
         }
@@ -193,7 +206,7 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
     // dispatch runs and the draw site draws nothing (vka_draw.c): what is left of the mesh draws' GPU time is the scaffolding, the difference the dispatches themselves
     int hollow = VKA_ENV("DM_VK_MESH_EMU_HOLLOW", 0) != 0;
     switch (phase) {
-    case MEMU_SETUP: vka_barrier(g_cb); memu_helper(0); memu_bar(0); break;
+    case MEMU_SETUP: memu_restart(); vka_barrier(g_cb); memu_helper(0); memu_bar(0); break;
     case MEMU_TASK: if (idx < MB.o.n && MB.e[idx].ok && MB.e[idx].tcs && !hollow) memu_dispatch(d, 6, MB.e[idx].tcs, &MB.e[idx].tl, MB.e[idx].tp, idx, VKA_MEMU_R_TASK_X); break;
     case MEMU_DIST: if (MB.ntask) { memu_bar(0); memu_helper(1); memu_bar(0); } break;
     case MEMU_MESH: if (idx < MB.o.n && MB.e[idx].ok && !hollow) memu_dispatch(d, 7, MB.e[idx].mcs, &MB.e[idx].ml, MB.e[idx].mp, idx, VKA_MEMU_R_MESH_X); break;

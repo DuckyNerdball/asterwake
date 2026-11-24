@@ -48,8 +48,8 @@
 // The vertex region's order is the module's, not a record word: a compute form and vertex shader made component-major (DM_VK_MESH_EMU_SOA; vka_memu_spv.h
 // vka_memu_vword) store word w of a workgroup's vertex v at slot + w x MAXV + v, and an indexed draw's indices are (VBASE / VW << VKA_MEMU_VBITS) + v
 
-#define VKA_MEMU_CTL_COUNTER 0    // control buffer words: the arena words handed out in this submission
-#define VKA_MEMU_CTL_ASKED 1      // the most the counter would have reached (the room asked for)
+#define VKA_MEMU_CTL_COUNTER 0    // control buffer words: the arena words handed out in this batch (cleared before each batch; DM_VK_MESH_EMU_RESET=0: in this submission)
+#define VKA_MEMU_CTL_ASKED 1      // the most the counter would have reached in this submission (the room asked for: its largest batch's)
 #define VKA_MEMU_CTL_MESH_WG 2    // mesh workgroups that ran in this submission (each draw's first workgroup adds the draw's; the statistics)
 #define VKA_MEMU_CTL_TASK_WG 3    // task workgroups that ran
 

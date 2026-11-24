@@ -150,6 +150,13 @@ static void t_size(void) {
     CHECK(vka_memu_size_want(4 * MB, 40 * MB, start, maxw) == 60 * MB && vka_memu_size_want(40 * MB, 4 * MB, start, maxw) == 60 * MB, "a persisted hint is honoured as demand");
     uint64_t d = vka_memu_size_seen(0, 30 * MB);
     CHECK(d == 30 * MB && vka_memu_size_seen(d, 10 * MB) < d && vka_memu_size_seen(d, 10 * MB) > 29 * MB, "demand rises at once, falls slowly");
+    // The batch cap (upstream #620): an arena limited to 128 MiB
+    const uint32_t lim = 128 * MB;
+    CHECK(vka_memu_cap_after(128, lim, lim, 128) == 128 && vka_memu_cap_after(128, 64 * MB, lim, 128) == 128, "a batch within the limit leaves the cap");
+    CHECK(vka_memu_cap_after(128, lim + 1, lim, 128) == 64, "a batch of 128 draws past the limit: 64");
+    CHECK(vka_memu_cap_after(64, lim + MB, lim, 128) == 64, "a submission in flight, made with 128, reports the same overflow: still 64");
+    CHECK(vka_memu_cap_after(64, lim + MB, lim, 64) == 32 && vka_memu_cap_after(32, lim + MB, lim, 128) == 32, "halved from the size it was made with, never raised");
+    CHECK(vka_memu_cap_after(8, lim + MB, lim, 8) == 8 && vka_memu_cap_after(16, lim + MB, lim, 12) == 8, "8 draws at the least");
 }
 
 // A generated vertex shader against a pixel shader (vka_memu_vs_feeds' parts): the locations each writes and reads. Every pixel shader input must be a vertex output
