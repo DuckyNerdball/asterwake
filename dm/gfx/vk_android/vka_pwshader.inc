@@ -10,8 +10,23 @@ static const vka_shlib *pw_library(vka_lyh **held) {
 // A key the prepared library lacks is NULL here, as layer_make's is for the layer: vka_shader_by_key then asks the layer, and a key neither has counts as
 // incompatible in the prewarm's summary. vka_shader_make on such a key recorded a bad shader and printed "not in the shader library; its draws are skipped" for
 // every shader the prewarm list takes from the layer (Ocarina of Time on a kept library: the first 64 at every launch, each then made from the layer; no draw skipped)
+// A sampled keep plays the layer's entry of a stage where it differs from the kept library's (vka_prog_shaders, vka_kept_layer_wins), another shader object than the kept
+// entry's. The prewarm takes that one too, so its pipelines are made with the others before play: it used to make the kept entry's, and each differing shader's
+// pipelines were compiled at its first draw (0.3.45-aw36, Ocarina of Time's rewritten raw-load vertex shaders: 5 to 7 pipelines and 3 to 9 s in one frame in Castle Town).
+// NULL = the kept library's shader is the one played (no sampled keep, the layer lacks the key or has the same bytes), or the layer's was refused.
+// Not covered: a program that lacks a stage in the kept library takes every stage the layer has, also of the same bytes; a prewarm record is resolved a key at a time
+static vka_shader *pw_layer_shader(uint64_t key) {
+    if (g_kept != VKA_KEPT_SAMPLED) return NULL;
+    const dmsh_vk_entry *mk = vka_shlib_find(&g_lib, key);
+    vka_lyh *LH = mk ? vka_ly_get(&g_ly) : NULL;
+    const dmsh_vk_entry *en = LH ? vka_shlib_find(LH->obj, key) : NULL;
+    vka_shader *s = en && vka_kept_layer_wins(g_kept, 0, 1, vka_shlib_entry_hash(LH->obj, en) == vka_shlib_entry_hash(&g_lib, mk)) ? layer_make(LH->obj, key) : NULL;
+    vka_ly_put(&g_ly, LH);
+    return s;
+}
 static vka_shader *pw_make_shader(const vka_shlib *L, uint64_t key) {
     if (L == &g_lib && !vka_shlib_find(L, key)) return NULL;
+    if (L == &g_lib) { vka_shader *s = pw_layer_shader(key); if (s) return s; }
     return L == &g_lib ? vka_shader_make(L, key) : layer_make(L, key);
 }
 // Each generated stage has one of the key tags (vka_memu.h vka_memu_tag: three forms, each in two vertex orders). An ordinary key takes precedence.

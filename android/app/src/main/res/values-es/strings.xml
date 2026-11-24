@@ -1397,4 +1397,13 @@
     <string name="pipelines_ready">Precalentamiento completado · 100 %</string>
     <string name="pipelines_incomplete">Precalentamiento de canalizaciones incompleto</string>
     <string name="pipelines_unsaved">Canalizaciones listas · no se pudo guardar la caché</string>
+    <string name="boot_hold_title">Compilando sombreadores</string>
+    <string name="boot_hold_count">%1$s de %2$s</string>
+    <string name="boot_hold_left_unknown">Calculando el tiempo restante</string>
+    <string name="boot_hold_left_soon">Casi listo</string>
+    <string name="boot_hold_left_seconds">Quedan unos %1$d s</string>
+    <string name="boot_hold_left_minutes">Quedan unos %1$d min</string>
+    <string name="boot_hold_note">Esto ocurre una vez por cada controlador de GPU, después de que cambie el juego o el controlador. Los siguientes inicios lo omiten.</string>
+    <string name="boot_hold_skip">Omitir</string>
+    <string name="boot_hold_skip_note">El juego empieza ahora y puede ir a tirones mientras se compila el resto.</string>
 </resources>

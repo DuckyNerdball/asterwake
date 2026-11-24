@@ -1418,4 +1418,13 @@
     <string name="pipelines_ready">اكتملت التهيئة · 100%</string>
     <string name="pipelines_incomplete">تهيئة المسارات غير مكتملة</string>
     <string name="pipelines_unsaved">المسارات جاهزة · تعذّر حفظ ذاكرة التخزين المؤقت</string>
+    <string name="boot_hold_title">جارٍ تجميع المظللات</string>
+    <string name="boot_hold_count">%1$s من %2$s</string>
+    <string name="boot_hold_left_unknown">جارٍ حساب الوقت المتبقي</string>
+    <string name="boot_hold_left_soon">على وشك الانتهاء</string>
+    <string name="boot_hold_left_seconds">يتبقى نحو %1$d ث</string>
+    <string name="boot_hold_left_minutes">يتبقى نحو %1$d د</string>
+    <string name="boot_hold_note">يحدث هذا مرة واحدة لكل برنامج تشغيل GPU بعد تغيّر اللعبة أو برنامج التشغيل. يتم تخطيه في المرات التالية.</string>
+    <string name="boot_hold_skip">تخطٍّ</string>
+    <string name="boot_hold_skip_note">تبدأ اللعبة الآن وقد تتقطع أثناء تجميع الباقي.</string>
 </resources>

@@ -40,9 +40,13 @@ public final class LayerPendingJvmTest {
             }
             case "kept": System.out.println("kept " + ShaderLibs.kept(new File(a[1]))); break;
             case "keptverifies": System.out.println("keptverifies " + ShaderLibs.keptVerifies(new File(a[1]))); break;
-            case "verifytext": {   // verifytext <verify.json> <running> <left at start> <checked at start> <counted>: the background verify's words (LayerStatus.verifyText)
-                int now = LayerStatus.verifyChecked(new File(a[1]));
-                String w = LayerStatus.verifyText(Boolean.parseBoolean(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]), now, Integer.parseInt(a[5]));
+            case "verifytext": {   // verifytext <verify.json> <running> <left | file | file=<n>> <counted>: the background verify's words (LayerStatus.verifyText); file reads the
+                // packer's count beside verify.json (LayerStatus.verifyLeft), file=<n> writes it first as the packer does (writeVerifyLeft)
+                File vj = new File(a[1]);
+                int now = LayerStatus.verifyChecked(vj);
+                if (a[3].startsWith("file=")) LayerStatus.writeVerifyLeft(vj.getParentFile(), Integer.parseInt(a[3].substring(5)));
+                int left = a[3].startsWith("file") ? LayerStatus.verifyLeft(new File(vj.getParentFile(), LayerStatus.VERIFY_LEFT)) : Integer.parseInt(a[3]);
+                String w = LayerStatus.verifyText(Boolean.parseBoolean(a[2]), left, now, Integer.parseInt(a[4]));
                 System.out.println("verifytext " + now + " " + (w == null ? "-" : w));
                 break;
             }

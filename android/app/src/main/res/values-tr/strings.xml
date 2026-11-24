@@ -1390,4 +1390,13 @@
     <string name="pipelines_ready">Ön hazırlık tamamlandı · %100</string>
     <string name="pipelines_incomplete">Hatların ön hazırlığı tamamlanmadı</string>
     <string name="pipelines_unsaved">Hatlar hazır · önbellek kaydedilemedi</string>
+    <string name="boot_hold_title">Gölgelendiriciler derleniyor</string>
+    <string name="boot_hold_count">%1$s / %2$s</string>
+    <string name="boot_hold_left_unknown">Kalan süre hesaplanıyor</string>
+    <string name="boot_hold_left_soon">Neredeyse bitti</string>
+    <string name="boot_hold_left_seconds">Yaklaşık %1$d sn kaldı</string>
+    <string name="boot_hold_left_minutes">Yaklaşık %1$d dk kaldı</string>
+    <string name="boot_hold_note">Bu, oyun veya sürücü değiştikten sonra her GPU sürücüsü için bir kez olur. Sonraki başlatmalarda atlanır.</string>
+    <string name="boot_hold_skip">Atla</string>
+    <string name="boot_hold_skip_note">Oyun şimdi başlar ve kalanı derlenirken takılabilir.</string>
 </resources>

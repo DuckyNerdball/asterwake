@@ -1383,4 +1383,13 @@
     <string name="pipelines_ready">预热完成 · 100%</string>
     <string name="pipelines_incomplete">管线预热未完成</string>
     <string name="pipelines_unsaved">管线已就绪 · 缓存保存失败</string>
+    <string name="boot_hold_title">正在编译着色器</string>
+    <string name="boot_hold_count">%1$s / %2$s</string>
+    <string name="boot_hold_left_unknown">正在估算剩余时间</string>
+    <string name="boot_hold_left_soon">即将完成</string>
+    <string name="boot_hold_left_seconds">大约还剩 %1$d 秒</string>
+    <string name="boot_hold_left_minutes">大约还剩 %1$d 分钟</string>
+    <string name="boot_hold_note">每个 GPU 驱动在游戏或驱动更改后会进行一次。之后启动将跳过。</string>
+    <string name="boot_hold_skip">跳过</string>
+    <string name="boot_hold_skip_note">游戏将立即开始，其余部分编译期间可能会卡顿。</string>
 </resources>

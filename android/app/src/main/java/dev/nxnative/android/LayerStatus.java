@@ -85,16 +85,43 @@ final class LayerStatus {
 
     /**
      * The launcher's background verify of a kept library (Ondevice.verifyPump, android/SHADERS.md "Verify what is played"), on the game's page and as the description of the Home
-     * tile's ring. running: it runs for this pack; leftAtStart: LayerKept.toVerify's count when it started; checkedAtStart, checkedNow: {@link #verifyChecked} then and now; counted:
-     * toVerify's count at the card's last evaluation (-1: not a kept library). While it runs, what is left; when the last count found none left and some were checked, "Shaders
-     * checked"; else null (nothing to verify, nothing to say)
+     * tile. running: it runs for this pack; left: LayerKept.toVerify's count at the packer's latest run ({@link #verifyLeft}; the count when it started until the first run wrote
+     * one); checkedNow: {@link #verifyChecked}; counted: toVerify's count at the card's last evaluation (-1: not a kept library). While it runs, what is left, and no number once
+     * none is known to be left (the count is a run old: a running check never says "0 left"); when the last count found none left and some were checked, "Shaders checked"; else
+     * null (nothing to verify, nothing to say). Until 2026-11-24 what was left was the start's count less the shaders compared since, which also counts the pixel shaders
+     * paired with a vertex shader: it reached 0 with half the check still to run
      */
-    static String verifyText(boolean running, int leftAtStart, int checkedAtStart, int checkedNow, int counted) {
+    static String verifyText(boolean running, int left, int checkedNow, int counted) {
         if (running) {
-            int left = Math.max(0, leftAtStart - Math.max(0, checkedNow - checkedAtStart));
+            if (left <= 0) return Words.s("game_check_title", "Checking shaders");
             return Words.s("game_checking_shaders_in_the_background", "Checking shaders in the background: %1$s left", String.format(Locale.US, "%,d", left));
         }
         return counted == 0 && checkedNow > 0 ? Words.s("game_shaders_checked", "Shaders checked") : null;
+    }
+
+    static final String VERIFY_LEFT = "verify-left.json";   // beside verify.json, in the layer's library folder of this version
+
+    /** The packer's side of {@link #verifyLeft}: written whole through a temporary file, so the launcher never reads half of it; a failure only leaves the older count */
+    static void writeVerifyLeft(java.io.File libDir, int left) {
+        java.io.File f = new java.io.File(libDir, VERIFY_LEFT), t = new java.io.File(libDir, VERIFY_LEFT + ".tmp");
+        try {
+            if (!libDir.isDirectory() && !libDir.mkdirs()) return;
+            java.nio.file.Files.write(t.toPath(), ("{\"left\": " + left + "}\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            java.nio.file.Files.move(t.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.io.IOException e) {
+            t.delete();
+        }
+    }
+
+    /** What the packer's latest background verify run found left to verify (LayerService.sample's loop writes verify-left.json, {"left": n}, before each run and at its end); -1: none written */
+    static int verifyLeft(java.io.File leftJson) {
+        if (leftJson == null || !leftJson.isFile() || leftJson.length() > 256) return -1;
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"left\"\\s*:\\s*(\\d{1,9})").matcher(new String(java.nio.file.Files.readAllBytes(leftJson.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+            return m.find() ? Integer.parseInt(m.group(1)) : -1;
+        } catch (java.io.IOException e) {
+            return -1;
+        }
     }
 
     /** How many played shaders the verify compared so far: verify.json's {"verified": n, "mismatched": m} (shader_sample.record_verify) as n + m; 0 when there is none */

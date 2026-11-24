@@ -152,7 +152,8 @@ void mtl_set_frame(uint64_t f) {
 uint64_t vka_frame(void) { return g_frame; }
 void vka_exec_counts(uint64_t *ops, uint64_t *subs, uint64_t *rec_ns) { *ops = g_stat_ops; *subs = g_n_sub; *rec_ns = g_rec_ns; }
 void mtl_stats(uint64_t *passes, uint64_t *draws) { if (passes) *passes = g_stat_ops; if (draws) *draws = g_stat_draws; }
-void mtl_prepare(void) { vka_init(); }
+// The first submission's prepare step, outside the graphics gate (hle_nvn.c): the device, then the boot hold (vka_pso.c vka_pso_prepare_hold, DM_VK_PREPARE)
+void mtl_prepare(void) { if (vka_init()) vka_pso_prepare_hold(); }
 void mtl_sub_index(const uint64_t *h, int n) { (void)h; (void)n; }
 void mtl_exec_rest(const uint64_t *handles, int n) { (void)handles; (void)n; }
 

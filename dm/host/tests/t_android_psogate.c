@@ -93,6 +93,19 @@ int main(void) {
     CHECK(vkpg_slots(6430, 10616, 65530, vkpg_cap_default(1)) == 1, "Turnip with memory and maps to spare: still one");
     CHECK(!vkpg_take_oldest(1999, 2000, 0) && vkpg_take_oldest(2000, 2000, 0) && !vkpg_take_oldest(5000, 2000, -1), "the oldest's turn: waited long enough and the cheap ones had their time");
 
+    // The boot hold (vka_pso.c vka_pso_prepare_hold): held while prewarm threads still run; no time limit by default (DM_VK_PREPARE_MAX_S 0, upstream 90)
+    {   uint64_t s = 1000000000ull;
+        CHECK(vkpg_hold(1, 4, 0, 0, 0, 0, 0) == VKPG_HOLD_ON && vkpg_hold(1, 4, 3, 3600 * s, 0, 0, 0) == VKPG_HOLD_ON, "threads still running: held, an hour in too (no limit by default)");
+        CHECK(vkpg_hold(0, 4, 0, 0, 0, 0, 0) == VKPG_HOLD_OFF, "DM_VK_PREPARE=0: no hold");
+        CHECK(vkpg_hold(1, 4, 4, 0, 0, 0, 0) == VKPG_HOLD_DONE && vkpg_hold(1, 0, 0, 0, 0, 0, 0) == VKPG_HOLD_DONE && vkpg_hold(1, 2, 3, 0, 0, 1, 1) == VKPG_HOLD_DONE,
+              "every prewarm thread done, or none started: the game goes on (never a wait on work that is not running)");
+        CHECK(vkpg_hold(1, 4, 1, 89 * s, 90, 0, 0) == VKPG_HOLD_ON && vkpg_hold(1, 4, 1, 90 * s, 90, 0, 0) == VKPG_HOLD_LIMIT, "a limit set: the game goes on when it passes");
+        CHECK(vkpg_hold(1, 4, 1, s, 0, 1, 0) == VKPG_HOLD_STALLED, "the threads wait for memory maps that do not come back: the game goes on");
+        CHECK(vkpg_hold(1, 4, 1, s, 0, 0, 1) == VKPG_HOLD_LOST, "the device lost: the game goes on");
+        CHECK(vkpg_hold_cap(1, 1, 1, 4) == 4 && vkpg_hold_cap(1, 1, 0, 4) == 1 && vkpg_hold_cap(1, 0, 1, 4) == 1 && vkpg_hold_cap(6, 1, 1, 4) == 6,
+              "the hold raises the cap to DM_VK_PREPARE_SLOTS only while it runs and when allowed (Turnip keeps 1 unless the switch is set)");
+    }
+
     // Ocarina of Time's Castle Town market on Turnip, cold (run2-tu, 2026-11-11), in ticks of 10 ms: 552 pipelines queued within a few seconds, 58 of their libraries slow
     // (pixel shaders of 99-130 KB, ~1.9 s each: 120 of the 125 s of library time), the ~210 others ~5 s in all; one compile at a time. In arrival order a slow one came
     // every ~10 jobs, so most of the cheap ones waited behind them

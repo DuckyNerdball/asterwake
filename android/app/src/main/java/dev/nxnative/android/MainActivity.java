@@ -559,17 +559,15 @@ public final class MainActivity extends Activity {
         s = s.replaceFirst("^[\\u25CF\\u2022\\s]+", "").trim();   // the state's dot (Ui.status) is not part of the words
         if (s.isEmpty() || (kind & ST_HIDDEN) != 0) { ov.setVisibility(View.GONE); return; }
         boolean soft = (kind & ST_SOFT) != 0, working = (kind & ST_WORKING) != 0;
-        if (soft && working) {   // still playable, something goes on in the background (a quick check of the shaders, an update): the picture stays, a small ring says it
-            ov.setVisibility(View.GONE);
-            Float p = shaderProgress.get(st);
+        if (soft && working) {   // still playable, something goes on in the background (a check of the shaders, an update): the small ring, and since 2026-11-24 its words on the
+            Float p = shaderProgress.get(st);   // light veil as any other "Ready · note" (a ring alone did not say what was going on, or that anything was)
             badge.set(p == null ? -1f : p);
             badge.setContentDescription(s);
             badge.setVisibility(View.VISIBLE);
-            return;
         }
         ov.setBackground(Ui.round(soft ? 0x66000000 : 0xB3000000, dp(22), 0, 0));
         ot.setText(soft ? s.replaceFirst("^[^\\u00b7]*\\u00b7\\s*", "") : s);   // "Ready · note": the note alone
-        pb.setVisibility(working ? View.VISIBLE : View.GONE);
+        pb.setVisibility(working && !soft ? View.VISIBLE : View.GONE);   // (the ring is the moving part of a soft state)
         ov.setVisibility(View.VISIBLE);
     }
 

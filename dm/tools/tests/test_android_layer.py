@@ -88,25 +88,30 @@ class Pending(unittest.TestCase):
         return r.stdout.rstrip('\n').split(' ', 1)[1]
 
     def test_background_verify_words(self):
-        """The launcher's background verify on the game page and the Home tile's ring (LayerStatus.verifyText over verify.json): what is left while it runs, "Shaders checked"
-        once a count finds none left and some were checked, nothing when there is nothing to verify"""
+        """The launcher's background verify on the game page and the Home tile (LayerStatus.verifyText): while it runs, what the packer's latest run found left
+        (verify-left.json, LayerStatus.verifyLeft), whatever verify.json has counted meanwhile (it counts the paired pixel shaders too: the Thor's check of 2026-11-24 said
+        "0 left" with half of it still to run), and no number once none is known to be left; "Shaders checked" once a count finds none left and some were checked;
+        nothing when there is nothing to verify"""
         d = Path(tempfile.mkdtemp(prefix='verifyjson_'))
         try:
             v = d / 'verify.json'
-            self.assertEqual(self.java('verifytext', v, 'false', 0, 0, -1), '0 -')                      # not a kept library
-            self.assertEqual(self.java('verifytext', v, 'true', 1753, 0, 1753), '0 Checking shaders in the background: 1,753 left')
-            v.write_text('{"verified": 144, "mismatched": 56}\n')
-            self.assertEqual(self.java('verifytext', v, 'true', 1753, 0, 1753), '200 Checking shaders in the background: 1,553 left')
-            self.assertEqual(self.java('verifytext', v, 'true', 100, 20, 100), '200 Checking shaders in the background: 0 left')   # never below none
-            self.assertEqual(self.java('verifytext', v, 'false', 0, 0, 1553), '200 -')                  # some left, none running: nothing to say
-            self.assertEqual(self.java('verifytext', v, 'false', 0, 0, 0), '200 Shaders checked')
+            self.assertEqual(self.java('verifytext', v, 'false', 0, -1), '0 -')                         # not a kept library
+            self.assertEqual(self.java('verifytext', v, 'true', 1753, 1753), '0 Checking shaders in the background: 1,753 left')
+            self.assertEqual(self.java('verifytext', v, 'true', 'file', 1753), '0 Checking shaders')    # no count written yet (the caller then takes the start's)
+            v.write_text('{"verified": 1645, "mismatched": 140}\n')
+            self.assertEqual(self.java('verifytext', v, 'true', 'file=1310', 545), '1785 Checking shaders in the background: 1,310 left')   # more compared than the start counted: still 1,310 left
+            self.assertEqual((d / 'verify-left.json').read_text(), '{"left": 1310}\n')
+            self.assertEqual(self.java('verifytext', v, 'true', 'file=0', 545), '1785 Checking shaders')   # a running check never says "0 left"
+            self.assertEqual(self.java('verifytext', v, 'false', 0, 1553), '1785 -')                    # some left, none running: nothing to say
+            self.assertEqual(self.java('verifytext', v, 'false', 0, 0), '1785 Shaders checked')
             v.unlink()
-            self.assertEqual(self.java('verifytext', v, 'false', 0, 0, 0), '0 -')                       # none to verify and none checked
+            self.assertEqual(self.java('verifytext', v, 'false', 0, 0), '0 -')                          # none to verify and none checked
         finally:
             shutil.rmtree(d, ignore_errors=True)
         main = REPO / 'android/app/src/main/java/dev/nxnative/android'
         od = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
-        self.assertIn('verifyCounted.put(key, left);', od); self.assertIn('verifyBase = LayerStatus.verifyChecked(', od)
+        self.assertIn('verifyCounted.put(key, left);', od); self.assertIn('LayerStatus.verifyLeft(new File(vj.getParentFile(), LayerStatus.VERIFY_LEFT))', od)
+        self.assertIn('LayerStatus.writeVerifyLeft(new File(root, "lib/v-" + version), left);', (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8'))
         self.assertIn('Ondevice.verifyWanted(pack)', (main / 'MainActivity.java').read_text(encoding='utf-8'))
         self.assertIn('keptVerifyRow(a, content, g, again)', (main / 'GameSettings.java').read_text(encoding='utf-8'))
 

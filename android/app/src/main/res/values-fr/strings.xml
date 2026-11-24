@@ -1397,4 +1397,13 @@
     <string name="pipelines_ready">Préchauffage terminé · 100 %</string>
     <string name="pipelines_incomplete">Préchauffage des pipelines incomplet</string>
     <string name="pipelines_unsaved">Pipelines prêts · impossible d’enregistrer le cache</string>
+    <string name="boot_hold_title">Compilation des shaders</string>
+    <string name="boot_hold_count">%1$s sur %2$s</string>
+    <string name="boot_hold_left_unknown">Calcul du temps restant</string>
+    <string name="boot_hold_left_soon">Presque terminé</string>
+    <string name="boot_hold_left_seconds">Environ %1$d s restantes</string>
+    <string name="boot_hold_left_minutes">Environ %1$d min restantes</string>
+    <string name="boot_hold_note">Cela se produit une fois par pilote GPU, après un changement du jeu ou du pilote. Les démarrages suivants l\'ignorent.</string>
+    <string name="boot_hold_skip">Passer</string>
+    <string name="boot_hold_skip_note">Le jeu démarre maintenant et peut saccader pendant la compilation du reste.</string>
 </resources>

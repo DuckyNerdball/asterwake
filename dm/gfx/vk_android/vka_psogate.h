@@ -64,6 +64,23 @@ static inline int vkpg_spec_stalled(uint64_t since_ns, uint64_t now_ns) { return
 // docs/reference/rendering.md), so Turnip keeps one background compile at a time until it is
 static inline int vkpg_cap_default(int turnip) { return turnip ? 1 : VKPG_CAP; }
 
+// The boot hold (vka_pso.c vka_pso_prepare_hold, DM_VK_PREPARE): whether the game's first submission keeps waiting for the prewarm list. on: DM_VK_PREPARE; threads /
+// done: prewarm threads started / finished; held_ns: how long it has held; limit_s: DM_VK_PREPARE_MAX_S (0 none: this fork's default, upstream's is 90, so that play
+// never starts with the list unfinished); stalled: the prewarm threads wait for memory maps that do not come back (vkpg_spec_stalled with no build allowed), so nothing
+// more gets made while the game waits; lost: the device is lost (vka_hung). Every way out but the limit is a state in which waiting cannot make anything more
+enum { VKPG_HOLD_ON = 0, VKPG_HOLD_OFF, VKPG_HOLD_DONE, VKPG_HOLD_LOST, VKPG_HOLD_STALLED, VKPG_HOLD_LIMIT };
+static inline int vkpg_hold(int on, int threads, int done, uint64_t held_ns, int limit_s, int stalled, int lost) {
+    if (!on) return VKPG_HOLD_OFF;
+    if (threads <= 0 || done >= threads) return VKPG_HOLD_DONE;   // (no prewarm thread running: nothing to wait for)
+    if (lost) return VKPG_HOLD_LOST;
+    if (stalled) return VKPG_HOLD_STALLED;
+    if (limit_s > 0 && held_ns >= (uint64_t)limit_s * 1000000000ull) return VKPG_HOLD_LIMIT;
+    return VKPG_HOLD_ON;
+}
+// The gate's cap while the hold runs: DM_VK_PREPARE_SLOTS (prep) when more than the usual cap, if raise (not RAM saver Strong; on Turnip only when the switch is set:
+// its one-at-a-time cap stays, vkpg_cap_default)
+static inline int vkpg_hold_cap(int cap, int holding, int raise, int prep) { return holding && raise && prep > cap ? prep : cap; }
+
 // The asynchronous threads' queue (vka_pso.c as_main): which job a thread takes next. Turnip compiles a library part of most shaders in tens of milliseconds and of a
 // few in 1.6-3.8 s (Ocarina of Time's Castle Town market, cold: 58 of ~270 libraries took 120 of 125 s of library time, pixel shaders of 99-130 KB SPIR-V and vertex
 // shaders of 88-92 KB; those under 70 KB took 25-170 ms). Taken in arrival order, every slow one held the hundreds queued behind it (605 queued, 170 made in 140 s on

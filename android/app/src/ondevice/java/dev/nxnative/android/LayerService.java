@@ -169,6 +169,7 @@ public final class LayerService extends Service {
             for (int run = 1; ; run++) {
                 int left, settled = LayerPending.settled(root, version);
                 try (LayerKept k = new LayerKept(lib, game)) { left = k.ok() ? k.toVerify(root, version).size() : 0; }
+                LayerStatus.writeVerifyLeft(new File(root, "lib/v-" + version), left);   // the launcher's "N left" (Ondevice.verifyText): this run's count, also the last one's 0
                 long used = LayerGuard.usage(root, version), quota = LayerGuard.quota(root, version, used);
                 LayerGuard.noteFull(root, used, quota);
                 String why = LayerGuard.idleVerifyStop(Ondevice.gameRunning(this), sampleStop, PackLock.layerStopAsked(), LayerWatch.backgroundPause(this), used > quota, left, before >= 0 && settled <= before);

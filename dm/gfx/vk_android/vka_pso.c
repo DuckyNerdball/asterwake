@@ -954,7 +954,16 @@ static pthread_mutex_t g_gate_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_con
 static vkpg_state g_gate; static _Atomic int g_gate_slots = 1, g_gate_slots_logged, g_gate_maps = -1, g_gate_mx; static _Atomic uint64_t g_gate_spec_held, g_gate_spec_since, g_gate_spec_cached; static _Atomic uint64_t g_gate_t, g_gate_frame_wait_ns, g_gate_spec_wait_ns;
 // DM_VK_PSO_SLOTS's default: 1 on Turnip (driverID), 4 elsewhere (vka_psogate.h vkpg_cap_default)
 // RAM saver Strong (DM_VK_RAM_SAVER=2) keeps it at 1 everywhere: each compile in the driver holds tens to hundreds of MiB while it runs
-static int gate_cap(void) { return VKA_ENV("DM_VK_PSO_SLOTS", VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 ? 1 : vkpg_cap_default(V.driver_id == VK_DRIVER_ID_MESA_TURNIP)); }
+// During the boot hold (g_prep, vka_pso_prepare_hold below) the cap is DM_VK_PREPARE_SLOTS (4) if that is more, except on Turnip: its one-at-a-time cap stays unless
+// DM_VK_PREPARE_SLOTS is set, since concurrent compiles lost the device there (docs/reference/rendering.md "Concurrent background pipeline compiles lose the device
+// on Turnip"; Mario Kart World) and no run yet shows that a hold, where the game submits nothing, avoids it. vkpg_slots still gives fewer while MemAvailable or the
+// memory maps' headroom are short, and a known long compile still runs alone (vkpg_may_enter)
+static _Atomic int g_prep;
+static int prep_raises(void) { return VKA_ENV("DM_VK_RAM_SAVER", 0) < 2 && (V.driver_id != VK_DRIVER_ID_MESA_TURNIP || getenv("DM_VK_PREPARE_SLOTS")); }
+static int gate_cap(void) {
+    int cap = VKA_ENV("DM_VK_PSO_SLOTS", VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 ? 1 : vkpg_cap_default(V.driver_id == VK_DRIVER_ID_MESA_TURNIP));
+    return vkpg_hold_cap(cap, atomic_load_explicit(&g_prep, memory_order_relaxed), prep_raises(), VKA_ENV("DM_VK_PREPARE_SLOTS", VKPG_CAP));
+}
 static int gate_slots(void) {
     uint64_t t = now_ns(), last = atomic_load(&g_gate_t);
     if ((!last || t - last >= 500000000ull) && atomic_compare_exchange_strong(&g_gate_t, &last, t)) {
@@ -964,7 +973,8 @@ static int gate_slots(void) {
         atomic_store(&g_gate_maps, maps); atomic_store(&g_gate_mx, mx);
         if ((n != was || !last) && atomic_fetch_add(&g_gate_slots_logged, 1) < 32)
             VLOG("background pipeline compiles: %d at once (was %d): MemAvailable %llu MiB, memory maps %d of %d (DM_VK_PSO_SLOTS at most %d%s)", n, was, (unsigned long long)av, maps, mx,
-                 cap, getenv("DM_VK_PSO_SLOTS") ? "" : VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 ? ", 1 by default with RAM saver Strong" : V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? ", 1 on Turnip by default" : "");
+                 cap, atomic_load(&g_prep) && prep_raises() ? ", DM_VK_PREPARE_SLOTS while the boot hold runs" : getenv("DM_VK_PSO_SLOTS") ? "" : VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 ? ", 1 by default with RAM saver Strong"
+                 : V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? ", 1 on Turnip by default, also in the boot hold" : "");
     }
     return atomic_load(&g_gate_slots);
 }
@@ -1437,6 +1447,99 @@ static int pw_order(void) {
     else free(g_pw_order);
     return ok;
 }
+// ---------- The boot hold (DM_VK_PREPARE; upstream pull requests 575 and 576, fitted to this fork) ----------
+// DM_VK_PREPARE (restart; default 1; 0 off), every game: the prewarm list (the device's keys and the profile's seed) is made before the game goes on. The game's first
+// submission (mtl_prepare, vka_exec.c) starts the prewarm threads if nothing has yet (pc_open) and, while they run, waits in vka_pso_prepare_hold until vkpg_hold
+// lets it go: every prewarm thread done (failed records count as done: pw_main ends with the list either way), the player skips (nxhost_pso_prepare_skip), the
+// threads stalled for memory maps that do not come back (nothing more gets made), the device lost, or DM_VK_PREPARE_MAX_S passes. That limit is 0 (none) by default,
+// unlike upstream's 90 s: the owner's decision, so that play never starts with the list unfinished and the frame path never makes what the list holds. Upstream holds
+// at the frame path's next pipeline call, inside the graphics gate (dm_gfx_enter), where going to the background (dm_gfx_suspend on the launcher's main thread) waited
+// for the hold to end; here it holds before the submission enters the gate, as the Mac's first-submission prepare step does, so a suspend drains and returns at once.
+// Meanwhile the gate admits DM_VK_PREPARE_SLOTS compiles at once (gate_cap; Turnip its own 1), the guest clock stands still (prep_clock), the prewarm threads save the
+// pipeline cache themselves (pw_main), and the launcher covers the picture from DM_VK_PREPARE_SHOW_MS (1000) into the hold (nxhost_pso_prepare_status, PrepareScreen).
+// With the pipeline cache warm a key costs milliseconds and the hold is over in a second or two
+static pthread_mutex_t g_prep_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_prep_cv = PTHREAD_COND_INITIALIZER;
+static uint64_t g_prep_t0; static int g_prep_froze;   // (under g_prep_mu)
+// The guest clock stands still while the hold runs (hle_os.c reason 3, the host's prepare step; upstream nxnative 8d888054f): the game's render thread waits in its
+// submission, but its other threads go on, and one that bounds its wait for the render thread by the frame's budget (nn::os::GetSystemTick) skipped hundreds of frames
+// over a long prepare and moved on to tearing down what frame 1 still drew (Vanillaware's frame loop: 13 Sentinels: Aegis Rim, a SIGSEGV on the Mac). Guest reads of
+// the clock wait until the hold ends. Weak: a unit that links this file without the host has no guest clock. Called under g_prep_mu, so a hold that ends while it
+// starts cannot leave the clock frozen; g_prep_froze remembers whether this hold froze it (DM_VK_PREPARE_CLOCK read once)
+void guest_clock_freeze_for(int reason, int on) __attribute__((weak));
+static void prep_clock(int on) {
+    if (on) g_prep_froze = guest_clock_freeze_for && VKA_ENV("DM_VK_PREPARE_CLOCK", 1);
+    if (g_prep_froze) guest_clock_freeze_for(3, on);
+    if (!on) g_prep_froze = 0;
+}
+static void prep_end(const char *why) {
+    pthread_mutex_lock(&g_prep_mu);
+    int was = atomic_exchange(&g_prep, 0);
+    if (was) prep_clock(0);
+    pthread_cond_broadcast(&g_prep_cv);
+    pthread_mutex_unlock(&g_prep_mu);
+    if (!was) return;
+    atomic_store(&g_gate_t, 0);   // the slots read again at the next compile: gate_cap's own from now on
+    VLOG("prepare: the game goes on (%s) after %.1f s: %u of %u pipeline keys checked, %u made, %u already in the pipeline cache, %u incompatible, %u left for the frame path%s",
+         why, (now_ns() - g_prep_t0) / 1e9, (unsigned)atomic_load(&g_pw_checked), g_pw_target, (unsigned)atomic_load(&g_pw_made), (unsigned)atomic_load(&g_pw_had),
+         (unsigned)atomic_load(&g_pw_bad), (unsigned)atomic_load(&g_pw_left), atomic_load(&g_pw_done) < (uint32_t)g_pw_threads ? "; the prewarm threads go on with what is left" : "");
+}
+// Why vkpg_hold let the game go, for the log
+static const char *const PREP_WHY[] = {"", "DM_VK_PREPARE=0", "every key checked", "the device was lost", "the prewarm threads wait for memory maps that do not come back",
+                                       "DM_VK_PREPARE_MAX_S passed"};
+static int prep_state(int on) {
+    uint64_t t = now_ns();
+    int stalled = vkpg_spec_stalled(atomic_load(&g_gate_spec_since), t)   // (as nxhost_prepare_progress reports it: incomplete, no build allowed at these maps)
+        && !vkpg_spec_mode(atomic_load(&g_gate_maps), atomic_load(&g_gate_mx), VKA_ENV("DM_VK_SPEC_MAPS_PCT", VKPG_SPEC_PCT), V.cache_ctl);
+    return vkpg_hold(on, g_pw_threads, (int)atomic_load(&g_pw_done), atomic_load(&g_prep) ? t - g_prep_t0 : 0, VKA_ENV("DM_VK_PREPARE_MAX_S", 0), stalled, vka_hung());
+}
+// The hold starts once, at the first submission, and only while prewarm threads run: checked and set under g_prep_mu, which prep_end also takes, so the last thread's
+// end either comes after the hold is on (and ends it) or before the check (and there is no hold)
+static void prep_arm(void) {
+    pc_open();   // (starts the prewarm threads if no pipeline call has yet)
+    pthread_mutex_lock(&g_prep_mu);
+    int st = prep_state(VKA_ENV("DM_VK_PREPARE", 1));
+    if (st == VKPG_HOLD_ON) { g_prep_t0 = now_ns(); atomic_store(&g_prep, 1); prep_clock(1); }
+    pthread_mutex_unlock(&g_prep_mu);
+    if (st != VKPG_HOLD_ON) { if (g_pw_threads) VLOG("prepare: no boot hold (%s)", PREP_WHY[st]); return; }
+    atomic_store(&g_gate_t, 0);   // the slots read again at the next compile, with DM_VK_PREPARE_SLOTS
+    VLOG("prepare: the game waits at its first submission until the prewarm threads are done (the boot hold, DM_VK_PREPARE=0 off): %u pipeline keys, %u checked so far, "
+         "limit %d s (DM_VK_PREPARE_MAX_S, 0 none), guest clock %s", g_pw_target, (unsigned)atomic_load(&g_pw_checked), VKA_ENV("DM_VK_PREPARE_MAX_S", 0), g_prep_froze ? "frozen" : "running");
+}
+// From mtl_prepare (vka_exec.c), on the game's submitting thread at each submission, outside the graphics gate and holding no pipeline lock: one atomic load once the
+// hold is over. The suspend (mtl_drain) pauses the prewarm threads until the game submits again, which this submission cannot do while it waits: so once the app is
+// no longer suspended (dm_guest_suspended, seen at two checks in a row: the suspend pauses the threads before it suspends the guest), they are resumed here
+int dm_guest_suspended(void) __attribute__((weak));
+void vka_pso_prepare_hold(void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, prep_arm);
+    if (!atomic_load_explicit(&g_prep, memory_order_acquire)) return;
+    int awake = 0;
+    pthread_mutex_lock(&g_prep_mu);
+    while (atomic_load(&g_prep)) {
+        int st = prep_state(1);
+        if (st != VKPG_HOLD_ON) { pthread_mutex_unlock(&g_prep_mu); prep_end(PREP_WHY[st]); return; }
+        if (atomic_load(&g_pso_paused) && dm_guest_suspended && !dm_guest_suspended()) { if (++awake >= 2) { vka_pso_pause(0); awake = 0; } } else awake = 0;
+        struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec++;
+        pthread_cond_timedwait(&g_prep_cv, &g_prep_mu, &ts);
+    }
+    pthread_mutex_unlock(&g_prep_mu);
+}
+// For the launcher (Native.prepareStatus, PrepareScreen): "<checked> <total> <seconds left or -1>" while the hold runs and has run DM_VK_PREPARE_SHOW_MS, else ""
+__attribute__((visibility("default"))) void nxhost_pso_prepare_status(char *buf, size_t n) {
+    if (!n) return;
+    buf[0] = 0;
+    if (!atomic_load(&g_prep)) return;
+    double s = (now_ns() - g_prep_t0) / 1e9;
+    if (s * 1000.0 < VKA_ENV("DM_VK_PREPARE_SHOW_MS", 1000)) return;
+    uint32_t tot = g_pw_target, done = atomic_load(&g_pw_checked);
+    if (done > tot) done = tot;
+    int eta = done >= 16 && done < tot ? (int)(s * (tot - done) / done + 0.5) : -1;   // (from the rate so far)
+    int lim = VKA_ENV("DM_VK_PREPARE_MAX_S", 0);
+    if (lim > 0 && (eta < 0 || s + eta > lim)) eta = lim - s > 0 ? (int)(lim - s + 0.5) : 0;   // (a limit set ends the hold whatever is left: never promise more than that)
+    snprintf(buf, n, "%u %u %d", (unsigned)done, (unsigned)tot, eta);
+}
+__attribute__((visibility("default"))) void nxhost_pso_prepare_skip(void) { prep_end("the player skipped the rest"); }
+
 static void *pw_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-prewarm"); vka_fp_host("vk-prewarm");
     pc_open();   // wait until pw_start has published the actual number of workers
@@ -1542,9 +1645,14 @@ static void *pw_main(void *a) {
         spec_end(key);   // (key is set only where spec_begin ran; a record found bad after it is ended too)
         gate_leave(tok);
         if (left) atomic_fetch_add(&g_pw_left, 1); else if (made) atomic_fetch_add(&g_pw_made, 1); else if (!bad) atomic_fetch_add(&g_pw_had, 1);
+        // Saves come from the replay thread's submissions (vka_pso_save), and the boot hold keeps the game from submitting: a run stopped or killed in the hold kept
+        // none of its compiles, and the next run made them again (upstream: Ocarina of Time on Turnip, runs stopped at 90 s and 200 s of a 204 s hold saved nothing).
+        // While the hold runs, the prewarm threads ask for the save themselves, due on the same DM_VK_PCACHE_SAVE_S schedule, on the saver thread
+        if (made && atomic_load(&g_prep)) vka_pso_save(0);
         setpriority(PRIO_PROCESS, 0, 10);   // back under the game's threads if a waiting frame path raised it (busy_wait)
     }
     if (atomic_fetch_add(&g_pw_done, 1) + 1 == (uint32_t)g_pw_threads) {
+        prep_end("every key checked");   // (the boot hold: the game goes on while the summary and the save below run)
         free(g_pw_order);
         VLOG("prewarm: %u of %u pipeline keys in %.1f s on %d threads: %u made, %u already there, %u incompatible (missing shaders or another device's keys); the frame path waited %.0f ms for them; "
              "threads waited %.1f s for memory (DM_VK_PREWARM_MEM_MB), %.1f s for a long compile (DM_VK_PREWARM_HEAVY_MS); %u left out (a compile that did not finish before)",

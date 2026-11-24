@@ -1404,4 +1404,13 @@
     <string name="pipelines_ready">Rozgrzewanie ukończone · 100%</string>
     <string name="pipelines_incomplete">Rozgrzewanie potoków nieukończone</string>
     <string name="pipelines_unsaved">Potoki gotowe · nie udało się zapisać pamięci podręcznej</string>
+    <string name="boot_hold_title">Kompilowanie shaderów</string>
+    <string name="boot_hold_count">%1$s z %2$s</string>
+    <string name="boot_hold_left_unknown">Obliczanie pozostałego czasu</string>
+    <string name="boot_hold_left_soon">Prawie gotowe</string>
+    <string name="boot_hold_left_seconds">Zostało około %1$d s</string>
+    <string name="boot_hold_left_minutes">Zostało około %1$d min</string>
+    <string name="boot_hold_note">Dzieje się to raz dla każdego sterownika GPU, po zmianie gry lub sterownika. Kolejne uruchomienia to pomijają.</string>
+    <string name="boot_hold_skip">Pomiń</string>
+    <string name="boot_hold_skip_note">Gra uruchomi się teraz i może się zacinać, dopóki reszta się kompiluje.</string>
 </resources>

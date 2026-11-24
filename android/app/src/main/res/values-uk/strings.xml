@@ -1488,4 +1488,13 @@
     <string name="pipelines_ready">Прогрівання завершено · 100%</string>
     <string name="pipelines_incomplete">Прогрівання конвеєрів не завершено</string>
     <string name="pipelines_unsaved">Конвеєри готові · не вдалося зберегти кеш</string>
+    <string name="boot_hold_title">Компіляція шейдерів</string>
+    <string name="boot_hold_count">%1$s з %2$s</string>
+    <string name="boot_hold_left_unknown">Обчислення часу, що залишився</string>
+    <string name="boot_hold_left_soon">Майже готово</string>
+    <string name="boot_hold_left_seconds">Залишилося близько %1$d с</string>
+    <string name="boot_hold_left_minutes">Залишилося близько %1$d хв</string>
+    <string name="boot_hold_note">Це відбувається один раз для кожного драйвера GPU після зміни гри чи драйвера. Наступні запуски це пропускають.</string>
+    <string name="boot_hold_skip">Пропустити</string>
+    <string name="boot_hold_skip_note">Гра почнеться зараз і може пригальмовувати, поки решта компілюється.</string>
 </resources>

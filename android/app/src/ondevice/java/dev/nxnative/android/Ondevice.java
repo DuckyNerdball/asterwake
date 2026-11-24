@@ -340,7 +340,6 @@ final class Ondevice {
     private static String verifyRunning;   // the pack whose background verify runs (main thread)
     /** LayerKept.toVerify's count of each pack at its card's last evaluation (keptVerify), for verifyText; none: not a kept library the launcher verifies */
     private static final java.util.Map<String, Integer> verifyCounted = new java.util.concurrent.ConcurrentHashMap<>();
-    private static int verifyBase;   // verify.json's checked count when the running verify started (main thread)
     private static long verifyStartedAt, verifyNotBefore;
     private static boolean verifyStopSent, verifySeen;   // (verifySeen: its marker was seen, so it ran; a start the packer refused leaves the next card free to ask again)
     private static final Runnable VERIFY_RUN = () -> verifyPump(sampleCtx);
@@ -411,7 +410,6 @@ final class Ondevice {
                     .putExtra(LayerWatch.EXTRA_KEPT, it.kept.getPath()).putExtra(LayerWatch.EXTRA_VERIFY, true).putExtra(LayerService.EXTRA_IDLE, true);
             verifyTried.put(key, it.left);
             verifyRunning = key;
-            verifyBase = LayerStatus.verifyChecked(verifyJson(it.root));
             verifyStartedAt = SystemClock.elapsedRealtime();
             verifyStopSent = false; verifySeen = false;
             c.startForegroundService(i);
@@ -437,8 +435,9 @@ final class Ondevice {
         boolean running = key.equals(verifyRunning) && it != null;
         Integer counted = verifyCounted.get(key);
         if (!running && counted == null) return null;
-        int now = LayerStatus.verifyChecked(verifyJson(new File(new File(packDir, "shaders"), LayerDir.NAME)));
-        return LayerStatus.verifyText(running, running ? it.left : 0, verifyBase, now, counted == null ? -1 : counted);
+        File vj = verifyJson(new File(new File(packDir, "shaders"), LayerDir.NAME));
+        int left = running ? LayerStatus.verifyLeft(new File(vj.getParentFile(), LayerStatus.VERIFY_LEFT)) : 0;
+        return LayerStatus.verifyText(running, running && left < 0 ? it.left : left, LayerStatus.verifyChecked(vj), counted == null ? -1 : counted);
     }
 
     /** Whether the background verify runs for this pack now (main thread) */

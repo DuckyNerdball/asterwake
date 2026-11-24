@@ -1473,4 +1473,14 @@
     <string name="prepare_gpu_wait_game">GPU preparation will continue after the game closes</string>
     <string name="prepare_wait_play">a game is being played: preparing goes on by itself when the game closes</string>
     <string name="prepare_gpu_failed">Optional GPU preparation did not finish. You can play now or retry it.</string>
+    <!-- The compiling-shaders screen (PrepareScreen: the boot hold, DM_VK_PREPARE) -->
+    <string name="boot_hold_title">Compiling shaders</string>
+    <string name="boot_hold_count">%1$s of %2$s</string>
+    <string name="boot_hold_left_unknown">Working out the time left</string>
+    <string name="boot_hold_left_soon">Almost done</string>
+    <string name="boot_hold_left_seconds">About %1$d s left</string>
+    <string name="boot_hold_left_minutes">About %1$d min left</string>
+    <string name="boot_hold_note">This happens once for each GPU driver, after the game or the driver changes. Later starts skip it.</string>
+    <string name="boot_hold_skip">Skip</string>
+    <string name="boot_hold_skip_note">The game starts now and may stutter while the rest compiles.</string>
 </resources>

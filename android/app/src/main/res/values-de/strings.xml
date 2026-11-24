@@ -1390,4 +1390,13 @@
     <string name="pipelines_ready">Vorbereitung abgeschlossen · 100 %</string>
     <string name="pipelines_incomplete">Pipeline-Vorbereitung unvollständig</string>
     <string name="pipelines_unsaved">Pipelines bereit · Cache konnte nicht gespeichert werden</string>
+    <string name="boot_hold_title">Shader werden kompiliert</string>
+    <string name="boot_hold_count">%1$s von %2$s</string>
+    <string name="boot_hold_left_unknown">Restzeit wird berechnet</string>
+    <string name="boot_hold_left_soon">Fast fertig</string>
+    <string name="boot_hold_left_seconds">Noch etwa %1$d s</string>
+    <string name="boot_hold_left_minutes">Noch etwa %1$d min</string>
+    <string name="boot_hold_note">Das passiert einmal pro GPU-Treiber, nachdem sich das Spiel oder der Treiber geändert hat. Spätere Starts überspringen es.</string>
+    <string name="boot_hold_skip">Überspringen</string>
+    <string name="boot_hold_skip_note">Das Spiel startet jetzt und kann ruckeln, während der Rest kompiliert wird.</string>
 </resources>

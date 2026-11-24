@@ -1383,4 +1383,13 @@
     <string name="pipelines_ready">예열 완료 · 100%</string>
     <string name="pipelines_incomplete">파이프라인 예열 미완료</string>
     <string name="pipelines_unsaved">파이프라인 준비 완료 · 캐시 저장 실패</string>
+    <string name="boot_hold_title">셰이더 컴파일 중</string>
+    <string name="boot_hold_count">%2$s개 중 %1$s개</string>
+    <string name="boot_hold_left_unknown">남은 시간 계산 중</string>
+    <string name="boot_hold_left_soon">거의 완료</string>
+    <string name="boot_hold_left_seconds">약 %1$d초 남음</string>
+    <string name="boot_hold_left_minutes">약 %1$d분 남음</string>
+    <string name="boot_hold_note">게임이나 드라이버가 바뀐 뒤 GPU 드라이버마다 한 번 진행됩니다. 이후 실행에서는 건너뜁니다.</string>
+    <string name="boot_hold_skip">건너뛰기</string>
+    <string name="boot_hold_skip_note">게임이 지금 시작되며 나머지를 컴파일하는 동안 끊길 수 있습니다.</string>
 </resources>

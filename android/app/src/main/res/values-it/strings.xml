@@ -1397,4 +1397,13 @@
     <string name="pipelines_ready">Preriscaldamento completato · 100%</string>
     <string name="pipelines_incomplete">Preriscaldamento delle pipeline incompleto</string>
     <string name="pipelines_unsaved">Pipeline pronte · salvataggio della cache non riuscito</string>
+    <string name="boot_hold_title">Compilazione degli shader</string>
+    <string name="boot_hold_count">%1$s di %2$s</string>
+    <string name="boot_hold_left_unknown">Calcolo del tempo rimanente</string>
+    <string name="boot_hold_left_soon">Quasi fatto</string>
+    <string name="boot_hold_left_seconds">Circa %1$d s rimanenti</string>
+    <string name="boot_hold_left_minutes">Circa %1$d min rimanenti</string>
+    <string name="boot_hold_note">Succede una volta per ogni driver GPU, dopo che il gioco o il driver cambiano. Gli avvii successivi lo saltano.</string>
+    <string name="boot_hold_skip">Salta</string>
+    <string name="boot_hold_skip_note">Il gioco parte ora e può scattare mentre il resto viene compilato.</string>
 </resources>
