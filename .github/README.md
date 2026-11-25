@@ -1,8 +1,36 @@
 # Asterwake
 
-An experimental fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) focused on improving gameplay performance and frame pacing on Android. On the AYN Thor, we test with The Legend of Zelda: Ocarina of Time and Kirby Air Riders. Asterwake prepares graphics from your own game dump and reuses compatible Vulkan pipeline caches on later launches.
+An experimental fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) focused on gameplay performance, frame pacing and visual accuracy on Android. Development and device testing focus on the Snapdragon 8 Gen 2 AYN Thor with Adreno 740, using The Legend of Zelda: Ocarina of Time and Kirby Air Riders.
 
-[Asterwake preview releases](https://github.com/Link-248/asterwake/releases) · [Install, build and maintain Asterwake](../ASTERWAKE.md)
+**[Download Preview 7](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw52)** · [Install and build](../ASTERWAKE.md) · [All releases](https://github.com/Link-248/asterwake/releases)
+
+## Preview 7
+
+Preview 7 ships the tested **0.3.51-aw52** APK. It brings the accumulated Asterwake work forward from Preview 6 and incorporates Banana Native **v0.3.51**. The fork originally started from v0.3.43. Our goal is at least 30 native FPS with consistent frame pacing and an accurate picture; demanding scenes still fall short.
+
+- **Prepare before play.** Known graphics pipelines are prepared behind a progress screen before gameplay advances. Compatible driver caches and learned recipes are reused on later launches. Ocarina includes 4,335 starter recipes, up from 3,456 in the upstream base. New effects can still need compilation during play.
+- **Less Ocarina vertex-shader work.** The Vulkan shader-library pass reduces repeated memory-table lookups in eligible vertex shaders. The earlier shader edits apply only when the original module digest matches, including compatible older libraries. See the [Ocarina measurements](../dm/games/0400486024DEC000/README.md#asterwake-on-adreno-740).
+- **Thor integration.** A tested Turnip driver, per-game recommendations, built-in controller labels and second-screen handling are included. Your driver, display and game settings remain configurable.
+- **Experimental Kirby Air Riders 1.3.3.** The Android profile includes 3,805 observed pipeline recipes, shader/material work and memory-management changes. Floria Fields reached the finish and results on the tested 16 GB Thor. Menu instability and lighting defects remain. See the [Kirby notes](../dm/games/040077201BE50000/README.md).
+- **On-device preparation.** Import and shader preparation use your own game dump, with optional compute-pipeline preparation after a shader-library import. No game dump or device-specific compiled cache is distributed.
+
+The pipeline-preparation and cache mechanisms are shared across games. The vertex-shader pass targets eligible shader patterns; its measured gains here are from Ocarina. Starter recipes, shader-edit tables and game recommendations are title-specific. Other titles have not been shown to gain the same amount.
+
+Install and update from the Asterwake release page. This frozen aw52 build still has the upstream in-app update checker.
+
+## Measured progress
+
+These are measurements on the Thor with Turnip 27.0.0-20261117-r3. The shader comparisons isolate individual changes in earlier development builds whose optimizations are retained in aw52. They are **not a stock Banana Native versus aw52 benchmark**, and the gains should not be added together.
+
+| Comparison | Before | After | Scope |
+|---|---:|---:|---|
+| Ocarina shader edits disabled → enabled | 7.7 native FPS / 126.8 ms GPU | 19.4 native FPS / 49.3 ms GPU | Same aw40 build, stationary Castle Town market, 960 × 540, 12 seconds per state |
+| Vertex-shader rewrite, paired libraries | 49.3 ms GPU | 39.6 ms GPU | About 20% less GPU time at the same market spawn; tested on aw43, integrated in aw44 and retained in aw52 |
+| Bundled Ocarina pipeline recipes | 3,456 | 4,335 | 879 more recipes than the original and v0.3.51 upstream bases; coverage, not an FPS measurement |
+
+The saved **aw52 test-build Castle Town walk** measured **18.36 native FPS**, **74.62 ms p95** and **101.42 ms worst frame** across 112 frames, with **zero pending-pipeline skips**. It used a warm cache, full model/foliage distance, SGSR1 and frame generation off. This short capture is a regression baseline, not a claim of steady 30 FPS. A separate warm launch of the signed player APK checked 4,568 locally learned recipes in 4.2 seconds; first-time preparation can take much longer.
+
+The [release notes](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw52) describe the tested build and remaining limits. Banana Native and [nxnative](https://github.com/seedds/nxnative) provide the underlying runtime, shader translation and much of the preparation machinery. The pre-play hold adapts upstream work; the Asterwake-specific changes and their measurements are documented in the game notes.
 
 <p align="center"><img src="../android/images/logo.svg" alt="Banana Native logo" width="128"></p>
 
@@ -13,8 +41,8 @@ game's own ARM64 code runs on the phone's CPU, Banana Native supplies the system
 graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedds/nxnative) by seedds.
 
 > [!NOTE]
-> Unofficial and experimental. Not affiliated with Nintendo, nxnative or Eden. The project contains no Nintendo code,
-> firmware or keys and decrypts nothing: it reads only a dump of a game you own, made from your own console. Most of the
+> Unofficial and experimental. Not affiliated with Nintendo, nxnative or Eden. No game dumps, firmware, keys or complete
+> translated shader libraries are included. The player decrypts nothing and reads your own dump, made from your own console. Most of the
 > code was written with an AI coding assistant (Claude) and tested by hand. [More](../docs/players/about.md).
 
 ## Games
@@ -76,7 +104,7 @@ only rewrite code when its key changes (a few minutes). A computer is recommende
 
 - Settings › **Readiness check** says what your phone is missing and fixes most items.
 - A game's ⋯ button › **Storage** › **Share log** shares its log.
-- Open an [issue](https://git.eden-emu.dev/moceure/BananaNative/issues/new/choose) with the form; questions are welcome there too. More: [Troubleshooting](../docs/guides/troubleshooting.md).
+- Report Asterwake problems in an [issue](https://github.com/Link-248/asterwake/issues/new/choose), including the app version, device, driver and log. More: [Troubleshooting](../docs/guides/troubleshooting.md).
 
 > [!IMPORTANT]
 > Download Asterwake and Banana Native APKs from their respective release pages. Nobody from the project will ask you

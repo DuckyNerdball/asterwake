@@ -1,18 +1,20 @@
 # Asterwake
 
-Asterwake is an Android player fork of [Banana Native v0.3.43](https://git.eden-emu.dev/moceure/BananaNative). The default APK includes the Android game profiles listed in [gradle.properties](android/app/gradle.properties). Ocarina of Time and Kirby Air Riders have additional settings tested on the Snapdragon 8 Gen 2 AYN Thor with Adreno 740. The fork installs alongside upstream as `dev.asterwake.android` and keeps its own saves and caches.
+Asterwake is an Android player fork of [Banana Native v0.3.51](https://git.eden-emu.dev/moceure/BananaNative). The default APK includes the Android game profiles listed in [gradle.properties](android/app/gradle.properties). Ocarina of Time and Kirby Air Riders have additional settings tested on the Snapdragon 8 Gen 2 AYN Thor with Adreno 740. The fork installs alongside upstream as `dev.asterwake.android` and keeps its own saves and caches.
+
+**Preview 7** uses the tested `0.3.51-aw52` APK (Android version code 52). The preview number and internal build number are separate. See the [measured progress and current limits](README.md#measured-progress).
 
 ## First launch
 
 Install the [signed Asterwake preview APK](https://github.com/Link-248/asterwake/releases), select **Add game**, and pick your own supported game. Android’s single-file picker can read a supported .nup in place. For a recognized Switch 2 build, the app prepares the pack and translates the profile’s shaders from the game on the device. The import screen shows progress and supports pause and resume.
 
-On Play, the GPU prepares this title’s known pipelines in the background. You can enter the game immediately or wait at the title screen. A small percentage beside the FPS and GPU readings shows progress through the known recipes and clears when preparation ends. Later launches use the saved driver cache. A title with no starter recipes learns them on its first play. Each game keeps its own list. The Vulkan header and shader-library stamp determine which compiled data the driver can reuse.
+On Play, the GPU prepares this title’s known pipelines before gameplay advances. A progress screen covers the preparation hold, and the guest game clock is frozen during it. The default hold has no time limit, so a cold cache can take several minutes; a warm launch reuses compatible driver data. A title with no starter recipes learns them on its first play. Each game keeps its own list. The Vulkan header and shader-library stamp determine which compiled data the driver can reuse. New pipelines discovered during play can still cause a pause.
 
 On the tested Thor, Ocarina uses the included Turnip driver and a native 30 FPS cap with SGSR1 upscaling. The field preset renders at 960 × 540 for 1280 × 720 output. The app can keep the second screen quiet during play. The launcher’s game settings still allow manual driver and display choices.
 
-The initial Ocarina of Time library selection names 4,939 shader keys. Preview 6 includes 4,335 starter pipeline recipes for Ocarina of Time and 47 optimized shader transformations. It verifies the original and resulting module digests before applying an edit. New shaders and pipeline combinations can still appear as play progresses. The driver compiles its own cache for this device. Scene streaming and expensive draws can still cause slow frames.
+The initial Ocarina of Time library selection names 4,939 shader keys. Preview 7 includes 4,335 starter pipeline recipes for Ocarina of Time. The Vulkan shader-library pass rewrites eligible raw-load vertex shaders to avoid repeated memory-table lookups. The 47 earlier shader transformations apply only when original module digests match, including compatible older libraries. The original and resulting digests are verified before an edit is applied; transformed modules whose input digests differ pass over those edits. New shaders and pipeline combinations can still appear as play progresses. The driver compiles its own cache for this device. Scene streaming and expensive draws can still cause slow frames.
 
-Switch 2 profiles wait for a pipeline needed by a draw by default. An explicit change to the game’s Background pipelines setting takes precedence. First visits can still pause when the driver compiles an unfamiliar effect. Preview 6 includes 3,805 build-matched starter recipes for Kirby Air Riders 1.3.3. On the tested Thor and bundled Turnip driver, Kirby defaults to bilinear upscaling, a 30 FPS limiter, whole graphics pipelines, and texture-pool file backing. The importer translates the player's dump with the current material fix. An existing older library can be rebuilt through the game's shader settings. Kirby remains experimental, with known race slowdown, track lighting and shadow issues, and preview-menu instability. Build-specific shader edits, visual settings and driver selection stay with the profile and hardware for which they were checked.
+Switch 2 profiles wait for a pipeline needed by a draw by default. An explicit change to the game’s Background pipelines setting takes precedence. First visits can still pause when the driver compiles an unfamiliar effect. Preview 7 includes 3,805 build-matched starter recipes for Kirby Air Riders 1.3.3. On the tested Thor and bundled Turnip driver, Kirby defaults to bilinear upscaling, a 30 FPS limiter, whole graphics pipelines, and texture-pool file backing. The importer translates the player's dump with the current material fix. An existing older library can be rebuilt through the game's shader settings. Kirby remains experimental, with known race slowdown, track lighting and shadow issues, and preview-menu instability. Build-specific shader edits, visual settings and driver selection stay with the profile and hardware for which they were checked.
 
 ## Build
 
@@ -24,12 +26,12 @@ Set `NX_SIGN_STORE`, `NX_SIGN_ALIAS`, and `NX_SIGN_PASS` in the build environmen
 
 ```sh
 cd android/app
-./gradlew -PnxLive=true -PnxLsfg=false \
-  -PnxVersion=0.3.44-aw6 -PnxVersionCode=6 apk
+./gradlew -PnxLive=true -PnxLsfg=true \
+  -PnxVersion=0.3.51-aw52 -PnxVersionCode=52 apk
 ```
 
-The APK appears in `android/app/out`. Increment the Android version code for each update. Asterwake does not offer upstream APKs as player updates.
+The APK appears in `android/app/out`. Preview 7 includes the optional LSFG component; the reported native-FPS comparisons used frame generation off. See [Android licensing](android/NOTICE.md). Increment the Android version code for each update. Install Asterwake updates manually from this repository’s release page. The frozen aw52 APK still uses the upstream in-app update checker; it is not an Asterwake release feed.
 
 ## Maintain the fork
 
-The upstream base is `af1ed5967cfdca16b6908bb738503c6d8b0d101f`. Keep the private repository as `origin` and add the original project as `upstream`. Integrate upstream updates on a separate branch and check the Android build, shader translator compatibility, cold import, and gameplay before updating the player branch. The bundled pipeline recipes describe observed draw states. Keep game dumps, saved games, translated shader libraries, device driver caches, and signing keys outside Git.
+The original fork point is v0.3.43 (`af1ed5967cfdca16b6908bb738503c6d8b0d101f`). Preview 7 incorporates upstream v0.3.51 (`ba6094da`); the frozen aw52 source is tagged `v0.3.51-aw52` at `ee801b3b50c1fb7fdf22928bdfc2fb080d93d0d6`. The APK is the previously tested signed build, whose embedded build base is `3b39ef63`; the tag preserves the available aw52 working source. This is not a claim that a clean rebuild is byte-for-byte identical. Keep the private repository as `origin` and add the original project as `upstream`. Integrate upstream updates on a separate branch and check the Android build, shader translator compatibility, cold import, and gameplay before updating the player branch. The bundled pipeline recipes describe observed draw states. Keep game dumps, saved games, translated shader libraries, device driver caches, and signing keys outside Git.

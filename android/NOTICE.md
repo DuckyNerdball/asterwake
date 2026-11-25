@@ -93,7 +93,7 @@ license in [dm/third_party/fidelityfx-fsr3](../dm/third_party/fidelityfx-fsr3/LI
 `Lossless.dll` belongs to Lossless Scaling (proprietary, sold separately). It is never in this repository or in an APK: the user supplies their own copy, which the
 launcher finds on the phone or lets the user pick, and copies into the app's private files.
 
-Custom GPU drivers are never in this repository or in an APK either. The launcher's **Download…** (`DriverFetch.java`) fetches a driver zip only when the user
+Asterwake Preview 7 bundles The412Banner’s [Turnip v27.0.0-20261117-r3](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261117-r3), built from [Mesa commit 01638af](https://gitlab.freedesktop.org/mesa/mesa/-/commit/01638af), under the [Mesa licensing terms](https://docs.mesa3d.org/license.html). The driver zip is an external build input, not a tracked repository binary. Upstream Banana Native does not bundle a custom driver in its APK. The launcher's **Download…** (`DriverFetch.java`) fetches a driver zip only when the user
 taps it, from the public GitHub release pages of [MrPurple666/purple-turnip](https://github.com/MrPurple666/purple-turnip),
 [K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers), [whitebelyash/freedreno_turnip-CI](https://github.com/whitebelyash/freedreno_turnip-CI),
 [Weab-chan/freedreno_turnip-CI](https://github.com/Weab-chan/freedreno_turnip-CI), [crueter/GameHub-8Elite-Drivers](https://github.com/crueter/GameHub-8Elite-Drivers)
