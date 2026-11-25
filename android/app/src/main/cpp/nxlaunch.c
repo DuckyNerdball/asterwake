@@ -657,6 +657,11 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_prepareProgress(JNIEnv *
     (void)env; (void)cls;
     return nxhost_prepare_progress ? nxhost_prepare_progress() : -1;
 }
+extern int nxhost_pso_libs_progress(void) __attribute__((weak));
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_psoLibsProgress(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return nxhost_pso_libs_progress ? nxhost_pso_libs_progress() : -1;
+}
 int nxhost_ndsr_status(void);   // vka_draw.c
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_ndsrStatus(JNIEnv *env, jclass cls) { (void)env; (void)cls; return nxhost_ndsr_status ? nxhost_ndsr_status() : -1; }
 // The skipped-work notice (SkipNotice): "<percent> <causes>" once the replay's warning fired (DM_VK_SKIP_WARN), else ""

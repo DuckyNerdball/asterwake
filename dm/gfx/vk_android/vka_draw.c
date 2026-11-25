@@ -2684,6 +2684,15 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     PT(3);
     if (!mesh) vin_build_kept(d, sh[0], &k);
     PT(4);
+    if (vka_pso_late_on()) {   // DM_VK_PSO_ASYNC_BLEND: the draw's state the key does not hold, as set below (vka_lateblend.h); the key's blend is read on a miss (vka_pso.c late_draw)
+        int ldw = R.df != VK_FORMAT_UNDEFINED && d->ds.dt && d->ds.dw;
+        #define LSOP(x) (uint8_t)((x) >= 1 && (x) <= 8 ? (x) - 1 : 0)   // (as SOP below: VkStencilOp, KEEP = 0)
+        const uint8_t lso[6] = {LSOP(d->ds.fail_f), LSOP(d->ds.zpass_f), LSOP(d->ds.zfail_f), LSOP(d->ds.fail_b), LSOP(d->ds.zpass_b), LSOP(d->ds.zfail_b)};
+        #undef LSOP
+        int lsw = vklb_stencil_writes(R.sf != VK_FORMAT_UNDEFINED && d->ds.st, d->st_wmask[0], d->st_wmask[1], lso);
+        int lmw = !ldw && !lsw && R.swrite && draw_writes(sh, d);   // (R.swrite clear: this draw writes no memory, set above)
+        vka_pso_late = (vklb_draw){(uint8_t)ldw, (uint8_t)lsw, (uint8_t)(d->rast_discard != 0), (uint8_t)lmw, (uint8_t)(mesh != 0)};
+    }
     VkPipeline p = vka_gfx_pipeline(sh, &lay, &k);
     if (vka_hung()) return;   // another thread can report loss during a frame-path compile
     if (!p) { g_skipped++; if (vks_pipeline_counts(vka_pso_wait)) g_skip_dev[VKS_PIPELINE]++; return; }   // the driver refused it (logged when it was made); one still being made in the background is not the driver's (vka_skipwarn.h)

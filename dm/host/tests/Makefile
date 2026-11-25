@@ -118,6 +118,9 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_wbfollow
 	$(B)/t_nvn_levelof
 	$(B)/t_android_pckeep
+	$(B)/t_android_reskeep
+	$(B)/t_android_lateblend
+	$(B)/t_android_libsahead
 	$(B)/t_android_cachefile
 	$(B)/t_android_fiber_entry
 	$(B)/t_android_pwlist
@@ -580,6 +583,19 @@ $(B)/t_android_cachefile: t_android_cachefile.c $(VKA)/vka_cachefile.h $(VKA)/vk
 
 $(B)/t_android_pckeep: t_android_pckeep.c $(VKA)/vka_pckeep.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_pckeep.c
+# The resident keeper's walk: runs of missing pages, the budget, the cursor across regions that come and go (vka_reskeep.h; vka_mem.c "Resident keeper", DM_MEM_KEEP)
+run: $(B)/t_android_reskeep
+$(B)/t_android_reskeep: t_android_reskeep.c $(VKA)/vka_reskeep.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_reskeep.c
+# Which draws may come late while their pipeline is made in the background: blended into every target, no depth, stencil or memory write, no mesh (vka_lateblend.h;
+# vka_pso.c late_draw, DM_VK_PSO_ASYNC_BLEND)
+run: $(B)/t_android_lateblend
+$(B)/t_android_lateblend: t_android_lateblend.c $(VKA)/vka_lateblend.h $(VKA)/vka_gkey.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_lateblend.c
+# A program's shader libraries made ahead: the state guessed from earlier keys, the known programs (vka_libsahead.h; vka_pso.c la_main, DM_VK_PSO_LIBS_AHEAD)
+run: $(B)/t_android_libsahead
+$(B)/t_android_libsahead: t_android_libsahead.c $(VKA)/vka_libsahead.h $(VKA)/vka_gkey.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_libsahead.c
 # The prewarm list's records and the profiles' seed lists (vka_pwlist.h; vka_pso.c pw_*): a seed of another key layout fails here, not silently on the phone
 $(B)/t_android_pwlist: t_android_pwlist.c $(VKA)/vka_pwlist.h $(VKA)/vka_pwpriority.h $(VKA)/vka_gkey.h $(wildcard ../../games/*/vk_prewarm.bin) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -DGAMES_DIR='"$(abspath ../../games)"' -o $@ t_android_pwlist.c

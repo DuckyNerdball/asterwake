@@ -295,9 +295,12 @@ void dm_perf_time_constraint(uint64_t period_ns, uint64_t comp_ns) {
 // pipeline; "pool placement" the time memory pools took to become placed Vulkan memory on any thread (vka_mem.c; the work only, not the wait for another placement),
 // "give-back" the time finalized pools took to become anonymous memory again (with the wait for the GPU to be done with them), and "the pool table's lock waited for"
 // the lookups that waited for the segment table meanwhile, on the replay thread and on the others (the game's NVN calls). mtl_gpu_extra, when the line is printed (8 frames later): the GPU's span against its busy time (vka_exec.c): a span far above the busy time is GPU time spent
-// waiting for the recording, i.e. a CPU stall on the replay thread, not GPU work
+// waiting for the recording, i.e. a CPU stall on the replay thread, not GPU work. "resident keeper": the MiB of file-backed pools and swapped guest memory its last pass (250 ms)
+// found not in memory (vka_mem.c "Resident keeper", DM_MEM_KEEP), to match a frame's major page faults with them; "off" when no keeper runs
 void vka_worker_waits(uint64_t *room_ns, uint64_t *sub_ns); uint64_t vka_enc_waits(void); uint64_t vka_worker_sub_cpu(void);
 void vka_mem_waits(uint64_t *place_ns, uint64_t *place_bytes, uint64_t *place_n, uint64_t *give_ns, uint64_t *wait_rec_ns, uint64_t *wait_other_ns);
+uint64_t vka_mem_keep_last(void);   // vka_mem.c: bytes the resident keeper's last pass found missing, UINT64_MAX when none runs
+void vka_tex_new_split(uint64_t out[4]);   // vka_tex.c: that time's parts (prune, storage scan, image and memory) and the replay thread's major faults in it
 void vka_tex_new_stats(uint64_t *n, uint64_t *ns);   // vka_tex.c: new images and the time they took on the replay thread (with their first content), for "new images" below
 // The busiest threads of a long frame. A sampler thread (dm-lfthreads) reads every thread's run time (/proc/self/task/<tid>/schedstat, ns; else stat's utime + stime in
 // clock ticks) every DM_LONGFRAME_THREADS ms (250; 0 = off, restart) into a ring. A frame of at least 100 ms posts a request at its end; the sampler takes a fresh reading
@@ -378,17 +381,19 @@ static void *ts_main(void *a) {
     return NULL;
 }
 void mtl_frame_extra(uint64_t f, char *out, size_t n) {
-    static uint64_t proom, psub, penc, psave, ppw, ppl, pplb, ppln, pgv, pwr, pwo, pt, psc, pnn, pnns; static int init;
-    uint64_t nn = 0, nns = 0; vka_tex_new_stats(&nn, &nns);
+    static uint64_t proom, psub, penc, psave, ppw, ppl, pplb, ppln, pgv, pwr, pwo, pt, psc, pnn, pnns, pnsp[4]; static int init;
+    uint64_t nn = 0, nns = 0, nsp[4]; vka_tex_new_stats(&nn, &nns); vka_tex_new_split(nsp);
     uint64_t room = 0, sub = 0, enc = vka_enc_waits(), save = 0, pw = 0, pl = 0, plb = 0, pln = 0, gv = 0, wr = 0, wo = 0, t = ts_now(), sc = vka_worker_sub_cpu(); vka_worker_waits(&room, &sub); vka_pso_waits(&save, &pw);
     vka_mem_waits(&pl, &plb, &pln, &gv, &wr, &wo);
     static int ts_on = -1; if (ts_on < 0) { ts_on = ts_period_ms() > 0; if (ts_on) { pthread_t th; if (pthread_create(&th, NULL, ts_main, NULL)) ts_on = 0; else pthread_detach(th); } }
     if (init && n) {
+        uint64_t kl = vka_mem_keep_last(); char kp[48];
+        if (kl == UINT64_MAX) snprintf(kp, sizeof kp, "off"); else snprintf(kp, sizeof kp, "%.1f MiB missing in its last pass", kl / 1048576.0);
         snprintf(out, n, "game waited for the replay worker %.1f, replay recording %.1f (its CPU %.1f), replay waited for the encoder %.1f, cache save %.1f, waited for prewarm %.1f; "
-                         "pool placement %.1f ms (%llu pools, %.1f MB), give-back %.1f ms, the pool table's lock waited for: replay %.1f, others %.1f; new images %llu, %.1f ms with their first content",
+                         "pool placement %.1f ms (%llu pools, %.1f MB), give-back %.1f ms, the pool table's lock waited for: replay %.1f, others %.1f; new images %llu, %.1f ms with their first content (pruning %.1f, storage scan %.1f, image and memory %.1f; %llu major faults on that thread); resident keeper %s",
                  (room - proom) / 1e6, (sub - psub) / 1e6, (sc - psc) / 1e6, (enc - penc) / 1e6, (save - psave) / 1e6, (pw - ppw) / 1e6,
                  (pl - ppl) / 1e6, (unsigned long long)(pln - ppln), (plb - pplb) / 1048576.0, (gv - pgv) / 1e6, (wr - pwr) / 1e6, (wo - pwo) / 1e6,
-                 (unsigned long long)(nn - pnn), (nns - pnns) / 1e6);
+                 (unsigned long long)(nn - pnn), (nns - pnns) / 1e6, (nsp[0] - pnsp[0]) / 1e6, (nsp[1] - pnsp[1]) / 1e6, (nsp[2] - pnsp[2]) / 1e6, (unsigned long long)(nsp[3] - pnsp[3]), kp);
         if (ts_on && t - pt >= 100000000ull) {   // a long frame: the sampler names its busiest threads (read back at print time, mtl_gpu_extra)
             pthread_mutex_lock(&g_tsmu);
             int q = (int)(f % TS_REQ); g_tsq[q].f = f; g_tsq[q].since = pt; g_tsq[q].state = 1; g_tsq[q].s[0] = 0;
@@ -396,7 +401,7 @@ void mtl_frame_extra(uint64_t f, char *out, size_t n) {
             pthread_mutex_unlock(&g_tsmu);
         }
     } else if (n) out[0] = 0;
-    proom = room; psub = sub; penc = enc; psave = save; ppw = pw; ppl = pl; pplb = plb; ppln = pln; pgv = gv; pwr = wr; pwo = wo; pt = t; psc = sc; pnn = nn; pnns = nns; init = 1;
+    proom = room; psub = sub; penc = enc; psave = save; ppw = pw; ppl = pl; pplb = plb; ppln = pln; pgv = gv; pwr = wr; pwo = wo; pt = t; psc = sc; pnn = nn; pnns = nns; memcpy(pnsp, nsp, sizeof pnsp); init = 1;
 }
 void mtl_gpu_extra(uint64_t f, char *out, size_t n) {
     double s = vka_gpu_span_ms(f), b = mtl_gpu_ms(f);

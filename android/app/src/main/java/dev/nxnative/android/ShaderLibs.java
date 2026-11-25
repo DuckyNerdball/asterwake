@@ -115,12 +115,13 @@ final class ShaderLibs {
      * Whether a delta update (the profile's manifest knows the pack's older library: delta shaders to translate, -1 when it does not) starts by itself in the background.
      * When nothing plays meanwhile (playsMeanwhile false) the shaders are required and a known delta starts as before. When the game plays meanwhile only a small one
      * starts by itself (at most a quarter of the set: it never blocks Play and the player can pause it); a larger one is an offer on the game's page, as the update with
-     * no manifest is
+     * no manifest is. None starts by itself when the update is optional (the shader layer builds what the older library lacks, Pack.shaderUpdateOptional): that one is
+     * an offer too, whatever its size. (Before, a small optional delta counted as starting by itself and was never started: the page showed no card for it)
      */
-    static boolean autoDelta(int delta, int total, boolean playsMeanwhile) {
+    static boolean autoDelta(int delta, int total, boolean playsMeanwhile, boolean optional) {
         if (delta < 0) return false;
         if (!playsMeanwhile) return true;
-        return (long) delta * 4 <= Math.max(0, total);
+        return !optional && (long) delta * 4 <= Math.max(0, total);
     }
 
     /**

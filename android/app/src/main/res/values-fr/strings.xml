@@ -1420,6 +1420,7 @@
     <string name="thor_quiet_detail">L’écran inférieur reste noir pendant le jeu.</string>
     <string name="thor_lower_screen_default">Afficher l’application habituelle sur l’écran inférieur.</string>
     <string name="building_pipelines">Création des pipelines · %1$s</string>
+    <string name="building_libraries">Création des bibliothèques de shaders · %1$s</string>
     <string name="compiling_shaders">Compilation des shaders · %1$s</string>
     <string name="prepare_generated_ready">Préparé · compatibilité non vérifiée</string>
     <string name="prepare_generated_split_missing">Cette version nécessite une analyse complète des shaders. Préparez-la à partir du dump importé.</string>

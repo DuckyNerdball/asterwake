@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #include "vka_zshare.h"
 #include "vka_gml.h"
@@ -683,6 +684,16 @@ uint64_t mtl_upload_bytes(void) { return atomic_load(&g_up_bytes); }
 // [longframe] line's "new images" (vka_perf.c mtl_frame_extra), which tells a frame of many first texture uses from one of slow uploads
 static _Atomic uint64_t g_new_ns, g_new_n;
 void vka_tex_new_stats(uint64_t *n, uint64_t *ns) { *n = atomic_load_explicit(&g_new_n, memory_order_relaxed); *ns = atomic_load_explicit(&g_new_ns, memory_order_relaxed); }
+// That time split, and the major page faults the thread took in it (2026-11-24): the cache's prune, the storage scan that picks the image's mode (first_mode: the first
+// read of the texture's bytes, so a file-backed or swapped pool's pages come back here), the image and its memory (img_create); the rest is the first content. In a play
+// session of Ocarina of Time on the AYN Thor the copies were 3.7 ms of the 34 ms nine new images took, and 102 of 170 ms in a frame of 517: which part the rest was the
+// line could not say. The faults are this thread's own (getrusage RUSAGE_THREAD), where the [longframe] line's "page faults" are the process's
+static _Atomic uint64_t g_new_prune_ns, g_new_scan_ns, g_new_img_ns, g_new_maj;
+void vka_tex_new_split(uint64_t out[4]) {
+    out[0] = atomic_load_explicit(&g_new_prune_ns, memory_order_relaxed); out[1] = atomic_load_explicit(&g_new_scan_ns, memory_order_relaxed);
+    out[2] = atomic_load_explicit(&g_new_img_ns, memory_order_relaxed); out[3] = atomic_load_explicit(&g_new_maj, memory_order_relaxed);
+}
+static inline uint64_t thr_majflt(void) { struct rusage u; return getrusage(RUSAGE_THREAD, &u) ? 0 : (uint64_t)u.ru_majflt; }
 // mem_any over guest storage: pages the guest has not mapped are skipped (inaccessible; they read as zeros: unmapped_content)
 static int mem_any_mapped(const uint8_t *c, const tex_t *t) {
     if (c != t->mem || !dm_guest_unmapped((uintptr_t)c, t->L.size)) return mem_any(c, t->L.size);
@@ -2067,17 +2078,20 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
         uint32_t vmin = 0, base = sparse_sampled(t, &f) ? sparse_base(t->pool, t->mem, &t->d, &t->L, &vmin) : 0;
         int mode = 0;
         int soft = 0;
-        uint64_t t_new = 0;
+        uint64_t t_new = 0, t_pruned = 0, t_scanned = 0, t_made = 0, maj0 = 0;
         if (!im) {
-            t_new = now_ns();
+            t_new = now_ns(); maj0 = thr_majflt();
             vka_tex_prune_locked();
+            t_pruned = now_ns();
             mode = first_mode(t, &f, cpuw_take(t->serial, 0));
+            t_scanned = now_ns();
             soft = !base && soft_want(t, &f, mode);
             g_zwant = mode == ST_ZERO && !(t->d.flags & NVN_TEXTURE_FLAGS_IMAGE);   // (size: vkz_candidate)
             im = img_create(t, &f, soft ? soft_levels(d_levels_of(t)) : base);
             g_zwant = 0;
             if (im && soft) soft_note(im, t);   // (a soft texture: from level 1, "Soft textures" above)
             if (im && g_nnp) null_pend_note(t->mem);   // (slots of this storage written with the null view: vka_tex_null_flush)
+            t_made = now_ns();
         }
         if (im && !im->inited) {
             im->vmin = vmin;
@@ -2089,7 +2103,9 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             if (ucb) { vka_up_point(vka_up_cur(ucb)); vka_up_end(); }   // (an upload of many pieces, upload_mt, checks the batch budget only here)
             throttle = ucb != VK_NULL_HANDLE;
         }
-        if (t_new) { atomic_fetch_add_explicit(&g_new_ns, now_ns() - t_new, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_n, 1, memory_order_relaxed); }
+        if (t_new) { atomic_fetch_add_explicit(&g_new_ns, now_ns() - t_new, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_n, 1, memory_order_relaxed);
+                     atomic_fetch_add_explicit(&g_new_prune_ns, t_pruned - t_new, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_scan_ns, t_scanned - t_pruned, memory_order_relaxed);
+                     atomic_fetch_add_explicit(&g_new_img_ns, t_made - t_scanned, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_maj, thr_majflt() - maj0, memory_order_relaxed); }
     }
     if (im) { im->last_frame = vka_frame(); im->last_fence = vka_fence_last(); }
     if (!vksm_put(&g_smap, t->serial, im) && im) { unref_locked(im); im = NULL; }

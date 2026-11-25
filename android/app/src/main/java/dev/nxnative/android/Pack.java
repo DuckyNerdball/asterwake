@@ -145,20 +145,22 @@ final class Pack {
 
     /**
      * An optional shader update: this APK's shader library is missing, an older one plays (ShaderLibs.playable) and no small delta update starts by itself
-     * ({@link #deltaAutomatic}: no manifest row for it, or one that translates more than a quarter of the set), so the card says an update is available and the game's page
-     * offers it. The game plays as before until the player asks
+     * ({@link #deltaAutomatic}: no manifest row for it, one that translates more than a quarter of the set, or a game the shader layer covers), so the card says an update
+     * is available and the game's page offers it. The game plays as before until the player asks. gameEnv: the player's own lines for the game (Prefs.layerEnv)
      */
-    static boolean shaderUpdateAvailable(File dir, String titleId) {
-        return libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null && !deltaAutomatic(dir, titleId);
+    static boolean shaderUpdateAvailable(File dir, String titleId, String gameEnv) {
+        return libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null && !deltaAutomatic(dir, titleId, gameEnv);
     }
 
     /**
      * Whether the delta update of this pack starts by itself (ShaderLibs.autoDelta): the profile's manifest knows its older library, and either nothing plays meanwhile or the
-     * update is small. Otherwise the game's page offers it (shaderUpdateAvailable) and nothing starts
+     * update is small and not optional ({@link #shaderUpdateOptional}: the shader layer builds what the older library lacks). Otherwise the game's page offers it
+     * (shaderUpdateAvailable) and nothing starts. The one rule the page's card, the tile's words and the automatic start (Ondevice.autoUpdate) ask
      */
-    static boolean deltaAutomatic(File dir, String titleId) {
+    static boolean deltaAutomatic(File dir, String titleId, String gameEnv) {
         Profile p = Profile.of(titleId);
-        return p != null && ShaderLibs.autoDelta(deltaShaders(dir, titleId), p.shaderTotal, playableLibrary(dir, titleId) != null || legacyLibrary(dir, titleId) != null);
+        return p != null && ShaderLibs.autoDelta(deltaShaders(dir, titleId), p.shaderTotal, playableLibrary(dir, titleId) != null || legacyLibrary(dir, titleId) != null,
+                shaderUpdateOptional(dir, titleId, gameEnv));
     }
 
     /** This APK's library is missing and the older one the game plays was declined by this version's sample (ShaderLibs.sampleDeclined): its shaders differ, so the update is offered (never started by itself) */

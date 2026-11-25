@@ -811,6 +811,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Super Mario Galaxy 2](../../dm/games/0100FD8022DAA000/README.md) (one of two causes of the freeze; the other is [Guest clock reads wait while the app is in the background](#guest-clock-reads-wait-while-the-app-is-in-the-background)).
 - **Note:** modes seen: 1 Monster Hunter Rise; 2 Wonder, Breath of the Wild, Tears of the Kingdom, Link's Awakening, Cuphead; 3 Galaxy, Galaxy 2, 3D World, Odyssey.
 
+### Android: the game stayed out of focus after the in-game Pause and Continue
+
+- **Symptom:** after the in-game Pause and Continue the game shows no new frame; the log has `oe focus state → 2` and `→ 3` at the pause and only `→ 2` at the continue, never `→ 1`. Ocarina of Time on the AYN Thor (0.3.51-aw50): no frame for 280 s after a Pause at a loading screen, every guest worker idle, the main thread sleeping in its notification loop; the host's state dump (`dump` control line) showed nothing waiting on the GPU or a pipeline.
+- **Cause:** `GameActivity.onResume` returns before `Native.lifecycle(3)` while the game has not started, and on a first start after an install the readiness check (`readinessHold`) puts the first `onResume` before the start. The host's `g_resumed` (`input_android.c`, `nxhost_lifecycle` case 3) then stays 0 for the session, so a continue (`suspend_apply`: `dm_focus_set(2); if (g_resumed) dm_focus_set(1);`) leaves the game OutOfFocus. A game that asked for focus notifications (`oe::SetFocusHandlingMode` 2) stops its frames and waits for InFocus. The same skipped call as [the phone's sensors](#android-the-phones-sensors-never-started).
+- **Fix:** `GameActivity.hostSetup()` (run by `start()` and `attach()`) sends `Native.lifecycle(3)` when the screen is resumed already (`resumedNow`). Workaround on a build without it: press Home, return and Continue (`onResume` then reaches the host).
+- **Check:** `dm/tools/tests/test_android_gametask.py` (`ResumedBeforeStart`).
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) (AYN Thor, 2026-11-24; fixed in 0.3.51-aw51, not yet run on the phone).
+
 ### Album calls fail with no album
 
 - **Symptom:** abort in `sm::Initialize` under `capsrv::InitializeForApplication` (`album::Initialize`); calls that reach the album service, found in the imports before they were met.

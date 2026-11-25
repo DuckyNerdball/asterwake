@@ -87,9 +87,8 @@ final class Ondevice {
     static void autoUpdate(MainActivity a, File dump, File packDir, String titleId) {
         if (panel == null || panel.a != a || panel.alive()) return;
         if (sampledKeep(a, dump, packDir, titleId)) return;   // the quick check first (below): the older library may stand as this version's; a difference goes on to the update as before
-        if (!Pack.deltaAutomatic(packDir, titleId) || !autoTried.add(dump.getPath())) return;
-        // the update is optional when the layer builds what the older library lacks (Pack.shaderUpdateOptional): the game's page offers it, nothing starts by itself
-        if (Pack.shaderUpdateOptional(packDir, titleId, Prefs.layerEnv(a, titleId))) return;
+        // (never an optional update, which the layer makes unnecessary for play: Pack.deltaAutomatic is false for it, and the game's page offers it)
+        if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;
         panel.picked(dump, true, packDir, false, true);
     }
 

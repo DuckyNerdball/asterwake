@@ -1420,6 +1420,7 @@
     <string name="thor_quiet_detail">Muestra la pantalla inferior en negro durante el juego.</string>
     <string name="thor_lower_screen_default">Muestra la aplicación habitual en la pantalla inferior.</string>
     <string name="building_pipelines">Creando canalizaciones · %1$s</string>
+    <string name="building_libraries">Creando bibliotecas de shaders · %1$s</string>
     <string name="compiling_shaders">Compilando sombreadores · %1$s</string>
     <string name="prepare_generated_ready">Preparado · compatibilidad sin verificar</string>
     <string name="prepare_generated_split_missing">Esta versión requiere un análisis completo de los shaders. Prepárala a partir del volcado importado.</string>

@@ -95,7 +95,7 @@ final class Updater {
 
     /** The Check for updates row's value: the version, then the waiting update (critical ones say Important fix) */
     static String versionText(Context c) {
-        String s = c.getString(R.string.app_name) + " " + version(c) +   // this build's own name (Asterwake), not "Banana Native" (available(c) ? "" : Tx.s(R.string.home_release_app_only));
+        String s = c.getString(R.string.app_name) + " " + version(c) + (available(c) ? "" : Tx.s(R.string.home_release_app_only));   // this build's own name (Asterwake), not "Banana Native"
         UpdateCheck.Update p = waiting;
         if (p == null) return s;
         return s + "\n" + Tx.s(R.string.settings_update_ready, p.label()) + ("critical".equals(UpdateCheck.kind(p.release)) ? " · " + Tx.s(R.string.settings_update_important) : "");

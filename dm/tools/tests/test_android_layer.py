@@ -73,6 +73,18 @@ class Wiring(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+class MappedBeforePrewarm(unittest.TestCase):
+    # The prewarm threads resolve a record's shaders in the library, then in the layer that is mapped at that moment (vka_shader_by_key). The layer was mapped at
+    # the load only for a pack without a library, else at the first present's poll, after the prewarm: a record with a layer shader was then "incompatible", marked
+    # bad and dropped at the save, and its pipeline compiled on the frame path at its first draw (Ocarina of Time: 39 seed records every run, the Peahat's effects)
+    def test_layer_is_mapped_when_the_library_loads(self):
+        t = (REPO / 'dm/gfx/vk_android/vka_shader.c').read_text()
+        load = t[t.index('static int lib_load(void)'):t.index('void vka_layer_poll(void)')]
+        self.assertNotIn('if (g_lib_empty) layer_map(', load)
+        self.assertIn('layer_map(layer_root());', load)
+        self.assertLess(load.index('g_lib_state = 1;'), load.index('layer_map(layer_root());'))   # (layer_map returns at once before the library is ready)
+
+
 class Pending(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

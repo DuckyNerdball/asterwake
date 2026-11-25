@@ -74,11 +74,14 @@ class Wiring(unittest.TestCase):
         self.assertIn('PrepareText.recommendText(minutes, builds)', checked)
         self.assertIn('if (card && need == ShaderState.Need.CODE_AND_SHADERS) return;', checked)
         self.assertIn('if (card && s.equals("paused") && "user".equals(j.reason())) return;', checked)
-        self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId) || !autoTried.add(dump.getPath())) return;', od)
+        self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;', od)
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)
         self.assertIn('Ondevice.prepareShaders(this, new File(g.gameDir), true)', ma)
-        self.assertIn('!Pack.deltaAutomatic(new File(g.packDir), g.titleId)', ma)
-        self.assertIn('&& !deltaAutomatic(dir, titleId)', pack)
+        self.assertIn('!Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))', ma)
+        self.assertIn('&& !deltaAutomatic(dir, titleId, gameEnv)', pack)
+        # one rule for "starts by itself": the page's card, the tile's words and the automatic start all ask Pack.deltaAutomatic, which knows an optional update never does
+        self.assertIn('shaderUpdateOptional(dir, titleId, gameEnv));', pack[pack.index('static boolean deltaAutomatic('):pack.index('static boolean shadersKnownStale(')])
+        self.assertIn('Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))', read(MAIN / 'GameSettings.java'))
         self.assertIn('j.o.put("redo_code", code);', read(J / 'ondevice/java/dev/nxnative/android/Job.java'))
 
     def test_prepare_is_a_ring_on_the_tile(self):   # the job shows as the tile's ring in every state, its details in the sheet; no wide card in the game list
@@ -160,7 +163,7 @@ class Jvm(unittest.TestCase):
 
     def test_auto_delta(self):
         """A delta update starts by itself when nothing plays meanwhile (required anyway), or when it is small (a quarter of the set at most); otherwise it is an offer"""
-        a = lambda d, t, p: self.java('autodelta', d, t, p)
+        a = lambda d, t, p, optional=0: self.java('autodelta', d, t, p, optional)
         self.assertEqual(a(-1, 22852, 0), 'autodelta false', 'no manifest row: never by itself')
         self.assertEqual(a(-1, 22852, 1), 'autodelta false')
         self.assertEqual(a(22396, 22852, 0), 'autodelta true', 'nothing plays: as before')
@@ -168,6 +171,11 @@ class Jvm(unittest.TestCase):
         self.assertEqual(a(2322, 22852, 1), 'autodelta true', 'the 2026-11-03 translator change: small')
         self.assertEqual(a(5713, 22852, 1), 'autodelta true'); self.assertEqual(a(5714, 22852, 1), 'autodelta false')
         self.assertEqual(a(0, 22852, 1), 'autodelta true')
+        # Ocarina of Time on the Thor, 2026-11-24: 615 of 11,238 to translate while the older library plays and the shader layer covers the game. Small, but the update is
+        # optional then and nothing starts by itself, so it must count as an offer: the page showed no card and the tile said "update" with nowhere to press
+        self.assertEqual(a(615, 11238, 1, 1), 'autodelta false', 'optional: an offer on the page, whatever its size')
+        self.assertEqual(a(615, 11238, 1, 0), 'autodelta true', 'the layer does not cover the game: a small one starts by itself')
+        self.assertEqual(a(615, 11238, 0, 0), 'autodelta true')
 
     def test_skip_shaders(self):
         """Finish without shaders: when the game plays without the set and the job makes something the pack lacks"""

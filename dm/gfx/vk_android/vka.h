@@ -374,6 +374,9 @@ void vka_tex_drop_pool(const void *pool);            // drop all images belongin
 // is copied back into its storage when the submission ends (vka_tex_writeback), where the CPU reads it as it would on the Switch
 void vka_img_written_at(vka_img *im, const char *file, int line);
 extern int vka_pso_redrawn;   // the open pass's targets were all drawn in the two frames before (vka_draw.c pass_redrawn): its draws may be skipped for a pipeline made in the background (vka_pso.c)
+#include "vka_lateblend.h"
+extern vklb_draw vka_pso_late;   // the next pipeline call's draw state the key does not hold (vka_draw.c, before vka_gfx_pipeline): DM_VK_PSO_ASYNC_BLEND (vka_pso.c late_draw)
+int vka_pso_late_on(void);       // DM_VK_PSO_ASYNC_BLEND is in effect (on, and no DM_VK_PSO_ASYNC threads): the draw fills vka_pso_late only then
 #define vka_img_written(im) vka_img_written_at(im, __FILE_NAME__, __LINE__)   // (the site is logged for a large image's first write, DM_VK_BIGIMG_MB)
 // Before a write is recorded into im (an attachment, a clear, a copy destination, a storage image): a zero-shared image gets memory of its own, cleared (vka_tex.c img_own).
 // Call it before taking a view of im for the write. Any thread that records (takes the table lock); no render pass may be open in cb unless upload batches are on
@@ -517,6 +520,8 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out);      // 1 = resolved (st
 unsigned vka_layer_gen(void);   // raised when the run-time shader layer (vka_shader.c) gains a library, or its requests are to be asked again: a cached vka_progsh with VKA_BAD_MISSING is stale
 void vka_layer_poll(void);    // once a second from the present path: maps a layer the packer made (cheap: one stat a second)
 void vka_prog_put(uint64_t serial, const vka_progsh *ps);   // a program made by the host itself (the selftest), by serial
+int vka_pso_libs_ahead_on(void);   // DM_VK_PSO_LIBS_AHEAD (vka_pso.c "A program's shader libraries made ahead")
+void vka_pso_libs_ahead(uint64_t serial, const uint64_t *key, int n);   // a program set (the game's thread, queued only): n stage keys; 0 a compute / task / mesh program, < 0 a key not known yet
 vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key);
 int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment);
 const char *vka_shader_lib_path(void);   // the library file loaded ("" before or without one): this version's, or an older one of the same ABI or of a compatible older one (vka_abi_compat.h)

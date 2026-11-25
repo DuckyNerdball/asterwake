@@ -41,6 +41,14 @@ class Wiring(unittest.TestCase):
         # the host writes three numbers; PrepareScreen.parse takes exactly three
         self.assertIn('"%u %u %d"', (REPO / 'dm/gfx/vk_android/vka_pso.c').read_text(encoding='utf-8'))
 
+    def test_shader_libraries_line_is_wired(self):
+        # the libraries made ahead (DM_VK_PSO_LIBS_AHEAD) show while they build, as the pipelines do
+        self.assertIn('int nxhost_pso_libs_progress(void)', (REPO / 'dm/gfx/vk_android/vka_pso.c').read_text(encoding='utf-8'))
+        self.assertIn('Native_psoLibsProgress', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
+        self.assertIn('native int psoLibsProgress()', (REPO / 'android/app/src/main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8'))
+        overlay = (REPO / 'android/app/src/main/java/dev/nxnative/android/Overlay.java').read_text(encoding='utf-8')
+        self.assertIn('Native.psoLibsProgress()', overlay); self.assertIn('R.string.building_libraries', overlay)
+
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class Screen(unittest.TestCase):

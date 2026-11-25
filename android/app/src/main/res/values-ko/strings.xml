@@ -1398,19 +1398,12 @@
     <string name="game_mods_refused">가져오지 못함: %1$s</string>
     <string name="game_fast_fp16_shader_math">빠른 FP16 셰이더 연산</string>
     <string name="game_fp16_on_turnip_faster">Turnip에서 16비트 반정밀도: 셰이더 연산이 빨라지고 발열이 줄어요</string>
-    <string-array name="arr_screen_scale">
-        <item>최근접 이웃</item>
-        <item>쌍선형</item>
-        <item>쌍3차</item>
-        <item>FSR 1</item>
-        <item>SGSR 1</item>
-        <item>기기(절전)</item>
-    </string-array>
     <string name="thor_preparing_driver">그래픽 드라이버 준비 중…</string>
     <string name="thor_quiet_screen">아래쪽 화면 어둡게</string>
     <string name="thor_quiet_detail">게임 중에 아래쪽 화면을 검게 표시합니다.</string>
     <string name="thor_lower_screen_default">아래쪽 화면에 평소 사용하던 앱을 표시합니다.</string>
     <string name="building_pipelines">파이프라인 생성 · %1$s</string>
+    <string name="building_libraries">셰이더 라이브러리 생성 · %1$s</string>
     <string name="compiling_shaders">셰이더 컴파일 · %1$s</string>
     <string name="prepare_generated_ready">준비 완료 · 호환성 미확인</string>
     <string name="prepare_generated_split_missing">이 빌드는 셰이더 전체 검사가 필요해요. 가져온 덤프에서 이 빌드를 준비하세요.</string>

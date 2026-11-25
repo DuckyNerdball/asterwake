@@ -33,6 +33,16 @@ class Prefs extends java.util.HashMap<String,Integer> {
     static String driverChoice(Context c, String id) { return GpuDriver.driver; }
     static String rec(Context c,String id,String k) { return null; }
     static boolean dlssGame(String id) { return false; }
+    static boolean full;
+    static boolean fullVegetation(Context c, String id) { return full; }
+    Prefs edit() { return this; }
+    Prefs putBoolean(String k, boolean v) { put(k, 1); return this; }
+    boolean commit() { return true; }
+}
+class AdvancedSettings {
+    static java.util.Map<String,String> m = new java.util.HashMap<>();
+    static String effective(Context c, String name, String id) { return m.get(name); }
+    static void set(Context c, String name, String id, String v) { m.put(name, v); }
 }
 class GpuDriver {
     static String driver = ThorProfile.DRIVER, selected = null;
@@ -70,12 +80,20 @@ class Fixture {
         Prefs.in.put("ndsr_choice2",2); check(mode(c,k)==2);
         Prefs.in.put("ndsr_choice2"+k,3); check(mode(c,k)==3);
         java.util.List<String> e = new java.util.ArrayList<>();
-        for (boolean full : new boolean[]{true, false}) {
-            e.clear(); ThorProfile.addOotDefaults(e,full);
-            check(!e.contains("DM_VK_OCCLUSION=0"));
-            check(e.contains("DM_OOT_FOLIAGE_DISTANCE=35") == !full);
-            check(e.contains("DM_OOT_LOD_SCALE=0.3") == !full);
-        }
+        e.clear(); ThorProfile.addOotDefaults(e,false);
+        check(!e.contains("DM_VK_OCCLUSION=0"));
+        check(!e.contains("DM_OOT_FOLIAGE_DISTANCE=35") && !e.contains("DM_OOT_LOD_SCALE=0.3"));   // the distances are the game's own Advanced rows (seedOotDistances), not launcher lines
+        check(e.contains("DM_VK_PREWARM=1") && e.contains("DM_VK_PSO_SLOTS=1") && e.contains("DM_VK_PROFILE_EDITS=1"));
+        e.clear(); ThorProfile.addOotDefaults(e,true);   // the phone's own driver: the host's pipeline defaults (no prewarm before 512.800), the rest as with any driver
+        check(!e.contains("DM_VK_PREWARM=1") && !e.contains("DM_VK_PSO_SLOTS=1") && e.contains("DM_VK_PROFILE_EDITS=1"));
+        java.util.Map<String,String> adv = AdvancedSettings.m;
+        ThorProfile.seedOotDistances(c);   // once: the Thor's distances become the rows' values, so the page shows what runs
+        check("35".equals(adv.get("DM_OOT_FOLIAGE_DISTANCE")) && "0.3".equals(adv.get("DM_OOT_LOD_SCALE")));
+        adv.clear(); ThorProfile.seedOotDistances(c); check(adv.isEmpty());   // not again: the player's Auto (the game's own) stands
+        Prefs.in.clear(); adv.put("DM_OOT_LOD_SCALE","0.5"); ThorProfile.seedOotDistances(c);
+        check("0.5".equals(adv.get("DM_OOT_LOD_SCALE")) && "35".equals(adv.get("DM_OOT_FOLIAGE_DISTANCE")));   // a value the player set is kept
+        Prefs.in.clear(); adv.clear(); Prefs.full = true; ThorProfile.seedOotDistances(c); check(adv.isEmpty()); Prefs.full = false;   // Full vegetation left them out before too
+        Prefs.in.clear();
         e.clear();
         ThorProfile.addKirbyDefaults(c,k,e);
         check(e.containsAll(java.util.Arrays.asList("DM_VK_CHUNK=96","DM_VK_GPL=0",
@@ -87,7 +105,8 @@ class Fixture {
             check(!e.contains("DM_FPS_LIMIT=30") && !e.contains("DM_MEM_FILEBACK_KINDS=shader,texture"));
         }
         GpuDriver.driver = "system"; check(!ThorProfile.kirbyTuned(c,k));
-        GpuDriver.driver = ThorProfile.DRIVER; Build.MODEL = "other"; check(!ThorProfile.kirbyTuned(c,k));
+        check(ThorProfile.tuned(c,o));   // Ocarina's defaults do not follow the driver pick: another driver ran it at a third of the speed without them
+        GpuDriver.driver = ThorProfile.DRIVER; Build.MODEL = "other"; check(!ThorProfile.kirbyTuned(c,k) && !ThorProfile.tuned(c,o));
     }
 }'''
         with tempfile.TemporaryDirectory() as tmp:

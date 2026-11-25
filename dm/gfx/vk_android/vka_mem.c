@@ -41,10 +41,14 @@
 #include "vka_fd_alias.h"
 #include "vka_placefail.h"
 #include "vka_fileback.h"
+#include "vka_reskeep.h"
+#include <sys/resource.h>
 #include "../../host/plat/plat_guestmap.h"
 
 static void fb_placed(uintptr_t lo, uintptr_t hi);           // File-backed pools (below): a placement took [lo, hi) from the file
 static void fb_gone(uintptr_t lo, uintptr_t hi, int back);   // a pool's range finalized (back 1: its pieces go back to anonymous memory) or released (0: dropped)
+static int rk_on(void); static void rk_start(void);          // Resident keeper (below, DM_MEM_KEEP)
+static int64_t rk_avail_mb(void);
 typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; VkDeviceAddress bda; int refs, fd_alias; } seg_t;
 static seg_t *g_sg; static int g_nsg, g_sgcap;   // sorted by lo, disjoint
 // Bumped (under g_rw for writing) whenever a segment comes or goes: the replay's per-thread lookup cache (vka_addr, vka_addr_run) holds while it stands
@@ -1598,8 +1602,9 @@ int vka_mod_off(uint64_t addr, const char **name, uint64_t *off) {
 // back, the file's blocks on disk, the process's write_bytes since the first move (all of its writes to storage, not only these), the failures
 static pthread_mutex_t g_fbmu = PTHREAD_MUTEX_INITIALIZER;   // the table and the file's size; lock order g_pl, then g_fbmu (never held across a swap)
 static vkfb_tab g_fb; static _Atomic int g_fb_n;            // pieces still mapped from the file (g_fb_n: their count, read without the lock)
+static vkfb_tab g_fbk;   // with DM_MEM_KEEP: each moved pool's file range [lo, hi) and its kind in off (1 shader, 2 texture); file offsets are never reused (under g_fbmu)
 static int g_fb_fd = -2, g_fb_pm = -2, g_fb_err; static uint64_t g_fb_next;
-static struct { uint64_t pools, moved, back, cut, fails, back_fails, gone; int64_t wb0; } g_fbs;
+static struct { uint64_t pools, moved, kept, back, cut, fails, back_fails, gone; int64_t wb0; } g_fbs;   // kept: of moved, bytes left in memory at the move (fb_keep)
 static int fb_kinds(void) {   // bit 1 shader, bit 2 texture; 0 off
     static int v = -1;
     if (v >= 0) return v;
@@ -1619,8 +1624,8 @@ static int64_t proc_write_bytes(void) {   // /proc/self/io write_bytes, -1 unkno
 }
 static void fb_line(char *b, size_t n) {   // (caller holds g_fbmu) the state for the log lines
     int64_t d = g_fb_fd >= 0 ? vkfb_disk(g_fb_fd) : -1, wb = proc_write_bytes();
-    snprintf(b, n, "%d pieces, %.1f MiB file-backed; moved %.1f MiB in %llu pools, read back %.1f MiB, %.1f MiB cut by placements or releases; file blocks %.1f MiB (reserved at each move, written or not); process write_bytes %.1f MiB since the first; %llu failures",
-             g_fb.n, vkfb_tab_bytes(&g_fb) / 1048576.0, g_fbs.moved / 1048576.0, (unsigned long long)g_fbs.pools, g_fbs.back / 1048576.0, g_fbs.cut / 1048576.0, d >= 0 ? d / 1048576.0 : -1.0,
+    snprintf(b, n, "%d pieces, %.1f MiB file-backed; moved %.1f MiB in %llu pools (%.1f MiB of it kept in memory), read back %.1f MiB, %.1f MiB cut by placements or releases; file blocks %.1f MiB (reserved at each move, written or not); process write_bytes %.1f MiB since the first; %llu failures",
+             g_fb.n, vkfb_tab_bytes(&g_fb) / 1048576.0, g_fbs.moved / 1048576.0, (unsigned long long)g_fbs.pools, g_fbs.kept / 1048576.0, g_fbs.back / 1048576.0, g_fbs.cut / 1048576.0, d >= 0 ? d / 1048576.0 : -1.0,
              wb >= 0 && g_fbs.wb0 >= 0 ? (wb - g_fbs.wb0) / 1048576.0 : -1.0, (unsigned long long)(g_fbs.fails + g_fbs.back_fails));
 }
 int dm_gfx_fileback_line(char *b, size_t n) {   // hle_nvn.c shp_report: the totals line (0: no pool was moved and none failed)
@@ -1635,6 +1640,21 @@ static int fb_runs(uintptr_t lo, uintptr_t hi, prun *pr, int *npr, vkfb_run *rr,
     if (!prot_known(pr, npr, lo, hi)) return 0;
     for (int i = 0; i < *npr; i++) if (pr[i].prot & PROT_READ) rr[(*nrr)++] = (vkfb_run){pr[i].lo, pr[i].hi};
     return 1;
+}
+// DM_MEM_FILEBACK_KEEP_MB (read once; default 2048; 0 = never, every move writes its pages out and drops them as before 2026-11-24): a pool moved to the file keeps its
+// pages in memory when MemAvailable, less the pool's size (the file's copy stands beside the pool's own pages until the move), is at least this many MiB
+// (vka_reskeep.h vkrk_keep_at_move). The drop was there for the RAM the copy doubled (vka_fileback.h vkfb_to_file) and it cost the move a wait for flash on the game's
+// thread (Ocarina of Time on the AYN Thor: 217 MiB of a 232 MiB pool in 430 ms, and 1-16 ms for a shader-code pool of under a MiB) and every later reader a read back
+// from flash: 506 of the 607 MiB moved in one session were placed afterwards (the placement's copy took them through major faults: 6,808 in the frame that placed a
+// 214 MiB piece), and an image's first upload read the rest on the replay thread. Kept pages are clean file pages once written back, so the kernel still drops them
+// when it needs the room, which is what the file is for. MemAvailable is read at most once a second (caller holds g_pl)
+static int fb_keep(uint64_t size, int64_t *avail_out) {
+    static int64_t mb = -1, avail = -1; static uint64_t t_read;
+    if (mb < 0) { const char *e = getenv("DM_MEM_FILEBACK_KEEP_MB"); mb = e && *e && atoll(e) >= 0 ? atoll(e) : 2048; }
+    uint64_t now = mono_ns();
+    if (mb > 0 && (!t_read || now - t_read >= 1000000000ull)) { avail = rk_avail_mb(); t_read = now; }
+    *avail_out = avail;
+    return vkrk_keep_at_move(avail, size, mb);
 }
 void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_nvn.c nvnMemoryPoolInitialize, after mtl_pool_add; kind 1 shader code, 2 other
     int k = fb_kinds(); if (!(k & kind) || !size) return;
@@ -1663,11 +1683,11 @@ void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_n
     }
     nvn_dirty_hold(mem, size);   // (as place: the tracker's protections must not change under the swap)
     prun pr[MAXRUN]; vkfb_run rr[MAXRUN]; int npr, nrr, r = -EFAULT, lost = 0; uint64_t copied = 0;
-    int known = fb_runs(lo, hi, pr, &npr, rr, &nrr), exact = known;
+    int known = fb_runs(lo, hi, pr, &npr, rr, &nrr), exact = known; int64_t avail = -1; int keep = known && fb_keep(size, &avail);
     if (known) {
         swap_begin(lo, hi);
         prot_readonly(pr, npr);   // writers wait in the fault hook from here
-        r = vkfb_to_file(g_fb_fd, (uint64_t)off, lo, size, rr, nrr, g_fb_pm, &copied, &lost);
+        r = vkfb_to_file(g_fb_fd, (uint64_t)off, lo, size, rr, nrr, g_fb_pm, keep, &copied, &lost);
         if (lost) plat_mem_name_guest((void *)lo, size);   // (mapped again as anonymous memory from the copy)
         if (!r || lost) prot_apply(pr, npr);   // the new mapping is read-write: the protections the range had
         else for (int i = 0; i < npr; i++) sw_mprotect(pr[i].lo, pr[i].hi - pr[i].lo, pr[i].prot);   // not moved: the old pages, their protections back
@@ -1679,7 +1699,8 @@ void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_n
     char st[400];
     pthread_mutex_lock(&g_fbmu);
     if (!r && !vkfb_tab_add(&g_fb, lo, hi, (uint64_t)off)) r = -ENOMEM;   // (not in the table: it would never go back; a table that cannot grow is a failure, the pool is moved back below)
-    int nlog = 0; if (!r) { g_fbs.pools++; g_fbs.moved += copied; atomic_store(&g_fb_n, g_fb.n); nlog = g_fbs.pools <= 8 || !(g_fbs.pools & 63); } else g_fbs.fails++;
+    int nlog = 0; if (!r) { g_fbs.pools++; g_fbs.moved += copied; if (keep) g_fbs.kept += copied; atomic_store(&g_fb_n, g_fb.n); nlog = g_fbs.pools <= 8 || !(g_fbs.pools & 63); } else g_fbs.fails++;
+    if (!r && rk_on()) vkfb_tab_add(&g_fbk, (uintptr_t)off, (uintptr_t)off + size, (uint64_t)kind);   // (the keeper's log by kind; a table that cannot grow only loses the kind)
     if (r && r != -ENOMEM) vkfb_punch(g_fb_fd, (uint64_t)off, size);
     fb_line(st, sizeof st);
     pthread_mutex_unlock(&g_fbmu);
@@ -1691,8 +1712,10 @@ void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_n
     } else if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8)
         VRED("file-backed pools: pool %#lx+%#llx (%s) not moved: %s%s; it stays anonymous memory with its bytes. %s", (unsigned long)lo, (unsigned long long)size, what,
              known ? strerror(-r) : "its protections were not read or a page of it is not mapped", lost ? " (the range was taken down by the failed mremap and mapped again from the copy)" : "", st); }
-    else if (nlog) VLOG("file-backed pools: pool %#lx+%.1f MiB (%s): %.1f MiB of data moved to the file (%.1f ms); %s", (unsigned long)lo, size / 1048576.0, what, copied / 1048576.0, (mono_ns() - t0) / 1e6, st);
+    else if (nlog) VLOG("file-backed pools: pool %#lx+%.1f MiB (%s): %.1f MiB of data moved to the file (%.1f ms; %s, MemAvailable %lld MiB); %s", (unsigned long)lo, size / 1048576.0, what, copied / 1048576.0, (mono_ns() - t0) / 1e6,
+                   keep ? "its pages kept in memory" : "its pages written out and dropped", (long long)avail, st);
     if (!r) sync_file_range(g_fb_fd, off, (off64_t)size, SYNC_FILE_RANGE_WRITE);   // its dirty pages start to go to flash now (no wait), so they are clean, and droppable, sooner
+    if (!r) rk_start();
 }
 // A placement replaced [lo, hi) (caller holds g_pl): file-backed pieces there are no longer mapped; their file ranges are punched (the bytes went into the placed memory)
 static void fb_placed(uintptr_t lo, uintptr_t hi) {
@@ -1741,4 +1764,151 @@ static void fb_gone(uintptr_t lo, uintptr_t hi, int back) {
     else if (ng <= 8 || !(ng & 63) || lostn) VLOG("file-backed pools: %#lx-%#lx %s: %d piece%s, %.1f MiB read back (%.1f ms)%s; %s", (unsigned long)lo, (unsigned long)hi, back ? "finalized, back to anonymous memory" : "released (dropped)",
                                                   k, k == 1 ? "" : "s", rb / 1048576.0, (mono_ns() - t0) / 1e6, lostn ? " (a failed mremap took a range down: mapped again from the copy)" : "", st);
 }
+
+// ---------- Resident keeper (DM_MEM_KEEP; vka_reskeep.h) ----------
+// A page of a file-backed pool the kernel dropped while it was cold, or a page of the guest's anonymous memory it swapped to zram, comes back synchronously on the thread
+// that touches it next: after Ocarina of Time stood still for 9 minutes on the AYN Thor, the first steps were five frames of 93-126 ms, each with 16,000-21,500 major faults
+// while the game's thread waited (docs/reference/memory.md "Evicted pool and guest pages read back on the game's threads"). The keeper brings such pages back off the game's
+// threads: one thread, vk-keep, started at the first moved pool, every RK_TICK_MS looks at up to RK_SCAN bytes in RK_WIN windows, round robin, first the
+// file-backed pieces (vka_reskeep.h's cursor over a copy of g_fb), then the guest block (svc_guest_range). mincore says which pages are not in memory; a page is wanted back
+// only when it holds something: in a piece, when the file has data there (SEEK_DATA: a never-written part reads as zero pages, no read saved); in the guest block, when
+// pagemap says swapped (bit 62: mincore reads 0 for an untouched page too, and a piece's pages there are neither). For each run of wanted pages madvise(MADV_WILLNEED), in
+// calls of at most RK_CALL (it holds the address space's lock for reading while zram decompresses): asynchronous readahead for the file, swap-in into the swap cache for
+// anonymous memory (a piece's runs are asked through the file instead, after the lock: rk_piece). At most DM_MEM_KEEP_MB (32) MiB a second; nothing is asked while MemAvailable (read at most once a second) is under DM_MEM_KEEP_FLOOR_MB (4096; 1024 until 2026-11-24: in a play session of Ocarina of Time on the AYN Thor the keeper asked 5.2 GiB back in 5 minutes for 3.0 GiB of file-backed pools, at its cap for the last three with 3.4-3.7 GiB available, so the kernel took the same pages again, while with 4.7 GiB and more what it asked back stayed: 18-150 MiB in 40 s), so the
+// keeper never pushes the phone toward the low-memory killer; it still counts then. A piece's window is looked at and asked with g_fbmu held and the piece re-checked in the
+// table: fb_placed and fb_gone take a piece out of the table under that lock before its mapping changes, and a piece enters it only after its move, so the keeper never
+// advises a range that is not the file's (the guest block is one reservation for the whole run; a window under a running swap is skipped). DM_MEM_KEEP (read once; default
+// 1 on Android; 0 off: no thread, nothing recorded). Logged every RK_LOG_S seconds when something was missing or held off; the [longframe] line has the last pass's MiB
+enum { RK_WIN = 8 << 20, RK_TICK_MS = 250, RK_SCAN = 256 << 20, RK_CALL = 1 << 20, RK_LOG_S = 5, RK_RUNS = 64 };
+static int g_rk_mb = 32, g_rk_floor = 4096;
+static _Atomic uint64_t g_rk_last = UINT64_MAX;   // bytes found missing in the last pass; UINT64_MAX while no keeper runs
+uint64_t vka_mem_keep_last(void) { return atomic_load_explicit(&g_rk_last, memory_order_relaxed); }   // vka_perf.c mtl_frame_extra ([longframe])
+typedef struct { uint64_t miss[3], asked, res, wins, held, ticks; } rkst;   // miss by kind: 0 guest (swapped), 1 shader pools, 2 texture pools
+static int rk_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("DM_MEM_KEEP"); v = e && *e ? atoi(e) > 0 : 1;
+                 const char *m = getenv("DM_MEM_KEEP_MB"), *f = getenv("DM_MEM_KEEP_FLOOR_MB");
+                 if (m && *m && atoi(m) > 0) g_rk_mb = atoi(m);
+                 if (f && *f && atoi(f) >= 0) g_rk_floor = atoi(f); }
+    return v;
+}
+static int64_t rk_avail_mb(void) { char b[4096]; rss_slurp("/proc/meminfo", b, sizeof b); const char *p = strstr(b, "MemAvailable:"); return p ? atoll(p + 13) / 1024 : -1; }
+static int fbk_kind(uint64_t off) {   // (caller holds g_fbmu) the kind of the pool whose file range holds off; 2 when not known
+    int a = 0, b = g_fbk.n - 1;
+    while (a <= b) { int m = (a + b) / 2; if (g_fbk.p[m].hi <= off) a = m + 1; else if (g_fbk.p[m].lo > off) b = m - 1; else return g_fbk.p[m].off == 1 ? 1 : 2; }
+    return 2;
+}
+static void rk_holes(uint64_t off, size_t npg, unsigned char *v) {   // pages of the file's [off, off + npg pages) with no data: not wanted (bit 0 set)
+    uint64_t end = off + (uint64_t)npg * VKFB_PG, o = off;
+    while (o < end) {
+        off_t d = lseek(g_fb_fd, (off_t)o, SEEK_DATA);
+        if (d < 0 && errno != ENXIO) return;   // (SEEK_DATA not known: every page counts)
+        uint64_t de = d < 0 || (uint64_t)d > end ? end : (uint64_t)d & ~(uint64_t)(VKFB_PG - 1);
+        for (uint64_t q = o; q < de; q += VKFB_PG) v[(q - off) / VKFB_PG] |= 1;
+        if (de >= end) return;
+        off_t h = lseek(g_fb_fd, (off_t)de, SEEK_HOLE);
+        o = h < 0 ? end : ((uint64_t)h + VKFB_PG - 1) & ~(uint64_t)(VKFB_PG - 1);
+    }
+}
+static void rk_swapped(int pm, uintptr_t lo, size_t npg, unsigned char *v) {   // pages not in memory and not swapped (untouched, a piece's, a placed map's): not wanted
+    uint64_t e[512];
+    for (size_t i = 0; i < npg; i += 512) {
+        size_t m = npg - i < 512 ? npg - i : 512, j = 0;
+        for (; j < m && (v[i + j] & 1); j++) {}
+        if (j == m) continue;   // (all in memory: no read)
+        if (pread(pm, e, m * 8, (off_t)((lo / VKFB_PG + i) * 8)) != (ssize_t)(m * 8)) { memset(v + i, 1, m); continue; }
+        for (j = 0; j < m; j++) if (!((e[j] >> 62) & 1)) v[i + j] |= 1;
+    }
+}
+static size_t rk_ask(const unsigned char *v, size_t npg, uintptr_t lo, size_t budget, int ask, uintptr_t *stop) {   // the runs, asked back unless held off; bytes missing
+    vkrk_run r[RK_RUNS]; int n;
+    size_t miss = vkrk_runs(v, npg, lo, budget, ask ? r : NULL, RK_RUNS, &n, stop);
+    for (int i = 0; ask && i < n; i++) for (uintptr_t a = r[i].lo; a < r[i].hi; a += RK_CALL) madvise((void *)a, r[i].hi - a < RK_CALL ? r[i].hi - a : RK_CALL, MADV_WILLNEED);
+    return miss;
+}
+static uint64_t rk_resident(const unsigned char *v, size_t npg) { uint64_t k = 0; for (size_t i = 0; i < npg; i++) k += v[i] & 1; return k * VKFB_PG; }
+// One window of a file-backed piece: looked at under g_fbmu with the piece still in the table (mincore and the file's data map: no storage read), and asked back after
+// the lock is released, through the file itself (posix_fadvise WILLNEED on the runs' file ranges: readahead into the page cache the mapping shares). So nothing waits for
+// storage with the lock held, the address space's lock is not taken for the read, and no mapping is named that may have changed meanwhile (a range punched since is a
+// hole: nothing is read). The first form asked with madvise under the lock from a thread at nice 19; the first run with it (Ocarina of Time, AYN Thor, while 64 MiB a second
+// were read back after a load) had one frame of 1.76 s with the game's thread waiting and no thread busy. Bytes missing (asked when ask); *stop: where the next look resumes
+static size_t rk_piece(uintptr_t lo, uintptr_t hi, size_t budget, int ask, unsigned char *v, rkst *s, uintptr_t *stop) {
+    size_t miss = 0; *stop = hi; vkrk_run r[RK_RUNS]; int n = 0; uint64_t foff = 0; uintptr_t base = lo;
+    pthread_mutex_lock(&g_fbmu);
+    int i = 0; while (i < g_fb.n && g_fb.p[i].hi <= lo) i++;
+    if (i < g_fb.n && g_fb.p[i].lo <= lo) {   // (else gone since the copy: the next pass finds the next piece)
+        vkfb_piece p = g_fb.p[i]; if (hi > p.hi) { hi = p.hi; *stop = hi; }
+        size_t npg = (hi - lo) / VKFB_PG;
+        if (!in_swap(lo, hi) && !mincore((void *)lo, hi - lo, v)) {
+            s->res += rk_resident(v, npg); foff = p.off + (lo - p.lo); rk_holes(foff, npg, v);
+            miss = vkrk_runs(v, npg, lo, budget, ask ? r : NULL, RK_RUNS, &n, stop); s->miss[fbk_kind(p.off)] += miss;
+        }
+    }
+    pthread_mutex_unlock(&g_fbmu);
+    for (int k = 0; ask && k < n; k++) posix_fadvise(g_fb_fd, (off_t)(foff + (r[k].lo - base)), (off_t)(r[k].hi - r[k].lo), POSIX_FADV_WILLNEED);
+    return miss;
+}
+static size_t rk_guest(int pm, uintptr_t lo, uintptr_t hi, size_t budget, int ask, unsigned char *v, rkst *s, uintptr_t *stop) {   // one window of the guest block
+    size_t npg = (hi - lo) / VKFB_PG; *stop = hi;
+    if (pm < 0 || in_swap(lo, hi) || mincore((void *)lo, hi - lo, v)) return 0;   // (ENOMEM: a hole in the block's maps: skipped)
+    s->res += rk_resident(v, npg); rk_swapped(pm, lo, npg, v);
+    size_t miss = rk_ask(v, npg, lo, budget, ask, stop); s->miss[0] += miss;
+    return miss;
+}
+// One pass over at most scan bytes of the regions from *cur (pm -2: the file-backed pieces); *budget: bytes left to ask; *looked: bytes looked at. Bytes missing
+static uint64_t rk_walk(const vkrk_reg *rg, int n, int pm, uintptr_t *cur, size_t scan, size_t *budget, int ask, unsigned char *v, rkst *s, size_t *looked) {
+    uint64_t tot = 0, miss = 0; size_t done = 0; for (int i = 0; i < n; i++) tot += rg[i].hi - rg[i].lo;
+    if (scan > tot) scan = (size_t)tot;   // (a pass looks at each byte once at most)
+    while (done < scan && (!ask || *budget)) {
+        uintptr_t lo, hi, stop; if (vkrk_window(rg, n, *cur, RK_WIN, &lo, &hi) < 0) break;
+        size_t m = pm == -2 ? rk_piece(lo, hi, *budget, ask, v, s, &stop) : rk_guest(pm, lo, hi, *budget, ask, v, s, &stop);
+        miss += m; if (ask) { *budget -= m; s->asked += m; }
+        s->wins++; done += stop > lo ? stop - lo : VKFB_PG; *cur = stop > lo ? stop : hi;
+    }
+    *looked = done; return miss;
+}
+static void rk_log(rkst *s, double secs, int64_t avail) {
+    if (!s->miss[0] && !s->miss[1] && !s->miss[2] && !s->held) return;
+    VLOG("resident keeper: %.1f MiB of texture pools, %.1f MiB of shader pools and %.1f MiB of swapped guest memory were found not in memory in the last %.0f s; %.1f MiB asked back in the background (%llu windows scanned, %.1f MiB resident, held off %llu of %llu passes for low memory: MemAvailable %lld MiB, floor %d MiB, DM_MEM_KEEP)",
+         s->miss[2] / 1048576.0, s->miss[1] / 1048576.0, s->miss[0] / 1048576.0, secs, s->asked / 1048576.0, (unsigned long long)s->wins, s->res / 1048576.0,
+         (unsigned long long)s->held, (unsigned long long)s->ticks, (long long)avail, g_rk_floor);
+    memset(s, 0, sizeof *s);
+}
+static void *rk_main(void *arg) {
+    (void)arg; pthread_setname_np(pthread_self(), "vk-keep");
+    // (at the process's own priority: its work is a few ms a second, and a thread at nice 19 that holds g_fbmu or the address space's lock keeps every thread that wants it waiting)
+    static unsigned char v[RK_WIN / VKFB_PG];
+    uint8_t *gb; size_t gs; void svc_guest_range(uint8_t **base, size_t *size); svc_guest_range(&gb, &gs);
+    vkrk_reg guest = {((uintptr_t)gb + VKFB_PG - 1) & ~(uintptr_t)(VKFB_PG - 1), ((uintptr_t)gb + gs) & ~(uintptr_t)(VKFB_PG - 1)};
+    int pm = gb && gs ? open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC) : -1;
+    VLOG("resident keeper (DM_MEM_KEEP): on, up to %d MiB a second asked back (DM_MEM_KEEP_MB), none while MemAvailable is under %d MiB (DM_MEM_KEEP_FLOOR_MB); file-backed pools%s",
+         g_rk_mb, g_rk_floor, pm >= 0 ? " and the guest block's swapped pages" : " only (no guest block or /proc/self/pagemap not readable)");
+    vkrk_reg *rg = NULL; int cap = 0; uintptr_t cur_f = 0, cur_g = 0; rkst s = {{0}};
+    uint64_t t_log = mono_ns(), t_mem = 0; int64_t avail = -1; size_t tick_budget = (size_t)g_rk_mb * (1u << 20) / (1000 / RK_TICK_MS);
+    for (;;) {
+        usleep(RK_TICK_MS * 1000);
+        uint64_t now = mono_ns();
+        if (now - t_mem >= 1000000000ull) { avail = rk_avail_mb(); t_mem = now; }
+        int ask = avail >= g_rk_floor;   // (MemAvailable not read: held off)
+        s.ticks++; if (!ask) s.held++;
+        pthread_mutex_lock(&g_fbmu);   // the pieces' ranges, copied (each window checks its piece again under the lock)
+        int n = g_fb.n;
+        if (n > cap) { void *q = realloc(rg, (size_t)n * sizeof *rg); if (q) { rg = q; cap = n; } }
+        if (n > cap) n = cap;
+        for (int i = 0; i < n; i++) rg[i] = (vkrk_reg){g_fb.p[i].lo, g_fb.p[i].hi};
+        pthread_mutex_unlock(&g_fbmu);
+        size_t budget = tick_budget, looked = 0, gl;
+        uint64_t miss = rk_walk(rg, n, -2, &cur_f, RK_SCAN / 2, &budget, ask, v, &s, &looked);   // the pieces first, half the pass at most; the guest block the rest
+        if (pm >= 0) miss += rk_walk(&guest, 1, pm, &cur_g, RK_SCAN - looked, &budget, ask, v, &s, &gl);
+        atomic_store_explicit(&g_rk_last, miss, memory_order_relaxed);
+        if (now - t_log >= RK_LOG_S * 1000000000ull) { rk_log(&s, (now - t_log) / 1e9, avail); t_log = now; }
+    }
+    return NULL;
+}
+static void rk_start_once(void) {
+    if (!rk_on()) { VLOG("DM_MEM_KEEP=0: no resident keeper (evicted pool and guest pages come back on the thread that touches them)"); return; }
+    pthread_t th; if (pthread_create(&th, NULL, rk_main, NULL)) { VRED("resident keeper: the thread did not start"); return; }
+    pthread_detach(th);
+}
+static void rk_start(void) { static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_once(&o, rk_start_once); }
 #endif

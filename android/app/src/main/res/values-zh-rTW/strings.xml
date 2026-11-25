@@ -1408,6 +1408,7 @@
     <string name="thor_quiet_detail">遊戲執行時讓下方螢幕保持黑屏。</string>
     <string name="thor_lower_screen_default">在下方螢幕顯示平時使用的應用程式。</string>
     <string name="building_pipelines">建置管線 · %1$s</string>
+    <string name="building_libraries">建置著色器庫 · %1$s</string>
     <string name="compiling_shaders">編譯著色器 · %1$s</string>
     <string name="prepare_generated_ready">準備完成 · 相容性未經驗證</string>
     <string name="prepare_generated_split_missing">此版本需要完整掃描著色器。請使用已匯入的傾印準備此版本。</string>

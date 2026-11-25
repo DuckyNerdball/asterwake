@@ -1444,6 +1444,7 @@
     <string name="thor_quiet_detail">اعرض شاشة سفلية سوداء أثناء اللعب.</string>
     <string name="thor_lower_screen_default">اعرض التطبيق المعتاد على الشاشة السفلية.</string>
     <string name="building_pipelines">بناء المسارات · %1$s</string>
+    <string name="building_libraries">بناء مكتبات المُظلِّلات · %1$s</string>
     <string name="compiling_shaders">ترجمة المظللات · %1$s</string>
     <string name="prepare_generated_ready">اكتمل التجهيز · لم يُتحقق من التوافق بعد</string>
     <string name="prepare_generated_split_missing">يتطلب هذا الإصدار فحصًا كاملًا للمُظلِّلات. جهّزه من التفريغ المستورد.</string>

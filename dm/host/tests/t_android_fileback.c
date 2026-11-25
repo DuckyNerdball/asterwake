@@ -53,7 +53,7 @@ int main(void) {
     for (int i = 0; i < 2000 && !atomic_load(&g_faults); i++) usleep(100);   // (the writer is held in the handler)
     vkfb_run run = {(uintptr_t)g_lo, (uintptr_t)g_lo + NP * PG};
     uint64_t copied = 0; int lost = 0;
-    int r = vkfb_to_file(fd, (uint64_t)off, (uintptr_t)g_lo, NP * PG, &run, 1, pm, &copied, &lost);
+    int r = vkfb_to_file(fd, (uint64_t)off, (uintptr_t)g_lo, NP * PG, &run, 1, pm, 0, &copied, &lost);
     CHECK(r == 0 && !lost, "to file: %d lost %d", r, lost);
     CHECK(copied == 30 * PG, "copied %llu bytes, want 30 pages (zero and untouched pages skipped)", (unsigned long long)copied);
     mprotect(g_lo, NP * PG, PROT_READ | PROT_WRITE);   // (the moved mapping is read-write already; the caller puts the range's protections back)
@@ -111,6 +111,21 @@ int main(void) {
     uint8_t *t = vkfb_mmap(NULL, PG, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); int l2 = 0;
     CHECK(vkfb_move(t, (uintptr_t)g_lo + 1, PG, &l2) < 0 && !l2 && g_lo[0] == pat(0, 0), "failed move leaves the range");
 
+    {   // keep (vka_reskeep.h vkrk_keep_at_move said there is room): nothing is dropped, so the pages that held data are in memory right after the move, with their bytes
+        enum { KP = 32 };
+        uint8_t *k = mmap(NULL, KP * PG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        for (int p = 0; p < KP; p++) for (int i = 0; i < PG; i++) k[p * PG + i] = pat(p, i);
+        int64_t ko = vkfb_alloc(fd, &next, KP * PG);
+        vkfb_run kr = {(uintptr_t)k, (uintptr_t)k + KP * PG}; uint64_t kc = 0; int kl = 0;
+        int kres = ko < 0 ? (int)ko : vkfb_to_file(fd, (uint64_t)ko, (uintptr_t)k, KP * PG, &kr, 1, pm, 1, &kc, &kl);
+        CHECK(kres == 0 && !kl && kc == KP * PG, "kept move: %d lost %d copied %llu", kres, kl, (unsigned long long)kc);
+        unsigned char v[KP]; int in = 0, ok = 1;
+        if (!mincore(k, KP * PG, v)) for (int p = 0; p < KP; p++) in += v[p] & 1;
+        for (int p = 0; p < KP && ok; p++) for (int i = 0; i < PG; i++) if (k[p * PG + i] != pat(p, i)) { ok = 0; break; }
+        CHECK(in == KP, "kept move: %d of %d pages in memory after it", in, KP);
+        CHECK(ok, "kept move: bytes after it");
+        munmap(k, KP * PG);
+    }
     // the table's cut: an edge, the middle, a cut over two pieces, the whole
     vkfb_tab u = {0}; vkfb_tab_add(&u, 0x10000, 0x20000, 0); vkfb_tab_add(&u, 0x30000, 0x40000, 0x100000);
     vkfb_piece o[4];

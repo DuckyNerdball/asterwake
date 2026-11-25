@@ -1404,6 +1404,7 @@
     <string name="thor_quiet_detail">游戏运行时让下屏保持黑屏。</string>
     <string name="thor_lower_screen_default">在下屏显示平时使用的应用。</string>
     <string name="building_pipelines">构建管线 · %1$s</string>
+    <string name="building_libraries">构建着色器库 · %1$s</string>
     <string name="compiling_shaders">编译着色器 · %1$s</string>
     <string name="prepare_generated_ready">准备完毕 · 兼容性未经验证</string>
     <string name="prepare_generated_split_missing">此版本需要完整扫描着色器。请使用已导入的转储准备此版本。</string>

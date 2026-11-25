@@ -238,8 +238,10 @@ final class Overlay {
         boolean labels = Prefs.layerLabel(ctx) != LayerStatus.LABEL_OFF;
         String warm = labels && ((pipelines >= 0 && pipelines < 100) || android.os.SystemClock.elapsedRealtime() < pipelinesUntil)
                 ? pipelineText() : null;
+        int libs = labels ? Native.psoLibsProgress() : -1;
+        String libsText = libs >= 0 ? Tx.s(R.string.building_libraries, java.text.NumberFormat.getPercentInstance().format(libs / 100.0)) : null;
         boolean pausedCompute = labels && offline != null && offline.done < offline.total;
-        if (!fps && !dot && !gpu && !cpu && !bat && !mem && warm == null && !pausedCompute && layerMessage == null) return null;
+        if (!fps && !dot && !gpu && !cpu && !bat && !mem && warm == null && libsText == null && !pausedCompute && layerMessage == null) return null;
         if (mem) askMemory();
         if (dot || cpu) readCpu();
         if (dot) { readThermal(); level = level(); note(); }
@@ -275,6 +277,7 @@ final class Overlay {
             }
         }
         if (warm != null) line(s, warm);
+        if (libsText != null) line(s, libsText);
         if (pausedCompute) line(s, Tx.s(R.string.compute_paused, offline.percent()));
         if (layerMessage != null) line(s, layerMessage);
         return s;   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read

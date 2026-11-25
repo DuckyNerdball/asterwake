@@ -1428,6 +1428,7 @@
     <string name="thor_quiet_detail">Podczas gry dolny ekran pozostaje czarny.</string>
     <string name="thor_lower_screen_default">Pokaż zwykłą aplikację na dolnym ekranie.</string>
     <string name="building_pipelines">Tworzenie potoków · %1$s</string>
+    <string name="building_libraries">Tworzenie bibliotek shaderów · %1$s</string>
     <string name="compiling_shaders">Kompilowanie shaderów · %1$s</string>
     <string name="prepare_generated_ready">Przygotowano · zgodność niesprawdzona</string>
     <string name="prepare_generated_split_missing">Ta wersja wymaga pełnego skanowania shaderów. Przygotuj ją z zaimportowanego zrzutu.</string>

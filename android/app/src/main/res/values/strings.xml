@@ -1495,6 +1495,7 @@
     <string name="thor_quiet_detail">Keep the lower display quiet while the game is open.</string>
     <string name="thor_lower_screen_default">Show the usual lower screen app.</string>
     <string name="building_pipelines">Building pipelines · %1$s</string>
+    <string name="building_libraries">Building shader libraries · %1$s</string>
     <string name="compiling_shaders">Compiling shaders · %1$s</string>
     <string name="prepare_generated_ready">Prepared · compatibility unverified</string>
     <string name="prepare_generated_split_missing">This build needs a completed shader scan. Prepare it from the imported dump.</string>

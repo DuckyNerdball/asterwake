@@ -715,7 +715,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String lang = GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
         if (lang != null) env.add(lang);
         env.addAll(Users.env(this));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
-        if (ThorProfile.tuned(this, id)) ThorProfile.addOotDefaults(env, Prefs.fullVegetation(this, id));
+        if (ThorProfile.tuned(this, id)) ThorProfile.addOotDefaults(env, Recommend.SYSTEM.equals(Prefs.driverChoice(this, id)));
         else if (ThorProfile.kirbyTuned(this, id)) ThorProfile.addKirbyDefaults(this, id, env);
         return gpuNote;
     }
@@ -925,6 +925,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             File temp = mkdirs(GpuCacheLease.cacheDirectory(files, id, runProfileKey));
             if (!takeGpuCache(GpuCacheLease.scope(getNoBackupFilesDir(), id, runProfileKey))) return;
             stats.offline = ComputeProgress.read(ComputeProgress.file(this, temp, id));
+            ThorProfile.seedOotDistances(this);   // before the Advanced rows are read below (a start that did not come through the launcher's main screen)
             if (readinessHold(id)) return;   // after the pack's own checks (a missing pack says so first), before the save is locked or anything is written
             // A .nup used where it is (PickedNup): the host gets a descriptor of it, fd:<n>/<name>, wherever it would get the file's path (DM_ROMFS, the add-on links);
             // it stays open for this process's life, and the host duplicates it for each image it opens (nup_image.h)
@@ -1225,6 +1226,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     void end() {
         ExitWatch.stopped();   // first, as before: the launcher never takes this end for an unexpected one
         backToFrontend();
+        backToHome();
         finishAndRemoveTask();   // the game's own task (taskAffinity <application ID>.game) leaves Recents with it
         endProcess();   // now, not at onDestroy: Android may hold a finishing screen's destroy until the next one is idle
     }
@@ -1251,6 +1253,20 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** A game a frontend started (FrontendLaunch): the app's task goes behind the frontend, so its stop shows the frontend, not Home */
     void backToFrontend() { if (getIntent().getBooleanExtra("frontend", false)) moveTaskToBack(true); }
+
+    /**
+     * A game Home started ends on Home's screen, started here by name before the game's task goes: the order of the tasks does not say so on a device whose second
+     * screen takes the focus when the game starts. The Thor's ThorLowerScreen then brings the game's task forward the way Recents does (AppTask.moveToFront), which
+     * puts the phone's home screen between the game's task and Home's, and Android trims Home's task (left out of Recents while the game shows,
+     * GameReturn.homeInRecents) as one behind the home screen: 0.3.51-aw39 to aw41 ended a game on the phone's home screen. ActivityManager.moveTaskToFront moves no
+     * home screen, but left the lower screen focused with no window to take a key (aw42: the first button press ended in "Input dispatching timed out"), so that
+     * call stays as it is. Home's screen is made again if its task went
+     */
+    void backToHome() {
+        if (getIntent().getBooleanExtra("frontend", false)) return;
+        try { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (RuntimeException e) { android.util.Log.w("nxnative", "Home after the game: " + e); }
+    }
 
     /**
      * The screen goes (Stop, or Android recreating the activity while the game runs, which then attaches a new one): what hostSetup registered is let go, and the
@@ -1464,6 +1480,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         for (int id : inputManager.getInputDeviceIds()) { InputDevice d = InputDevice.getDevice(id); if (gamepadLike(d)) now.add(pad(d)); }
         order.start(now);   // best first: an external controller is player 1 before a phone's own gamepad-like device (PadOrder)
         Native.motionRotation(getDisplay().getRotation());
+        // The screen was resumed before the game started (onResume then returned before lifecycle(3): the readiness check of a first start after an install comes
+        // first). Without this the host never learned it, and the first Pause > Continue left the game OutOfFocus for good (input_android.c suspend_apply gives InFocus
+        // only when resumed): Ocarina of Time, which asks for focus notifications, stopped its frames at a loading screen and waited (0.3.51-aw50, 2026-11-24)
+        if (resumedNow) Native.lifecycle(3);
         if (resumedNow && !paused) { Native.motionStart(); padMotion.resume(); }   // the screen was resumed before the game started (onResume then did nothing): the sensors start here
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)

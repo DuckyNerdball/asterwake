@@ -1412,6 +1412,7 @@
     <string name="thor_quiet_detail">Während des Spiels bleibt der untere Bildschirm schwarz.</string>
     <string name="thor_lower_screen_default">Die gewohnte App auf dem unteren Bildschirm anzeigen.</string>
     <string name="building_pipelines">Pipelines erstellen · %1$s</string>
+    <string name="building_libraries">Shader-Bibliotheken erstellen · %1$s</string>
     <string name="compiling_shaders">Shader kompilieren · %1$s</string>
     <string name="prepare_generated_ready">Vorbereitet · Kompatibilität ungeprüft</string>
     <string name="prepare_generated_split_missing">Für diese Version müssen alle Shader gescannt werden. Bereite sie aus dem importierten Dump vor.</string>

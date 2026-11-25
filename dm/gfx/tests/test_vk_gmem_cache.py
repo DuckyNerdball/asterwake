@@ -83,10 +83,11 @@ BIN = {128: lambda a, b: (a + b) & M, 130: lambda a, b: (a - b) & M, 132: lambda
        174: lambda a, b: a >= b, 175: lambda a, b: sg(a) >= sg(b), 166: lambda a, b: a or b, 167: lambda a, b: a and b, 164: lambda a, b: a == b, 165: lambda a, b: a != b}
 
 
-def run(m, table, io):
-    """main of the module run once by a small SPIR-V interpreter over the pool table (binding 0) and io (binding 2, a dict of words): (io after, physical stores)"""
+def run(m, table, io, mem=None, reads=None):
+    """main of the module run once by a small SPIR-V interpreter over the pool table (binding 0) and io (binding 2, a dict of words): (io after, physical stores).
+    mem (a dict, when given) gets what the Private and Output variables hold at the end, as ('v', id); reads (a list) every physical read as (address, bytes)"""
     res = {v['binding']: v['id'] for v in m.resources()}
-    mapvar, logvar, iovar = res[0], res[1], res[2]
+    mapvar, logvar, iovar = res[0], res.get(1), res[2]
     io, phys_stores = dict(io), {}
     glob = {i: (v[0] if len(v) == 1 else v) for i, (_, v) in m.consts.items()}
     for x in m.ins:
@@ -94,9 +95,9 @@ def run(m, table, io):
         if op in (41, 42): glob[x[2]] = op == 41   # OpConstantTrue / False
         elif op == spv.OP_CONSTANT_NULL: glob[x[2]] = (0, 0, 0, 0) if m.op(x[1]) == spv.OP_TYPE_VECTOR else 0
         elif op == spv.OP_CONSTANT_COMPOSITE: glob[x[2]] = tuple(glob[c] for c in x[3:])
-    mem = {}
+    mem = {} if mem is None else mem
     for x in m.ins:
-        if x[0] & 0xffff == spv.OP_VARIABLE and x[3] == spv.SC_PRIVATE:
+        if x[0] & 0xffff == spv.OP_VARIABLE and x[3] in (spv.SC_PRIVATE, spv.SC_OUTPUT):
             glob[x[2]] = ('v', x[2]); mem[('v', x[2])] = glob[x[4]] if len(x) > 4 else 0
         if x[0] & 0xffff == spv.OP_FUNCTION: break
     steps = [0]
@@ -134,13 +135,17 @@ def run(m, table, io):
             r = x[2]
             if op == spv.OP_LOAD:
                 p = val[x[3]]
-                val[r] = (table[p[1]] if p[0] == 'map' else io.get(p[1], 0) if p[0] == 'io' else word_at(p[1]) if p[0] == 'phys' else 0 if p[0] == 'log' else mem[p])
+                wide = p[0] == 'phys' and m.op(x[1]) == spv.OP_TYPE_VECTOR   # four words at once
+                if p[0] == 'phys' and reads is not None: reads.append((p[1], 16 if wide else 4))
+                val[r] = (tuple(word_at(p[1] + 4 * k) for k in range(4)) if wide else table[p[1]] if p[0] == 'map' else io.get(p[1], 0) if p[0] == 'io'
+                          else word_at(p[1]) if p[0] == 'phys' else 0 if p[0] == 'log' else mem.get(p, 0))
             elif op == spv.OP_ACCESS_CHAIN:
                 b = val.get(x[3])
                 if isinstance(b, tuple) and b[0] == 'phys': val[r] = b   # Word(p).v
                 elif x[3] == mapvar: val[r] = ('map', val[x[5]])
                 elif x[3] == iovar: val[r] = ('io', val[x[5]])
                 elif x[3] == logvar: val[r] = ('log', val[x[5]])
+                elif isinstance(b, tuple) and b[0] == 'v': val[r] = ('v', (b[1], val[x[4]]))   # an element of a Private array
                 else: raise AssertionError(f'interpreter: access chain into {x[3]}')
             elif op == spv.OP_FUNCTION_CALL: val[r] = call(x[3], [val[i] for i in x[4:]])
             elif op in (spv.OP_BITCAST, spv.OP_COPY_OBJECT):
@@ -160,6 +165,7 @@ def run(m, table, io):
             elif op == spv.OP_SELECT: val[r] = val[x[4]] if val[x[3]] else val[x[5]]
             elif op in (227, 241):   # the log's atomic load / or (no effect on what is read)
                 val[r] = 0
+            elif op == 151: val[r] = (val[x[3]] * val[x[4]] & M, val[x[3]] * val[x[4]] >> 32)   # OpUMulExtended
             elif op in BIN: val[r] = BIN[op](val[x[3]], val[x[4]])
             else: raise AssertionError(f'interpreter: opcode {op}')
     call(m.entry_function(), [])

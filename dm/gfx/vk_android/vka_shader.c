@@ -191,7 +191,11 @@ static int lib_load(void) {
     VLOG("shader library %s: %u shaders, %u modules, %.1f MB (chain %s, Vulkan chain %s, inputs %s; %u-lane subgroups, storage buffers at %u)", g_lib_empty ? "(none: empty, the shader layer only)" : path,
          g_lib.h->entry_count, g_lib.h->mod_count, g_lib.size / 1e6, DMSH_CHAIN, DMSH_VK_CHAIN, inputs, sg, sa ? sa : 1);
     g_lib_state = 1;
-    if (g_lib_empty) layer_map(layer_root());   // an earlier run's layer at once, not at the first present's poll (the prewarm threads take their shaders from it: vka_shader_by_key)
+    // An earlier run's layer at once, not at the first present's poll: the prewarm threads take their shaders from it (vka_shader_by_key). Until 2026-11-24 only for a
+    // pack without a library; with one, a prewarm record whose shader the layer holds was resolved before the layer was mapped (about 9 s in), counted "incompatible",
+    // marked bad and dropped at the save, and its pipeline compiled on the frame path at its first draw: Ocarina of Time's 39 seed records with a layer vertex shader on
+    // every start, among them the 22 pipelines of a first Peahat kill (4.6 s). layer_map returns at once without a layer root or file
+    layer_map(layer_root());
     const char *ck = getenv("DM_VK_SHLIB_CHECK");
     if (ck && atoi(ck)) atomic_store(&g_check_due, 1);   // (run by lib_ready without g_mu: the check makes shaders, which take it)
     return 1;
@@ -1065,7 +1069,20 @@ void mtl_prog_release(prog_t *p) {
     if (!p || !p->serial) return;
     pthread_mutex_lock(&g_mu); prent *e = pr_find(p->serial); if (e) { e->serial = ~0ull; memset(&e->ps, 0, sizeof e->ps); } pthread_mutex_unlock(&g_mu);   // a tombstone
 }
-void mtl_prog_prefetch(const prog_t *p) { (void)p; }   // modules are made at the program's first draw (vka_prog_shaders)
+// Modules are made at the program's first draw (vka_prog_shaders). With DM_VK_PSO_LIBS_AHEAD the program's stage keys are queued for its two shader libraries
+// (vka_pso.c la_main): the game's thread, inside nvnProgramSetShaders, so nothing is resolved here. A stage an NVN2 control section names compute, task or mesh (+0x56,
+// as miss_stage reads it) is not queued: those pipelines have no such libraries here
+void mtl_prog_prefetch(const prog_t *p) {
+    if (!p || !p->serial || !vka_pso_libs_ahead_on()) return;
+    uint64_t key[6]; int n = 0;
+    for (unsigned i = 0; i < p->nstage && i < 6; i++) {
+        const uint8_t *c = nvn_prog_ctl(p, i); uint8_t md[8];
+        if (c && c[0x56] >= 5 && c[0x56] <= 7) { vka_pso_libs_ahead(p->serial, NULL, 0); return; }
+        if (!nvn_prog_key_ready(p, i, md)) { vka_pso_libs_ahead(p->serial, NULL, -1); return; }   // (its code not in a pool yet: the key comes at the first draw)
+        key[n++] = vka_shlib_key(md);
+    }
+    if (n) vka_pso_libs_ahead(p->serial, key, n);
+}
 
 static int mem_read(uint64_t addr, void *out, size_t n) {
     if (vka_addr(addr, n, NULL, NULL, NULL)) { memcpy(out, (const void *)(uintptr_t)addr, n); return 1; }

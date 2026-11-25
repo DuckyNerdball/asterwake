@@ -207,6 +207,8 @@ final class Native {
     /** Whether the running game has dispatched a neural upscaler network that the Upscaler can replace (vka_draw.c nxhost_ndsr_status): 1 yes, 0 not yet, -1 this host cannot say */
     static native int ndsrStatus();
     static native int prepareProgress();
+    /** The shader libraries made ahead (vka_pso.c nxhost_pso_libs_progress): percent of the programs queued so far, -1 off or nothing waiting */
+    static native int psoLibsProgress();
     static native int sourceProgress();
     static native long[] computeCacheReport();
     /** Headless import pass: compute pipelines only, graphics need actual draw state. */

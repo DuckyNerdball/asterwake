@@ -1303,10 +1303,12 @@ def _store_class(m, defs, p):   # the storage class of the variable a pointer is
     return m.vars[p][1] if p in m.vars else None
 
 
-def _raw_load_helper(m, f, tables):
+def _raw_load_helper(m, f, tables, wide=False):
     """f's facts when it is a GlobalToStorage raw load helper of one of the pool tables (the variables in tables): two 32-bit integer parameters (the address's low
     and high words), one physical pointer read once, its value (bits unchanged) or 0 returned, nothing written but Function or Private variables, nothing called;
-    the table read as [table, 0, word] (a uint pointer of the table's storage class). Else None"""
+    the table read as [table, 0, word] (a uint pointer of the table's storage class). Else None.
+    wide: the translator's 16-byte load instead (a 128-bit global load whose four words the shader uses): the pointer is to a vector of four 32-bit words read
+    once, word 0 is returned and words 1..3 are stored to elements 0..2 of one Private array of three words ('words'), 0 returned and stored in no pool"""
     a, e = m.function_range(f)
     body = m.ins[a:e + 1]
     rty = body[0][1]
@@ -1322,7 +1324,10 @@ def _raw_load_helper(m, f, tables):
         uses = [x for x in body if ptr in x[1:] and x is not cu[0]]
         if len(uses) != 1 or uses[0][0] & 0xffff != OP_ACCESS_CHAIN or len(uses[0]) != 5 or uses[0][3] != ptr or m.consts.get(uses[0][4], (0, [1]))[1] != [0]: return None
         member = (uses[0][1], uses[0][4]); ptr = uses[0][2]; pt = m.pointee(uses[0][1])[1]
-    if (m.int_type(pt) or (0,))[0] != 32: return None
+    if wide:
+        vt = m.types.get(pt, [0])
+        if vt[0] & 0xffff != OP_TYPE_VECTOR or vt[3] != 4 or m.int_type(vt[2]) != (32, 0): return None
+    elif (m.int_type(pt) or (0,))[0] != 32: return None
     uses = [x for x in body if ptr in x[1:] and x[2:3] != [ptr]]
     if len(uses) != 1 or uses[0][0] & 0xffff != OP_LOAD or uses[0][3] != ptr: return None
     load = uses[0]
@@ -1339,12 +1344,36 @@ def _raw_load_helper(m, f, tables):
         return v
     zero = lambda v: v in m.consts and m.consts[v][1] == [0] or any(y[0] & 0xffff == OP_CONSTANT_NULL and y[2] == v for y in m.ins[:a])
     rets = [x[1] for x in body if x[0] & 0xffff == OP_RETURN_VALUE]
-    if not rets or any(bits_of(v) != load[2] and not zero(v) for v in rets) or not any(bits_of(v) == load[2] for v in rets): return None
-    return {'ret': rty, 'lo': params[0][1], 'hi': params[1][1], 'table': chains[0][3], 'tptr': tptr, 'ity': m.consts[chains[0][4]][0], 'word': pt,
-            'pptr': cu[0][1], 'member': member, 'mem': load[4:]}
+    facts = {'ret': rty, 'lo': params[0][1], 'hi': params[1][1], 'table': chains[0][3], 'tptr': tptr, 'ity': m.consts[chains[0][4]][0], 'word': pt,
+             'pptr': cu[0][1], 'member': member, 'mem': load[4:]}
+    if not wide:
+        if not rets or any(bits_of(v) != load[2] and not zero(v) for v in rets) or not any(bits_of(v) == load[2] for v in rets): return None
+        return facts
+    def word(v, k):   # v is word k of the vector read (through casts, and through a vector built of another's components)
+        x = defs.get(bits_of(v))
+        if x is None or x[0] & 0xffff != OP_COMPOSITE_EXTRACT or len(x) != 5: return False
+        y = defs.get(bits_of(x[3]))
+        if y is not None and y[0] & 0xffff == OP_COMPOSITE_CONSTRUCT and len(y) == 7: return word(y[3 + x[4]], k)
+        return bits_of(x[3]) == load[2] and x[4] == k
+    if not rets or any(not word(v, 0) and not zero(v) for v in rets) or not any(word(v, 0) for v in rets): return None
+    def three_words(v):   # a Private array of three of the vector's words
+        t = m.types[m.pointee(m.vars[v][0])[1]]
+        return m.vars[v][1] == SC_PRIVATE and t[0] & 0xffff == OP_TYPE_ARRAY and t[2] == vt[2] and m.consts.get(t[3], (0, [0]))[1] == [3]
+    arrays, kept = set(), set()
+    for x in body:
+        if x[0] & 0xffff != OP_STORE: continue
+        ch = defs.get(x[1])
+        if x[1] in m.vars and three_words(x[1]): return None   # the array written whole
+        if ch is None or ch[0] & 0xffff != OP_ACCESS_CHAIN or ch[3] not in m.vars or not three_words(ch[3]): continue
+        k = m.consts.get(ch[4], (0, [3]))[1][0] if len(ch) == 5 else 3
+        if k > 2 or not (word(x[2], k + 1) or zero(x[2])): return None
+        arrays.add(ch[3])
+        if word(x[2], k + 1): kept.add(k)
+    if len(arrays) != 1 or kept != {0, 1, 2}: return None
+    return dict(facts, words=arrays.pop())
 
 
-def cache_raw_loads(m, tables):
+def cache_raw_loads(m, tables, made=None):
     """The GlobalToStorage raw load helpers' calls (a guest global load whose address the shader read from memory: docs/reference/shaders.md, Global memory at an
     address loaded from memory) replaced by calls of one generated function per helper and run length: the pool table entry of the last access kept in six Private
     words (start, end, delta), and a run of up to four words at one base address (the translator splits a 128-bit load into four calls at +0, +4, +8, +12 of the
@@ -1355,7 +1384,8 @@ def cache_raw_loads(m, tables):
     Why: the driver inlines every call, each with the helper's branches and search loop, so a vertex shader of 253 calls became ~1,000 small blocks; Turnip's ir3
     then spilled heavily (Ocarina of Time b1f06157308e3b22: 48 registers, 1,859 + 3,832 spill instructions, 2 us a vertex against 0.03 on Qualcomm's driver). With one
     likely-taken branch a run: 77 lookups instead of 253, 2.8x faster on Turnip, 2x on Qualcomm's driver (docs/reference/shaders.md, Raw global memory loads one block
-    each on Turnip). tables: the pool table variables (reflection kind GMEM_MAP). → the number of calls replaced"""
+    each on Turnip). tables: the pool table variables (reflection kind GMEM_MAP). made (a dict, when given) gets
+    {generated function: (its words, the helper's facts)} for direct_raw_loads. → the number of calls replaced"""
     if not tables: return 0
     ent = m.entry_function()
     fns = [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION]
@@ -1425,6 +1455,7 @@ def cache_raw_loads(m, tables):
     for f, h in helpers.items():
         for n in sorted({len(c) for g, c in runs if c[0][1][3] == f}):
             gfns[f, n] = _cached_load_fn(m, h, n, caches[h['table']], f, dict(bool=bty, u32=u32, v2=v2, v4=v4, u64=u64, z4=z4, U=U))
+            if made is not None: made[gfns[f, n]] = (n, h)
     # the call sites
     done = 0
     for f in fns:
@@ -1545,6 +1576,255 @@ def _cached_load_fn(m, h, n, cache, helper, T):
     op(OP_FUNCTION_END)
     m.ins += ins
     return fid
+
+
+OP_UMUL_EXTENDED, OP_ARRAY_LENGTH, OP_TYPE_MATRIX = 151, 68, 24
+GMEM_STEPS = 13            # the table search's steps (dmsh_abi.h DMSH_GMEM_MAP_ENTRIES 8192: the first step is 4096)
+GMEM_DIRECT_SPAN = 4096    # the most bytes one shared check of direct_raw_loads covers; a failed check reads that far past the sink, and 8 KiB follow it (vka_mem.c vka_mem_sink)
+# what main may not hold for direct_raw_loads: control flow, local variables, and whatever may not run twice or lies between the calls of a run (_RUN_BREAKERS)
+_DIRECT_BREAKERS = _RUN_BREAKERS | set(range(245, 256)) | {OP_VARIABLE}   # 245..255: OpPhi, the merges, OpLabel, the branches, OpKill, the returns, OpUnreachable
+_IMAGE_MASK_AT = {87: 5, 88: 5, 89: 6, 90: 6, 91: 5, 92: 5, 93: 6, 94: 6, 95: 5, 96: 6, 97: 6, 98: 5}   # image opcode → the index of its image operands mask (a literal)
+
+
+def _clone_remap(x, remap):   # _remap_operands, with the literals of a function body's instructions left as they are (memory operands, an image operands mask, a member)
+    op = x[0] & 0xffff
+    lit = {OP_LOAD: range(4, len(x)), OP_STORE: range(3, len(x)), OP_ARRAY_LENGTH: range(4, len(x))}.get(op) or ([_IMAGE_MASK_AT[op]] if len(x) > _IMAGE_MASK_AT.get(op, 99) else [])
+    keep = [(i, x[i]) for i in lit]
+    _remap_operands(x, remap)
+    for i, v in keep: x[i] = v
+
+
+def direct_raw_loads(m, tables, runs):
+    """A vertex shader whose main is one straight block and whose raw global memory loads all take their address from pointers the game keeps in a storage buffer
+    (pointer + offset: a light-probe grid read per vertex, Ocarina of Time's models), rewritten so that the vertex path has no pool table lookup left:
+
+    - For each pointer the pool table entry holding it is found from values that are the same for every vertex of a draw: an entry already found for an earlier
+      pointer when it holds this one, else the table's 2 MiB hint as the helper tests it, else, in a block that only then runs, the helper's 13-step search written
+      straight. A driver that runs draw-constant code once a draw (Turnip's preamble) hoists all of it, the blocks included. The entry's end is taken no further
+      than the next entry's start: below that the helper's search (the last entry starting at or below an address) finds this entry for any address.
+    - main runs once as straight code in which every load checks its address against its pointer's entry with plain arithmetic (start <= address, the last byte
+      read < end, no wrap) and reads address + delta directly; a load whose check fails reads the table's sink instead, so no address outside a pool is read, and
+      clears a flag. The 16-byte loads of one record (pointer + (X + c) * S for one X and several constants c) share one check of the record's first and last byte.
+    - When the flag is clear at the end, the module's own main (unchanged, helper calls and all) runs after it and stores every output again.
+
+    So a vertex whose loads all lie in their pointers' entries gets the words the helpers read, and any other vertex gets the original code's result. main must be
+    safe to run twice: it stores to outputs only, reads no output it has not stored, reads no Private variable but the wide helper's words after a wide load, and
+    calls nothing but the raw load helpers (the wide helper, and cache_raw_loads' functions: runs). Any other module is left as it is.
+
+    Why: the driver pays the lookups per draw, not per vertex (the kept entry misses on the first words of every invocation, and the table reads behind it are
+    serial): Ocarina of Time's 40 such shaders cost 54 to 180 us a draw on Turnip whatever the vertex count, 21.8 ms of a 49 ms frame at the market; with this,
+    23 to 33 % less where a run function was there and 71 to 79 % less for the wide loads (docs/reference/shaders.md, Raw global memory loads cost a time per draw).
+    tables: the pool table variables; runs: cache_raw_loads' made. → the number of loads read directly (0: the module is unchanged)"""
+    if not tables: return 0
+    ent = m.entry_function()
+    a, b = m.function_range(ent)
+    if m.ins[a + 1][0] & 0xffff != OP_LABEL or m.ins[b - 1][0] & 0xffff != OP_RETURN: return 0
+    body = m.ins[a + 2:b - 1]
+    if any(x[0] & 0xffff in _DIRECT_BREAKERS for x in body): return 0
+    u32 = m.find_type(OP_TYPE_INT, 32, 0)
+    kind = dict(runs)   # callee → (words of a run, or 0 for the wide load; the helper's facts)
+    for f in [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION]:
+        h = f != ent and f not in runs and _raw_load_helper(m, f, tables, wide=True)
+        if h: kind[f] = (0, h)
+    defs = {x[2]: x for x in body if len(x) > 2 and (x[0] & 0xffff) not in NO_RESULT_OPS}
+    def strip(v):
+        while v in defs and defs[v][0] & 0xffff in (OP_BITCAST, OP_COPY_OBJECT): v = defs[v][3]
+        return v
+    def path(p):   # (variable, indices) of a pointer through access chains: an index is its constant's value, or (id,) when it is no constant
+        idx = ()
+        while p in defs and defs[p][0] & 0xffff in (OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN, OP_COPY_OBJECT):
+            if defs[p][0] & 0xffff != OP_COPY_OBJECT: idx = tuple(m.consts[i][1][0] if i in m.consts else (i,) for i in defs[p][4:]) + idx
+            p = defs[p][3]
+        return p, idx
+    def parts(v, idx):   # how many parts the value at a variable's path has (0: a scalar)
+        t = m.pointee(m.vars[v][0])[1]
+        for i in idx: t = m.types[t][2 + i] if m.op(t) == OP_TYPE_STRUCT else m.types[t][2]
+        x = m.types[t]; o = x[0] & 0xffff
+        return len(x) - 2 if o == OP_TYPE_STRUCT else x[3] if o in (OP_TYPE_VECTOR, OP_TYPE_MATRIX) else m.consts.get(x[3], (0, [0]))[1][0] if o == OP_TYPE_ARRAY else 0
+    def written(v, idx):   # this run of main has stored the whole of what the path names: it, or each of its parts
+        n = parts(v, idx)
+        return any(s == (v, idx[:len(s[1])]) for s in stored) or n > 0 and all(written(v, idx + (k,)) for k in range(n))
+    # main may run twice, and every call is a raw load
+    sites, stored, wide_seen, wload = [], [], set(), {}
+    for x in body:
+        op = x[0] & 0xffff
+        if op == OP_FUNCTION_CALL:
+            if x[3] not in kind or len(x) != 6: return 0
+            if not kind[x[3]][0]: wide_seen.add(kind[x[3]][1]['words'])
+            sites.append(x)
+        elif op == OP_STORE:
+            v, idx = path(x[1])
+            if m.vars.get(v, (0, None))[1] != SC_OUTPUT: return 0
+            stored.append((v, idx))
+        elif op == OP_LOAD:
+            v, idx = path(x[3])
+            sc = m.vars.get(v, (0, None))[1]
+            if sc == SC_OUTPUT and not written(v, idx): return 0   # an output read before this run of main wrote it
+            if sc == SC_PRIVATE:   # only a word the wide load before it left
+                k = idx[0] if len(idx) == 1 and isinstance(idx[0], int) else 3
+                if v not in wide_seen or k > 2 or x[1] != u32: return 0
+                wload[x[2]] = (v, k)
+    if not sites or len({kind[x[3]][1]['table'] for x in sites}) != 1: return 0
+    # each address one pointer plus an offset
+    def ptr_word(v):   # a word a storage buffer other than the pool table holds: half of a pointer the game put there
+        x = defs.get(v)
+        if x is None or x[0] & 0xffff != OP_LOAD or (m.int_type(x[1]) or (0,))[0] != 32: return False
+        var = path(x[3])[0]; t = m.vars.get(var)
+        if t is None or var in tables: return False
+        return t[1] == SC_STORAGE_BUFFER or t[1] == SC_UNIFORM and DEC_BUFFER_BLOCK in m.decos.get(m.strip_arrays(m.pointee(t[0])[1])[0], {})
+    def words_in(v, depth=4):   # the pointer words among the terms of a sum
+        v = strip(v)
+        if ptr_word(v): return [v]
+        x = defs.get(v)
+        return words_in(x[3], depth - 1) + words_in(x[4], depth - 1) if depth and x is not None and x[0] & 0xffff == OP_IADD else []
+    base = {}
+    for x in sites:
+        lo, hi = words_in(x[4]), words_in(x[5])
+        if len(lo) != 1 or len(hi) != 1: return 0
+        base[x[2]] = (lo[0], hi[0])
+    # Records: wide loads at pointer + (X + c) * S for one X and scale S and different constants c. Their addresses are A0 + (c - cmin) * S when X + cmax does not
+    # wrap, so one check of the first and the last byte serves all. A load is taken only when its address words are exactly that sum as the translator writes
+    # it (the 64-bit product, the carry into the high word)
+    def cint(v):
+        t = m.consts.get(v)
+        return t[1][0] if t and (m.int_type(t[0]) or (0,))[0] == 32 else None
+    def indexed(x, bk):   # → (X, S, c, the product's type)
+        lo, hi = defs.get(strip(x[4])), defs.get(strip(x[5]))
+        if lo is None or lo[0] & 0xffff != OP_IADD or hi is None or hi[0] & 0xffff != OP_IADD: return None
+        t = [v for v in lo[3:5] if strip(v) != bk[0]]
+        mul = defs.get(strip(t[0])) if len(t) == 1 else None
+        if mul is None or mul[0] & 0xffff != OP_IMUL: return None
+        sc, v = cint(mul[4]), strip(mul[3])
+        if sc is None or not 0 < sc <= GMEM_DIRECT_SPAN: return None
+        ad = defs.get(v); X, c = v, 0
+        if ad is not None and ad[0] & 0xffff == OP_IADD and cint(ad[4]) is not None: X, c = strip(ad[3]), cint(ad[4])
+        if c > GMEM_DIRECT_SPAN: return None
+        parts = [defs.get(strip(i)) for i in hi[3:5]]
+        sums = [p for p in parts if p is not None and p[0] & 0xffff == OP_IADD]; sels = [p for p in parts if p is not None and p[0] & 0xffff == OP_SELECT]
+        if len(sums) != 1 or len(sels) != 1: return None
+        hs = [i for i in sums[0][3:5] if strip(i) != bk[1]]
+        ex = defs.get(strip(hs[0])) if len(hs) == 1 else None
+        if ex is None or ex[0] & 0xffff != OP_COMPOSITE_EXTRACT or ex[4:] != [1]: return None
+        mx = defs.get(ex[3])
+        if mx is None or mx[0] & 0xffff != OP_UMUL_EXTENDED or strip(mx[3]) != v or cint(mx[4]) != sc or m.types[mx[1]][2:] != [u32, u32]: return None
+        lt = defs.get(sels[0][3])
+        if cint(sels[0][4]) != 1 or cint(sels[0][5]) != 0 or lt is None or lt[0] & 0xffff != OP_ULESS_THAN or strip(lt[3]) != lo[2] or strip(lt[4]) != mul[2]: return None
+        return X, sc, c, mx[1]
+    records, member = {}, {}
+    for x in sites:
+        r = not kind[x[3]][0] and indexed(x, base[x[2]])
+        if r: records.setdefault((base[x[2]], x[3], r[0], r[1], r[3]), []).append((x[2], r[2]))
+    for rk, mem in records.items():
+        cs = [c for _, c in mem]
+        if len(mem) > 1 and len(set(cs)) == len(cs) and (max(cs) - min(cs)) * rk[3] + 16 <= GMEM_DIRECT_SPAN:
+            for r, c in mem: member[r] = (rk, c, min(cs), max(cs))
+    # ---- the module fits: the straight copy of main with direct loads, then the original under `if (!ok)`
+    M32 = 0xffffffff
+    h0 = kind[sites[0][3]][1]; table, tptr, ity = h0['table'], h0['tptr'], h0['ity']
+    bty, v2, u64 = m.add_type(OP_TYPE_BOOL), m.add_type(OP_TYPE_VECTOR, u32, 2), m.add_type(OP_TYPE_INT, 64, 0)
+    U = lambda v: m.add_const(u32, v)
+    I = lambda v: m.add_const(ity, v)
+    new = []
+    def e(op, ty, *o):
+        r = m.new_id(); new.append([(3 + len(o)) << 16 | op, ty, r, *o]); return r
+    def cast(v, frm, to): return v if frm == to else e(OP_BITCAST, to, v)
+    AND = lambda p, q: e(OP_LOGICAL_AND, bty, p, q)
+    OR = lambda p, q: e(OP_LOGICAL_OR, bty, p, q)
+    sel = lambda c, p, q: e(OP_SELECT, u32, c, p, q)
+    def tab(en, w):   # word w of table entry en
+        p = e(OP_ACCESS_CHAIN, tptr, table, I(0), e(OP_IADD, ity, e(OP_IMUL, ity, en, I(8)), I(w)))
+        return cast(e(OP_LOAD, m.pointee(tptr)[1], p), m.pointee(tptr)[1], u32)
+    def le64(alo, ahi, blo, bhi): return OR(e(OP_ULESS_THAN, bty, ahi, bhi), AND(e(OP_IEQUAL_, bty, ahi, bhi), e(OP_ULESS_THAN_EQUAL, bty, alo, blo)))
+    def lt64(alo, ahi, blo, bhi): return OR(e(OP_ULESS_THAN, bty, ahi, bhi), AND(e(OP_IEQUAL_, bty, ahi, bhi), e(OP_ULESS_THAN, bty, alo, blo)))
+    def add64(lo, hi, dlo, dhi):
+        l = e(OP_IADD, u32, lo, dlo)
+        return l, e(OP_IADD, u32, e(OP_IADD, u32, hi, dhi), sel(e(OP_ULESS_THAN, bty, l, lo), U(1), U(0)))
+    def access(h, lo, hi):   # the helper's read at a physical address
+        p = e(OP_CONVERT_U_TO_PTR, h['pptr'], e(OP_BITCAST, u64, e(OP_COMPOSITE_CONSTRUCT, v2, lo, hi)))
+        if h['member']: p = e(OP_ACCESS_CHAIN, h['member'][0], p, h['member'][1])
+        return e(OP_LOAD, h['word'], p, *h['mem'])
+    def row(en):
+        # An entry's start, end and delta, its end cut back to the next entry's start: below that no later entry starts at or below an address, so the helper's
+        # search lands on this entry for every address the checks let through, whatever else the table holds
+        r = [tab(en, k) for k in range(6)]
+        last = e(OP_IEQUAL_, bty, en, U(8191)); nx = sel(last, en, e(OP_IADD, u32, en, U(1)))
+        nlo, nhi = sel(last, U(M32), tab(nx, 0)), sel(last, U(M32), tab(nx, 1))
+        cut = lt64(nlo, nhi, r[2], r[3])
+        r[2], r[3] = sel(cut, nlo, r[2]), sel(cut, nhi, r[3])
+        return r
+    remap, rows, index, cur = {}, {}, {}, [m.ins[a + 1][1]]   # cur: the label of the block the copy is in
+    def find_entry(bk):
+        blo, bhi = remap[bk[0]], remap[bk[1]]
+        en, found = U(0), None
+        for other in reversed(list(index)):   # an entry found for an earlier pointer that holds this one
+            r = rows[other]; holds = AND(le64(r[0], r[1], blo, bhi), lt64(blo, bhi, r[2], r[3]))
+            en = sel(holds, index[other], en); found = holds if found is None else OR(found, holds)
+        chunk = e(OP_BITWISE_OR, u32, e(OP_SHL_LOGICAL, u32, bhi, U(11)), e(OP_SHR_LOGICAL, u32, blo, U(21)))   # the hint: word 6 of entry (chunk & 8191)
+        hw = tab(e(OP_BITWISE_AND, u32, chunk, U(8191)), 6); eh = e(OP_BITWISE_AND, u32, hw, U(8191))
+        good = AND(AND(e(OP_INOT_EQUAL, bty, eh, U(0)), e(OP_IEQUAL_, bty, e(OP_SHR_LOGICAL, u32, hw, U(13)), chunk)), e(OP_ULESS_THAN, bty, bhi, U(256)))
+        hint = sel(good, eh, U(0))
+        en, have = (hint, good) if found is None else (sel(found, en, hint), OR(found, good))
+        blk, merge = m.new_id(), m.new_id()   # else the search, in a block that only then runs
+        new.extend([[3 << 16 | OP_SELECTION_MERGE, merge, 0], [4 << 16 | OP_BRANCH_CONDITIONAL, have, merge, blk], [2 << 16 | OP_LABEL, blk]])
+        es = U(0)
+        for s in range(GMEM_STEPS - 1, -1, -1):
+            mid = e(OP_IADD, u32, es, U(1 << s)); es = sel(le64(tab(mid, 0), tab(mid, 1), blo, bhi), mid, es)
+        new.extend([[2 << 16 | OP_BRANCH, merge], [2 << 16 | OP_LABEL, merge]])
+        i = m.new_id(); new.append([7 << 16 | OP_PHI, u32, i, en, cur[0], es, blk]); cur[0] = merge
+        index[bk] = i; rows[bk] = row(i)
+    ok, sink, words, rbase = None, None, {}, {}
+    for x in body:
+        op = x[0] & 0xffff
+        if op == OP_LOAD and x[2] in wload:
+            remap[x[2]] = words[wload[x[2]][0]][wload[x[2]][1]]; continue
+        if op != OP_FUNCTION_CALL:
+            y = list(x); _clone_remap(y, remap)
+            if op not in NO_RESULT_OPS: remap[x[2]] = y[2] = m.new_id()
+            new.append(y); continue
+        (n, h), bk = kind[x[3]], base[x[2]]
+        if sink is None: sink = (tab(U(0), 6), tab(U(0), 7))
+        if bk not in rows: find_entry(bk)
+        slo, shi, elo, ehi, dlo, dhi = rows[bk]
+        if x[2] in member:
+            rk, c, cmin, cmax = member[x[2]]; X, sc, pair = rk[2:]
+            inside = None
+            if rk not in rbase:   # the record's check, at its first load
+                span = (cmax - cmin) * sc; xc = remap.get(X, X)
+                v0 = e(OP_IADD, u32, xc, U(cmin))
+                a0 = add64(e(OP_IMUL, u32, v0, U(sc)), e(OP_COMPOSITE_EXTRACT, u32, e(OP_UMUL_EXTENDED, pair, v0, U(sc)), 1), remap[bk[0]], remap[bk[1]])
+                al = add64(*a0, U(span + 15), U(0))   # the last byte the record's loads read
+                inside = AND(AND(e(OP_ULESS_THAN_EQUAL, bty, xc, U(M32 - cmax)), le64(*a0, *al)), AND(le64(slo, shi, *a0), lt64(*al, elo, ehi)))
+                dev = add64(*a0, dlo, dhi)
+                inside = AND(inside, e(OP_ULESS_THAN_EQUAL, bty, dev[0], U(M32 - span - 15)))   # the loads' device addresses then differ in the low word only
+                rbase[rk] = (sel(inside, dev[0], sink[0]), sel(inside, dev[1], sink[1]))
+            plo, phi = rbase[rk]
+            if c != cmin: plo = e(OP_IADD, u32, plo, U((c - cmin) * sc))
+        else:
+            # the last byte read (16 of a wide load, 4 n of a run) lies in the entry too, and the load does not wrap: stricter than the wide helper, which tests
+            # the first byte only, so the direct path never reads past a pool's end; an address the helper takes and this refuses runs the original code
+            lo, hi = remap.get(x[4], x[4]), remap.get(x[5], x[5])
+            last = add64(lo, hi, U(4 * n - 1 if n else 15), U(0))
+            inside = AND(AND(le64(slo, shi, lo, hi), lt64(*last, elo, ehi)), le64(lo, hi, *last))
+            dev = add64(lo, hi, dlo, dhi)
+            plo, phi = sel(inside, dev[0], sink[0]), sel(inside, dev[1], sink[1])
+        if inside is not None: ok = inside if ok is None else AND(ok, inside)
+        if n:
+            w = [cast(access(h, *((plo, phi) if k == 0 else add64(plo, phi, U(4 * k), U(0)))), h['word'], u32) for k in range(n)]
+            remap[x[2]] = e(OP_COMPOSITE_CONSTRUCT, x[1], *w, *[U(0)] * (4 - n))
+        else:
+            v = access(h, plo, phi)
+            w = [e(OP_COMPOSITE_EXTRACT, u32, v, k) for k in range(4)]
+            remap[x[2]] = cast(w[0], u32, x[1]); words[h['words']] = w[1:]
+    slow, end = m.new_id(), m.new_id()
+    new.extend([[3 << 16 | OP_SELECTION_MERGE, end, 0], [4 << 16 | OP_BRANCH_CONDITIONAL, ok, end, slow], [2 << 16 | OP_LABEL, slow]])
+    a, b = m.function_range(ent)   # (the declarations added moved it)
+    m.ins[a + 2:b - 1] = new + body + [[2 << 16 | OP_BRANCH, end], [2 << 16 | OP_LABEL, end]]
+    deco = [[x[0], remap[x[1]], *x[2:]] for x in m.ins[:a] if x[0] & 0xffff == OP_DECORATE and x[1] in remap]   # the copy's values decorated as the original's
+    if deco:
+        at = max(k for k, x in enumerate(m.ins[:a]) if x[0] & 0xffff in (OP_DECORATE, OP_MEMBER_DECORATE)) + 1
+        m.ins[at:at] = deco
+    m.index()
+    return len(sites)
 
 
 def lower_image_offsets(m):
