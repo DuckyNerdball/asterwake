@@ -2,7 +2,17 @@
 
 An experimental fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) focused on gameplay performance, frame pacing and visual accuracy on Android. Development and device testing focus on the Snapdragon 8 Gen 2 AYN Thor with Adreno 740, using The Legend of Zelda: Ocarina of Time and Kirby Air Riders.
 
-**[Download Preview 7](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw52)** · [Install and build](ASTERWAKE.md) · [All releases](https://github.com/Link-248/asterwake/releases)
+**[Download Preview 8](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw82)** · [Install and build](ASTERWAKE.md) · [All releases](https://github.com/Link-248/asterwake/releases)
+
+## Preview 8
+
+Preview 8 ships **0.3.51-aw82**, built from the tagged source. It keeps everything in Preview 7 and adds:
+
+- **Kirby Air Riders menu lighting fixed.** The Air Ride menu bakes its lighting once per load from light-probe textures it reads through the bindless texture pool. Pool slots could still point at images that had already been released, and the first frames read probe textures that were not made yet, so the cards, the title sign or the preview came out white, cyan, grey or dark until a restart. Released slots are now rewritten, and the textures a compute pass reads through a handle table are made before the pass runs. On the Thor the menu came out correct after three fresh boots and eleven races; before, every boot broke within two races.
+- **Texture-pool handling.** A texture ID the game gives to a different texture shows the new texture at once, and a GPU-drawn image is shared with a new texture object only while it is still being drawn. These mechanisms are shared by all games; Ocarina was played in the field with no regression.
+- **Quiet logs by default.** Every log line now sits behind one switch table with log groups, and default play writes no informational log lines. Put `DM_LOG=all` in `env.txt` for the previous logs; the `logs` and `switches` control commands list and change groups and switches while a game runs.
+
+Install and update from the Asterwake release page. This build still has the upstream in-app update checker.
 
 ## Preview 7
 
