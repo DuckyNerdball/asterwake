@@ -86,7 +86,7 @@ static int g_rcl = -1; static _Atomic uint64_t g_rc_done;   // DM_VK_RC_LOG line
 int vka_origin_ll(void) { return __atomic_load_n(&g_origin_ll, __ATOMIC_RELAXED); }
 int vka_queue_origin_ll(void) { return g_queue_origin_ll; }
 int vka_depth_zero(void) { return g_depth_zero; }
-void mtl_set_origin_lower_left(int on) { if (__atomic_exchange_n(&g_origin_ll, on != 0, __ATOMIC_RELAXED) != (on != 0)) VLOG("window origin: %s", on ? "lower left (the present flips the picture)" : "upper left"); }
+void mtl_set_origin_lower_left(int on) { if (__atomic_exchange_n(&g_origin_ll, on != 0, __ATOMIC_RELAXED) != (on != 0)) VLOGQ(present, "window origin: %s", on ? "lower left (the present flips the picture)" : "upper left"); }
 void vka_rp_set_queue_origin(int on) { g_queue_origin_ll = on != 0; }
 void mtl_set_depth_zero(int on) { g_depth_zero = on != 0; }
 static void oq_stats(char *b, size_t n, double frames);   // (Occlusion queries)
@@ -131,19 +131,19 @@ void mtl_set_frame(uint64_t f) {
     int on = VKA_ENV("DM_VK_STATS", 1) != 0;
     if (on && f - f0 >= 300) {
         double n = (double)(f - f0);
-        if (f0) VLOG("replay up to frame %llu: per frame %.0f draws, %.0f render passes, %.0f clears / copies (%.0f in a pass), %.0f full barriers, %.0f inline uniform updates, %.1f submissions (%.1f parts); recording %.2f ms a frame (%.2f us a draw)",
+        if (f0) VLOGQ(perf, "replay up to frame %llu: per frame %.0f draws, %.0f render passes, %.0f clears / copies (%.0f in a pass), %.0f full barriers, %.0f inline uniform updates, %.1f submissions (%.1f parts); recording %.2f ms a frame (%.2f us a draw)",
                      (unsigned long long)f, (g_stat_draws - d0) / n, (vka_n_rp - rp0) / n, (g_stat_ops - o0) / n, (g_n_pclear - pc0) / n, (vka_n_bar - b0) / n, (g_n_ub - ub0) / n, (g_n_sub - s0) / n, (g_n_sub - s0 + g_n_chunks - ch0) / n, (g_rec_ns - r0) / n / 1e6,
                      g_stat_draws > d0 ? (g_rec_ns - r0) / 1e3 / (double)(g_stat_draws - d0) : 0.0);
-        { char pb[1024]; void vka_draw_prof(char *b, size_t n, double draws); vka_draw_prof(pb, sizeof pb, (double)(g_stat_draws - d0)); if (pb[0]) VLOG("draw path per draw (us): %s", pb);
-          vka_enc_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
-          vka_floor_stats(pb, sizeof pb); if (pb[0]) VLOG("%s", pb);
-          vka_rp_bar_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
-          vka_gbar_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
-          oq_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
-          rc_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
-          { void vka_drv_memo_stats(char *b, size_t n); vka_drv_memo_stats(pb, sizeof pb); if (pb[0]) VLOG("%s", pb); }
-          vka_memu_stats(pb, sizeof pb); if (pb[0]) VLOG("%s", pb);
-          { void vka_memu_stop_stats(char *b, size_t n, double frames); vka_memu_stop_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb); } }
+        { char pb[1024]; void vka_draw_prof(char *b, size_t n, double draws); vka_draw_prof(pb, sizeof pb, (double)(g_stat_draws - d0)); if (pb[0]) VLOGQ(perf, "draw path per draw (us): %s", pb);
+          vka_enc_stats(pb, sizeof pb, n); if (pb[0]) VLOGQ(perf, "%s", pb);
+          vka_floor_stats(pb, sizeof pb); if (pb[0]) VLOGQ(perf, "%s", pb);
+          vka_rp_bar_stats(pb, sizeof pb, n); if (pb[0]) VLOGQ(perf, "%s", pb);
+          vka_gbar_stats(pb, sizeof pb, n); if (pb[0]) VLOGQ(perf, "%s", pb);
+          oq_stats(pb, sizeof pb, n); if (pb[0]) VLOGQ(perf, "%s", pb);
+          rc_stats(pb, sizeof pb, n); if (pb[0]) VLOGQ(perf, "%s", pb);
+          { void vka_drv_memo_stats(char *b, size_t n); vka_drv_memo_stats(pb, sizeof pb); if (pb[0]) VLOGQ(perf, "%s", pb); }
+          vka_memu_stats(pb, sizeof pb); if (pb[0]) VLOGQ(perf, "%s", pb);
+          { void vka_memu_stop_stats(char *b, size_t n, double frames); vka_memu_stop_stats(pb, sizeof pb, n); if (pb[0]) VLOGQ(perf, "%s", pb); } }
         { static uint64_t fc; if (f - fc >= 1800) { vka_disp_census(f); fc = f; } }   // (every 1,800 frames)
         vka_dobj_census(f);   // DM_VK_DISP_OBJ (its own interval)
         f0 = f; d0 = g_stat_draws; rp0 = vka_n_rp; b0 = vka_n_bar; ub0 = g_n_ub; s0 = g_n_sub; r0 = g_rec_ns; o0 = g_stat_ops; pc0 = g_n_pclear; ch0 = g_n_chunks;
@@ -181,7 +181,7 @@ static int prog_unbind(vka_dstate *d, const prog_t *p) {
 void vka_rp_prog_forget(const prog_t *p) {
     int active = prog_unbind(&S.d, p) > 0, inactive = 0;
     for (int i = 0; i < g_nqs; i++) if (g_qs[i].serial != S.serial && prog_unbind(&g_qs[i].d, p)) inactive++;
-    if (active || inactive) { static unsigned n; if (!n++ || !(n & (n - 1))) VLOG("finalized program %p dropped from queue bindings (active queue %d, inactive queues %d; %u times so far)", (const void *)p, active, inactive, n); }
+    if (active || inactive) { static unsigned n; if (!n++ || !(n & (n - 1))) VLOGQ(shader, "finalized program %p dropped from queue bindings (active queue %d, inactive queues %d; %u times so far)", (const void *)p, active, inactive, n); }
 }
 
 static void post(pop o) {
@@ -239,7 +239,7 @@ static int oq_on(void) {
     VkResult r = create && vk.vkCmdBeginQuery && vk.vkCmdEndQuery && OQ.get ? create(V.dev, &ci, NULL, &OQ.pool) : VK_ERROR_FEATURE_NOT_PRESENT;
     if (r) { OQ.pool = VK_NULL_HANDLE; VRED("occlusion queries: no query pool (%d): every samples-passed report writes 1", r); return 0; }
     OQ.hreset(V.dev, OQ.pool, 0, OQ_N); atomic_store(&g_oq_ready, OQ_N);
-    VLOG("occlusion queries: counted on the GPU (%s; a ring of %d; DM_VK_OCCLUSION=0: the constant 1)", OQ.precise ? "precise counts" : "not precise: a nonzero count for any sample", OQ_N);
+    VLOGQ(draw, "occlusion queries: counted on the GPU (%s; a ring of %d; DM_VK_OCCLUSION=0: the constant 1)", OQ.precise ? "precise counts" : "not precise: a nonzero count for any sample", OQ_N);
     return g_oq = 1;
 }
 static void oq_rec(uint32_t q, uint32_t end) {
@@ -345,7 +345,7 @@ typedef struct { uint64_t sub, q; uint32_t draws, inv; } rcg_ent; static rcg_ent
 static int rcg_init(void) {   // the predicate buffer (one 32-bit result per query of the ring), once: 0 = no GPU path on this device
     if (G.tried) return G.buf != VK_NULL_HANDLE;
     G.tried = 1;
-    if (!V.cond_render || g_oq != 1) { VLOG("render conditions on the GPU: off (%s): conditions on occlusion reports in flight draw", !V.cond_render ? "the device has no VK_EXT_conditional_rendering" : "occlusion queries not counted"); return 0; }
+    if (!V.cond_render || g_oq != 1) { VLOGQ(draw, "render conditions on the GPU: off (%s): conditions on occlusion reports in flight draw", !V.cond_render ? "the device has no VK_EXT_conditional_rendering" : "occlusion queries not counted"); return 0; }
     G.begin = (PFN_vkCmdBeginConditionalRenderingEXT)vk.vkGetDeviceProcAddr(V.dev, "vkCmdBeginConditionalRenderingEXT"); G.end = (PFN_vkCmdEndConditionalRenderingEXT)vk.vkGetDeviceProcAddr(V.dev, "vkCmdEndConditionalRenderingEXT");
     G.copy = (PFN_vkCmdCopyQueryPoolResults)vk.vkGetDeviceProcAddr(V.dev, "vkCmdCopyQueryPoolResults");
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 4ull * OQ_N, .usage = VK_BUFFER_USAGE_CONDITIONAL_RENDERING_BIT_EXT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
@@ -361,7 +361,7 @@ static int rcg_init(void) {   // the predicate buffer (one 32-bit result per que
         VRED("render conditions on the GPU: no memory for the predicate buffer: conditions on occlusion reports in flight draw"); return 0;
     }
     G.map = m; g_rcg_lo = g_rcg_copied = g_oq_head;
-    VLOG("render conditions on the GPU: on (VK_EXT_conditional_rendering; a predicate buffer of %d query results%s; DM_VK_RC_GPU=0: the CPU rule)", OQ_N, host ? "" : ", not host-visible: the GPU's skips are not counted");
+    VLOGQ(draw, "render conditions on the GPU: on (VK_EXT_conditional_rendering; a predicate buffer of %d query results%s; DM_VK_RC_GPU=0: the CPU rule)", OQ_N, host ? "" : ", not host-visible: the GPU's skips are not counted");
     return 1;
 }
 typedef struct { VkCommandBuffer cb; uint32_t begin, slot, inv; } rcg_arg;
@@ -432,7 +432,7 @@ static uint64_t g_sh[NSLOT][SHN][SEGQ]; static _Atomic uint32_t g_sh_use[NSLOT][
 static void sh_save(unsigned slot);
 static int seg_ts(void) {
     if (g_seg < 0) { const char *e = getenv("DM_NVN_GPU_TS"); g_seg = e && *e ? !strcmp(e, "segment") : DM_GAME_GPU_TS_SEGMENT;
-                     VLOG("counter timestamps: %s (profile key gpu_timestamps; DM_NVN_GPU_TS=segment / submission)", g_seg ? "GPU time of their place in the submission" : "one time for the whole submission"); }
+                     VLOGQ(perf, "counter timestamps: %s (profile key gpu_timestamps; DM_NVN_GPU_TS=segment / submission)", g_seg ? "GPU time of their place in the submission" : "one time for the whole submission"); }
     return g_seg;
 }
 static uint64_t sh_get(uint32_t qi, uint32_t use, PFN_vkGetQueryPoolResults get) {   // a report's GPU time: the slot's saved results, else its query as long as the slot has not been reused
@@ -523,7 +523,7 @@ static int ts_init(void) {
     VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = NSLOT * QPS};
     if (!qf.create || !qf.reset || !qf.write || !qf.get || qf.create(V.dev, &ci, NULL, &g_qp)) { VRED("GPU time: no timestamp query pool"); return 0; }
     g_ts_ns = V.props.limits.timestampPeriod; g_ts_ok = 1;
-    VLOG("GPU time: timestamps at %.2f ns a tick", g_ts_ns);
+    VLOGQ(perf, "GPU time: timestamps at %.2f ns a tick", g_ts_ns);
     return 1;
 }
 static int crash_requested(void) { return VKA_ENV("DM_VK_CRASH_TRACE", 0); }
@@ -610,12 +610,12 @@ static void tick_sample(unsigned slot, uint64_t first_tick, uint64_t last_tick) 
     double drv = V.props.limits.timestampPeriod, pick = vktk_pick(drv, m, g_tk.upper_ns);
     if (pick == drv) {
         if (m > g_tk.upper_ns * (1 + VKTK_TOL))
-            VLOG("GPU time: the measured %.2f ns tick would make a GPU submission exceed its host elapsed time (at most %.2f ns a tick); keeping the driver's %.2f ns", m, g_tk.upper_ns, drv);
-        else VLOG("GPU time: the timestamp tick measured against the host clock is %.2f ns, as the driver's %.2f ns", m, drv);
+            VLOGQ(perf, "GPU time: the measured %.2f ns tick would make a GPU submission exceed its host elapsed time (at most %.2f ns a tick); keeping the driver's %.2f ns", m, g_tk.upper_ns, drv);
+        else VLOGQ(perf, "GPU time: the timestamp tick measured against the host clock is %.2f ns, as the driver's %.2f ns", m, drv);
         return;
     }
     int on = VKA_ENV("DM_VK_TS_TICK", 1) != 0;
-    VLOG("GPU time: the driver reports %.2f ns a timestamp tick, but against the host clock its counter advances one tick in %.2f ns (%d windows of %.0f s): its GPU times read %.0f %% %s; %s",
+    VLOGQ(perf, "GPU time: the driver reports %.2f ns a timestamp tick, but against the host clock its counter advances one tick in %.2f ns (%d windows of %.0f s): its GPU times read %.0f %% %s; %s",
          drv, m, (int)VKTK_N, VKTK_WINDOW_NS / 1e9, fabs(m / drv - 1) * 100 / (m > drv ? m / drv : 1), m > drv ? "low" : "high",
          on ? "GPU times use the measured tick from here on (DM_VK_TS_TICK=0 keeps the driver's)" : "the driver's is kept (DM_VK_TS_TICK=0)");
     if (on) { g_ts_ns = m; if (g_sqp) g_sq_ns = m; }
@@ -638,7 +638,7 @@ static void gpu_slot_done(unsigned slot) {   // the slot's fence is done: its tw
         for (uint32_t i = 0; i < np; i++) { uint64_t a = t[2 * i] > prev ? t[2 * i] : prev, b = t[2 * i + 1]; if (b > a) { busy += b - a; if (b - a > pmax) { pmax = b - a; imax = i; } } if (b > prev) prev = b; }
         // A part's GPU time is what a driver's long-command watchdog sees (the kernel ends a submission that runs too long and the device is lost): the longest ones logged
         double pms = pmax * g_ts_ns / 1e6; static double logged = 200;
-        if (pms >= logged) { logged = pms * 1.25; VLOG("GPU time: a part ran %.1f ms (part %u of %u of a submission of frame %llu; the longest so far)", pms, imax + 1, np, (unsigned long long)f); }
+        if (pms >= logged) { logged = pms * 1.25; VLOGQ(perf, "GPU time: a part ran %.1f ms (part %u of %u of a submission of frame %llu; the longest so far)", pms, imax + 1, np, (unsigned long long)f); }
         uint64_t s0 = (uint64_t)(t[0] * g_ts_ns), s1 = (uint64_t)(t[2 * np - 1] * g_ts_ns);
         atomic_fetch_add(&g_gpu[k].ns, (uint64_t)(busy * g_ts_ns)); atomic_fetch_add(&g_gpu[k].span, s1 - s0);
         if (s0 < atomic_load(&g_gpu[k].t0)) atomic_store(&g_gpu[k].t0, s0);
@@ -743,7 +743,7 @@ static void replay_nice(void) {
     if (want == cur) return;
     int nice = want ? want : orig;
     if (setpriority(PRIO_PROCESS, 0, nice)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 2) VRED("replay thread priority %d (DM_VK_REPLAY_NICE): errno %d", nice, errno); }
-    else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("replay thread %d: priority %d (was %d; DM_VK_REPLAY_NICE=%d)", t, nice, orig, want); }
+    else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOGQ(perf, "replay thread %d: priority %d (was %d; DM_VK_REPLAY_NICE=%d)", t, nice, orig, want); }
     cur = want;
 }
 // A submission cut at a GPU wait (vka_qsched.h) goes on in a submission of the replay's own once its producer has been replayed. It is still the game's one submission:
@@ -1390,6 +1390,9 @@ static void copy_bt(const p_copy_b2t *c, int to_tex) {
     VkBuffer b; VkDeviceSize o;
     vka_span s = {0}; VkDeviceSize al = asp == VK_IMAGE_ASPECT_COLOR_BIT ? (f->bpb % 4 == 0 ? f->bpb : f->bpb % 2 == 0 ? 2 * f->bpb : 4 * f->bpb) : 4;   // a whole block and a multiple of 4
     const p_copy_kept *k = to_tex ? copy_kept(c) : NULL;
+    if (to_tex && vka_picture_trace(c->r.width)) VLOG("[codec-trace] B2T frame=%llu tex=%llu mem=%p src=%#llx %dx%d pitch=%zu kept=%d ns=%llu",
+        (unsigned long long)vka_frame(), (unsigned long long)c->tex->serial, (const void *)im->mem, (unsigned long long)c->src,
+        c->r.width, c->r.height, row, k != NULL, (unsigned long long)now_ns());
     if (k) {   // the recording kept the source bytes (hle_nvn.c copy_keep), as the game reuses its staging block at once: upload them, tightly packed, from scratch memory
         size_t wb = (size_t)((c->r.width + f->bw - 1) / f->bw) * f->bpb, kr = (size_t)k->row, ki = (size_t)k->img;
         if (kr < wb || ki * (size_t)(nz - 1) + kr * (rows - 1) + wb > k->n) {
@@ -1499,7 +1502,7 @@ static int t2t_depth_draw(vka_img *s, vka_img *d, VkImageSubresourceLayers ss, V
         vk.vkCmdEndRendering(g_cb);
     }
     vka_dyn_invalidate();   // its pipeline replaced the draws' state
-    static _Atomic int n; if (!atomic_exchange(&n, 1)) VLOG("scaled depth copy drawn (format %d has no BLIT_DST): serial %llu level %u → serial %llu level %u, %ux%u", d->f.vk,
+    static _Atomic int n; if (!atomic_exchange(&n, 1)) VLOGQ(tex, "scaled depth copy drawn (format %d has no BLIT_DST): serial %llu level %u → serial %llu level %u, %ux%u", d->f.vk,
                                                             (unsigned long long)s->serial, ss.mipLevel, (unsigned long long)d->serial, ds.mipLevel, dr.extent.width, dr.extent.height);
     return 1;
 }
@@ -1587,7 +1590,7 @@ static void dlss_eval(const p_dlss *o) {
     {   // once per change: what the game hands DLSS (NGX's feature flags: 1 IsHDR, 2 MVLowRes, 4 MVJittered, 8 DepthInverted, 0x20 DoSharpening, 0x40 AutoExposure)
         static uint64_t last; uint64_t sig = (uint64_t)ct->d.format << 48 | (uint64_t)ot->d.format << 32 | o->flags;
         if (sig != last) { last = sig;
-            VLOG("DLSS stand-in: colour NVN format %#x (VkFormat %d, %s), output NVN format %#x (VkFormat %d, %s), flags %#x (%s, auto exposure %s), pre-exposure %.3f",
+            VLOGQ(draw, "DLSS stand-in: colour NVN format %#x (VkFormat %d, %s), output NVN format %#x (VkFormat %d, %s), flags %#x (%s, auto exposure %s), pre-exposure %.3f",
                  ct->d.format, s->f.vk, in_srgb ? "sRGB: read decoded" : "linear", ot->d.format, d->f.vk, enc ? "sRGB: written encoded" : "linear", o->flags,
                  o->flags & 1 ? "HDR" : "LDR", o->flags & 0x40 ? "on" : "off", o->pre_exposure); }
     }
@@ -1616,7 +1619,7 @@ static void dlss_eval(const p_dlss *o) {
     vka_barrier(g_cb);
     n++;
     if (n == 1 || (!(n & (n - 1)) && n <= 4096))
-        VLOG("DLSS stand-in (%s): %dx%d at %d,%d of %#x %ux%u → %dx%d at %d,%d of %#x %ux%u, reset %u, jitter %.3f %.3f (%llu evaluations)", fl == VK_FILTER_LINEAR ? "bilinear" : "nearest",
+        VLOGQ(draw, "DLSS stand-in (%s): %dx%d at %d,%d of %#x %ux%u → %dx%d at %d,%d of %#x %ux%u, reset %u, jitter %.3f %.3f (%llu evaluations)", fl == VK_FILTER_LINEAR ? "bilinear" : "nearest",
              iw, ih, sx, sy, ct->d.format, s->w, s->h, ow, oh, dx, dy, ot->d.format, d->w, d->h, o->reset, o->jitter[0], o->jitter[1], (unsigned long long)n);
 }
 
@@ -1759,7 +1762,7 @@ static void mdx_copy(const uint64_t *inds, int n) {
     }
     vka_barrier(g_cb);   // before the indirect reads
     if (g_mdx_scans + g_mdx_splits == 1 || (g_mdx_scans + g_mdx_splits) % 20000 == 0)
-        VLOG("indirect mesh draws: {count, first} records copied as {count, 1, 1}: %llu copies, %llu look-aheads, %llu render passes split for one", (unsigned long long)g_mdx_copies,
+        VLOGQ(draw, "indirect mesh draws: {count, first} records copied as {count, 1, 1}: %llu copies, %llu look-aheads, %llu render passes split for one", (unsigned long long)g_mdx_copies,
              (unsigned long long)g_mdx_scans, (unsigned long long)g_mdx_splits);
 }
 // The indirect mesh draws from record p on (this list, then the lists that called it) up to the next write that could change a record; the copies made
@@ -1872,7 +1875,7 @@ static void qdx_convert(const uint64_t *inds, int n) {
     qdx_phase_barrier(g_cb, 2);
     vka_dyn_invalidate();
     if (g_qdx_scans + g_qdx_splits == 1 || (g_qdx_scans + g_qdx_splits) % 20000 == 0)
-        VLOG("indirect quad draws: %llu conversions, %llu look-aheads, %llu render passes split", (unsigned long long)g_qdx_copies,
+        VLOGQ(draw, "indirect quad draws: %llu conversions, %llu look-aheads, %llu render passes split", (unsigned long long)g_qdx_copies,
              (unsigned long long)g_qdx_scans, (unsigned long long)g_qdx_splits);
 }
 static void qdx_scan(const uint8_t *p) {

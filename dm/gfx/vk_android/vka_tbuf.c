@@ -76,7 +76,7 @@ VkBufferView vka_tbuf_view(int id, int writes) {
     int slot = g_nv < NVIEW ? g_nv++ : 0;
     if (slot == 0 && g_nv == NVIEW) { for (int i = 1; i < NVIEW; i++) if (g_v[i].last < g_v[slot].last) slot = i; retire_view(g_v[slot].v); }
     g_v[slot] = (tview){buf, off, range, fmt, v, now};
-    static int noted; if (!noted++) VLOG("buffer textures: bound as texel buffers over guest memory (first: texture ID %d, %u elements, VkFormat %d)", id, t.elems, fmt);
+    static int noted; if (!noted++) VLOGQ(tex, "buffer textures: bound as texel buffers over guest memory (first: texture ID %d, %u elements, VkFormat %d)", id, t.elems, fmt);
     pthread_mutex_unlock(&g_mu);
     return v;
 }
@@ -191,7 +191,7 @@ void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
     vk.vkCmdCopyBufferToImage(cb, buf, x->img, VK_IMAGE_LAYOUT_GENERAL, nr, rg);
     vka_barrier(cb);   // the copy before the reads
     x->copied_frame = fr; x->dirty = 0; x->last = fr;
-    static int noted; if (!noted++) VLOG("buffer textures: read as %s images, copied from guest memory on the GPU at their first use in a frame and after GPU writes (first: texture ID %d, %u elements, VkFormat %d)",
+    static int noted; if (!noted++) VLOGQ(tex, "buffer textures: read as %s images, copied from guest memory on the GPU at their first use in a frame and after GPU writes (first: texture ID %d, %u elements, VkFormat %d)",
                                          is2d ? "2D (16384-texel rows)" : "1D", id, t.elems, t.f.vk);
     pthread_mutex_unlock(&g_mu);
 }

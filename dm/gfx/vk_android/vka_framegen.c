@@ -40,11 +40,11 @@ void nxhost_framegen_set(int on, int multiplier, int target_rate, int flow_pct) 
     atomic_store(&g_target, target_rate < 0 ? 0 : target_rate);
     atomic_store(&g_flow, flow_pct <= 0 ? 0 : flow_pct < 25 ? 25 : flow_pct > 100 ? 100 : flow_pct);
     atomic_store(&g_on, on ? 1 : 0);
-    VLOG("frame generation: %s, x%d, target %d fps, flow %d%%", on ? "on" : "off", atomic_load(&g_mult), atomic_load(&g_target), atomic_load(&g_flow));
+    VLOGQ(present, "frame generation: %s, x%d, target %d fps, flow %d%%", on ? "on" : "off", atomic_load(&g_mult), atomic_load(&g_target), atomic_load(&g_flow));
 }
 void nxhost_framegen_quality(int quality) {
     settings_init();
-    if (atomic_exchange(&g_quality, quality != 0) != (quality != 0)) VLOG("frame generation: %s shaders", quality ? "quality" : "performance");
+    if (atomic_exchange(&g_quality, quality != 0) != (quality != 0)) VLOGQ(present, "frame generation: %s shaders", quality ? "quality" : "performance");
 }
 
 int nxhost_framegen_status(char *buf, int n) {
@@ -105,7 +105,7 @@ static int load(void) {
     uint64_t t0 = now_ns();
     int r = lsfg_dll_load(path, &F.mods);
     if (r) { char b[200]; snprintf(b, sizeof b, "%s: %s", path, lsfg_status_name(r)); unavailable("%s", b); return 0; }
-    VLOG("frame generation: %d shaders from %s (%.1f ms)%s", F.mods.n, path, (now_ns() - t0) / 1e6, F.mods.quality ? ", with the quality set" : ", no quality set in this DLL");
+    VLOGQ(present, "frame generation: %d shaders from %s (%.1f ms)%s", F.mods.n, path, (now_ns() - t0) / 1e6, F.mods.quality ? ", with the quality set" : ", no quality set in this DLL");
     F.state = 1;
     return 1;
 }
@@ -223,7 +223,7 @@ static int rebuild_now(VkExtent2D e, int flow, size_t gens, int quality) {
     if (!F.chain) { teardown(); return 0; }
     F.ext = e; F.flow = flow; F.gens = gens; F.quality = quality; F.cgen++;
     { VkExtent2D pe; lsfg_chain_probe(F.chain, &pe); probe_make(pe); }   // (without it the still-picture check is off)
-    VLOG("frame generation: chain for %ux%u, %s shaders, up to %zu generated frames, made in %.1f ms", e.width, e.height, quality ? "quality" : "performance", gens, (now_ns() - t0) / 1e6);
+    VLOGQ(present, "frame generation: chain for %ux%u, %s shaders, up to %zu generated frames, made in %.1f ms", e.width, e.height, quality ? "quality" : "performance", gens, (now_ns() - t0) / 1e6);
     return 1;
 }
 
@@ -240,7 +240,7 @@ static int gputime_ok(void) {
     T.write = (PFN_vkCmdWriteTimestamp)vk.vkGetDeviceProcAddr(V.dev, "vkCmdWriteTimestamp");
     T.get = (PFN_vkGetQueryPoolResults)vk.vkGetDeviceProcAddr(V.dev, "vkGetQueryPoolResults");
     VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * NFG};
-    if (!create || !T.reset || !T.write || !T.get || V.props.limits.timestampPeriod <= 0 || create(V.dev, &ci, NULL, &T.qp)) { VLOG("frame generation: no GPU timestamps"); return 0; }
+    if (!create || !T.reset || !T.write || !T.get || V.props.limits.timestampPeriod <= 0 || create(V.dev, &ci, NULL, &T.qp)) { VLOGQ(present, "frame generation: no GPU timestamps"); return 0; }
     double vka_ts_tick_ns(void); T.tick = vka_ts_tick_ns();   // (the tick measured against the host clock where the driver's period is off: vka_exec.c)
     if (!(T.tick > 0)) T.tick = V.props.limits.timestampPeriod;
     T.ok = 1;
@@ -256,7 +256,7 @@ static void gputime_take(unsigned k) {   // slot k's fence is signalled
     if (F.fr[k].ng && F.fr[k].flow == F.flow) { F.fg_ms = F.fg_ms > 0 ? F.fg_ms + (ms - F.fg_ms) * 0.1 : ms; F.fg_at = mono_s(); }   // (autoflow: this chain's frames that generated)
     TA.n++; TA.sum += ms; TA.ng += (double)F.fr[k].ng; if (ms > TA.max) TA.max = ms;
     if (TA.n == 600) {
-        VLOG("frame generation: GPU %.2f ms a game frame on average (%.2f at most), %.2f generated frames a game frame, %s order, %s shaders, %ux%u flow %d%%; %u game frames "
+        VLOGQ(present, "frame generation: GPU %.2f ms a game frame on average (%.2f at most), %.2f generated frames a game frame, %s order, %s shaders, %ux%u flow %d%%; %u game frames "
              "not generated meanwhile for a still picture", TA.sum / TA.n, TA.max, TA.ng / TA.n, TA.serial ? "serial (DM_LSFG_SCHED=0)" : "wavefront",
              F.quality ? "quality" : "performance", F.ext.width, F.ext.height, F.flow, F.still_frames);
         int s = TA.serial; unsigned cg = TA.cgen; memset(&TA, 0, sizeof TA); TA.serial = s; TA.cgen = cg; F.still_frames = 0;
@@ -332,7 +332,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     if (vka_hung()) return 0;
     int on = atomic_load(&g_on) > 0, mult = atomic_load(&g_mult), target = atomic_load(&g_target), flow = atomic_load(&g_flow);
     if (!on) {
-        if (F.chain) { teardown(); VLOG("frame generation off"); }
+        if (F.chain) { teardown(); VLOGQ(present, "frame generation off"); }
         if (F.state >= 0) { atomic_store(&g_state, 0); reason("%s", "off"); }
         vka_fps_fg(F.state < 0 ? -1 : 0, 1);
         return 0;
@@ -367,7 +367,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
                   (unsigned long long)serial, format, wv, im->f.vk, (unsigned long long)im->serial);
         vka_tex_drop(im); F.warm_streak = 0; atomic_store(&g_state, 2); vka_fps_fg(2, 1); return 0;
     }
-    if (wv) { static int told; if (!told++) VLOG("frame generation: window texture serial %llu (NVN format %#x, VkFormat %d) shares an image of VkFormat %d (owner serial %llu): copied in its own format",
+    if (wv) { static int told; if (!told++) VLOGQ(present, "frame generation: window texture serial %llu (NVN format %#x, VkFormat %d) shares an image of VkFormat %d (owner serial %llu): copied in its own format",
                                                 (unsigned long long)serial, format, wv, im->f.vk, (unsigned long long)im->serial); }
     VkExtent2D e = {(uint32_t)cw, (uint32_t)ch};
     // The chain no larger than the picture on screen (DM_LSFG_FIT=0: the crop's size as before, live). A picture shown smaller than its crop (a 3840x2160 window texture
@@ -400,7 +400,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
             if (dir != F.af_dir) { F.af_dir = dir; F.af_since = tnow; }
             else if (dir && tnow - F.af_since >= (dir < 0 ? 2.0 : 10.0)) {
                 int nf = dir < 0 ? lo : hi;
-                VLOG("frame generation: flow %d%% -> %d%% (autoflow: GPU %.2f ms a game frame, %.0f%% of the %.1f ms game frame interval, DM_LSFG_AUTOFLOW=%d%%; the setting is %d%%)",
+                VLOGQ(present, "frame generation: flow %d%% -> %d%% (autoflow: GPU %.2f ms a game frame, %.0f%% of the %.1f ms game frame interval, DM_LSFG_AUTOFLOW=%d%%; the setting is %d%%)",
                      F.auto_flow, nf, F.fg_ms, share, F.pacer.smoothed_interval * 1e3, budget, user);
                 F.auto_flow = nf; F.af_dir = 0; F.fg_ms = 0;
             }
@@ -533,9 +533,9 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         snprintf(last_idle, sizeof last_idle, "%s", idle);
         char why[96]; snprintf(why, sizeof why, "on, the display runs at %.0f Hz: no refresh left for a generated frame", rns ? 1e9 / (double)rns : 0.0);
         reason("%s", st2 == 1 ? "generating" : still ? "on, the picture is still: nothing to generate" : capped ? why : idle);
-        { static double last; if (st2 == 2 && still && tnow - last >= 10.0) { last = tnow; VLOG("frame generation: the picture is still (%u identical game frames): not generating until it changes (at most a line in 10 s)", F.still + 1); } }
-        static int ncap; if (st2 == 2 && capped && ncap++ < 4) VLOG("frame generation: not generating, %s (game frame period %.1f ms, measured %.1f ms)", why + 4, period * 1e3, F.pacer.smoothed_interval * 1e3);
-        static int logged; if (st2 == 1 && !logged) { logged = 1; VLOG("frame generation: first %zu generated frame(s), game frame interval %.1f ms", ng, interval * 1e3); }
+        { static double last; if (st2 == 2 && still && tnow - last >= 10.0) { last = tnow; VLOGQ(present, "frame generation: the picture is still (%u identical game frames): not generating until it changes (at most a line in 10 s)", F.still + 1); } }
+        static int ncap; if (st2 == 2 && capped && ncap++ < 4) VLOGQ(present, "frame generation: not generating, %s (game frame period %.1f ms, measured %.1f ms)", why + 4, period * 1e3, F.pacer.smoothed_interval * 1e3);
+        static int logged; if (st2 == 1 && !logged) { logged = 1; VLOGQ(present, "frame generation: first %zu generated frame(s), game frame interval %.1f ms", ng, interval * 1e3); }
     }
     was_capped = st2 == 2 && capped; was_still = st2 == 2 && still;
     vka_fps_fg(st2, (int)ng + 1);

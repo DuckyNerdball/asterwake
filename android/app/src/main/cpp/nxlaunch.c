@@ -121,6 +121,17 @@ static int log_open(const char *path) {
     pthread_t t; if (!pthread_create(&t, NULL, logcat_tail, NULL)) pthread_detach(t);
     return 0;
 }
+// Log group "launch" (dm/host/dm.h "Log groups"; this file does not include dm.h, so the check is its own, with dm.h's rule on Android): the start-up notes below print
+// only while DM_LOG names launch or all. Failures and "[nxlaunch] build " (ExitWatch.java) always print
+static int launch_log_on(void) {
+    const char *s = getenv("DM_LOG");
+    for (const char *p = s ? s : ""; *p;) {
+        size_t n = strcspn(p, ", ");
+        if ((n == 6 && !strncmp(p, "launch", 6)) || (n == 3 && !strncmp(p, "all", 3))) return 1;
+        p += n; while (*p == ',' || *p == ' ') p++;
+    }
+    return 0;
+}
 
 // ---- The run's exit record (ExitWatch.java): the launcher wrote "state=running" before the start; how the process ends is appended here, so the launcher can tell
 // the player what happened. A native crash or an abort appends "state=native" from a signal handler installed before the host's own (crash.c on_crash prints the
@@ -168,7 +179,7 @@ static void exit_record_install(const char *path) {
     struct sigaction sa = {.sa_sigaction = on_exit_signal, .sa_flags = SA_SIGINFO | SA_ONSTACK};
     sigemptyset(&sa.sa_mask);
     for (size_t i = 0; i < sizeof g_exit_sigs / sizeof *g_exit_sigs; i++) sigaction(g_exit_sigs[i], &sa, &g_exit_prev[g_exit_sigs[i]]);
-    fprintf(stderr, "[nxlaunch] exit record: %s\n", path);
+    if (launch_log_on()) fprintf(stderr, "[nxlaunch] exit record: %s\n", path);
 }
 // DM_TEST_CRASH=native (the test app only: the launcher drops the line in the play app and the release): a fault on a thread of its own 10 s after the start, to try the
 // crash path and the launcher's notice
@@ -185,9 +196,9 @@ static struct { int argc; char **argv; } g_run;
 static _Atomic int g_started;
 static void *host_thread(void *p) {
     (void)p; prctl(PR_SET_NAME, "nxhost");
-    fprintf(stderr, "[nxlaunch] nxhost_main starts on its own thread (%u MiB stack)\n", HOST_STACK >> 20);
+    if (launch_log_on()) fprintf(stderr, "[nxlaunch] nxhost_main starts on its own thread (%u MiB stack)\n", HOST_STACK >> 20);
     int rc = nxhost_main(g_run.argc, g_run.argv);
-    fprintf(stderr, "[nxlaunch] nxhost_main returned %d: the game ended\n", rc);
+    if (rc || launch_log_on()) fprintf(stderr, "[nxlaunch] nxhost_main returned %d: the game ended\n", rc);
     { char b[48]; size_t n = rec_str(b, 0, "state=host_exit\nrc="); if (rc < 0) { b[n++] = '-'; n = rec_num(b, n, (unsigned long long)-(long long)rc, 0); } else n = rec_num(b, n, (unsigned)rc, 0); b[n++] = '\n'; exit_append(b, n); }
     struct timespec ts = {0, 300000000}; nanosleep(&ts, NULL);   // logcat_tail's last lines
     _exit(rc);   // the host cannot be started twice in one process: the game process ends with it
@@ -317,11 +328,12 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
     for (jsize i = 0, n = (*env)->GetArrayLength(env, envs); i < n; i++) {   // the build first: every log says which build it came from
         char *kv = jstr(env, (jstring)(*env)->GetObjectArrayElement(env, envs, i));
         if (!strncmp(kv, "NX_BUILD_TAG=", 13)) fprintf(stderr, "[nxlaunch] build %s\n", kv + 13);
+        else if (!strncmp(kv, "DM_LOG=", 7)) setenv("DM_LOG", kv + 7, 1);   // before the env lines below, which launch_log_on gates
         free(kv);
     }
     for (jsize i = 0, n = (*env)->GetArrayLength(env, envs); i < n; i++) {
         char *kv = jstr(env, (jstring)(*env)->GetObjectArrayElement(env, envs, i)); char *eq = strchr(kv, '=');
-        if (eq) { *eq = 0; setenv(kv, eq + 1, 1); fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
+        if (eq) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
         free(kv);
     }
     pthread_mutex_lock(&g_win_mu);
@@ -493,7 +505,7 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_selftestEnv(JNIEnv *env,
     for (jsize i = 0, n = envs ? (*env)->GetArrayLength(env, envs) : 0; i < n; i++) {
         jstring s = (jstring)(*env)->GetObjectArrayElement(env, envs, i);
         char *kv = jstr(env, s); char *eq = strchr(kv, '=');
-        if (eq && eq > kv) { *eq = 0; setenv(kv, eq + 1, 1); fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
+        if (eq && eq > kv) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
         free(kv); (*env)->DeleteLocalRef(env, s);
     }
 }
@@ -569,7 +581,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k == top) CPU_SET(c, &fast); else if (k * 4 >= top * 3) CPU_SET(c, &mid); }
         if (!CPU_COUNT(&mid)) mid = fast;
         ready = 1;
-        fprintf(stderr, "[nxlaunch] thread placement: the replay thread on %d core(s) at %ld MHz, the encoder and the game on %d%s\n",
+        if (launch_log_on()) fprintf(stderr, "[nxlaunch] thread placement: the replay thread on %d core(s) at %ld MHz, the encoder and the game on %d%s\n",
                 CPU_COUNT(&fast), top / 1000, CPU_COUNT(&mid), CPU_EQUAL(&mid, &fast) ? " (the same: no middle cluster)" : "");
     }
     DIR *d = opendir("/proc/self/task"); if (!d) return 0;

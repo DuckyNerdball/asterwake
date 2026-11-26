@@ -47,6 +47,7 @@ static struct { int n, dead; vka_pck_ent *ent; } g_pck;
 static struct { int dev; struct { uint32_t vendorID, deviceID; unsigned char pipelineCacheUUID[16]; } props; } V = {.dev = 1};
 static void note(const char *format, ...) { (void)format; }
 #define VLOG note
+#define VLOGQ(g, ...) note(__VA_ARGS__)
 #define VRED note
 static uint64_t now_ns(void) { return ++clock_ns; }
 static int vka_hung(void) { return lost; }
@@ -171,6 +172,7 @@ class CacheLoss(unittest.TestCase):
 #define VKA_PCACHE_GEN "test"
 static void note(const char *format, ...) { (void)format; }
 #define VLOG note
+#define VLOGQ(g, ...) note(__VA_ARGS__)
 #define VRED note
 static int vka_fp_guest(void) { return 0; }
 static const char *vka_driver_tag(void) { return ""; }

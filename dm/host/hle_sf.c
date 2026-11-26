@@ -38,7 +38,7 @@ static uint32_t sf_new(const char *name, int domain, sf_answer answer) {
 }
 
 // A host session the host hands out itself, not through sm: answered like the served services
-uint32_t dm_sf_host_session(const char *name) { uint32_t h = sf_new(name, 0, NULL); LOG("sf: %s → host session %#x (every request succeeds with zeroed output)", name, h); return h; }
+uint32_t dm_sf_host_session(const char *name) { uint32_t h = sf_new(name, 0, NULL); LOGQ(hle, "sf: %s → host session %#x (every request succeeds with zeroed output)", name, h); return h; }
 
 // The Switch 2's camera (a USB camera, for GameChat's video). nn::camera::sdk::CreateCameraContext asks the graphics system's user session (gsv) for a session to the camera service and
 // gives it to the caller as a UniqueNativeHandle (a 32-bit handle; SDK 22.2.0 sdk+0x2c42c0 writes it), with 0x3af3 when the SDK has no gsv session, which the host never opens. The game then
@@ -53,7 +53,7 @@ uint32_t dm_sf_host_session(const char *name) { uint32_t h = sf_new(name, 0, NUL
 static Result camera_answer(unsigned cmd, uint32_t *copy) {
     if (cmd == 3 || cmd == 4) return RES_OK;
     if (cmd == 21) { *copy = hle_new_event(NULL); return RES_OK; }
-    if (cmd != 29) { static int once; if (!once++) LOG("sf: camera command %u answered 0x7c4 (no camera device)", cmd); }
+    if (cmd != 29) { static int once; if (!once++) LOGQ(hle, "sf: camera command %u answered 0x7c4 (no camera device)", cmd); }
     return 0x7c4u;
 }
 // The camera module takes the applet's camera resource before it opens a device (nn::applet::BeginUsingCameraResource read a null service object at sdk+0x1dfeb4): the host runs the only
@@ -64,7 +64,7 @@ HLE_FORCE("_ZN2nn6applet24BeginUsingCameraResourceEv", "applet camera resource: 
 HLE_FORCE("_ZN2nn6applet22EndUsingCameraResourceEv", "applet camera resource released", Result, h_applet_CamEnd, void) { return RES_OK; }
 HLE_FORCE("_ZN2nn6camera3sdk19CreateCameraContextEPNS_5gsdrv18UniqueNativeHandleE", "camera context (a camera service session through gsv) → a host session with no camera", Result, h_cam_Context,
           uint32_t *out) {
-    *out = sf_new("camera", 0, camera_answer); LOG("sf: camera context → host session %#x (no camera)", *out); return RES_OK;
+    *out = sf_new("camera", 0, camera_answer); LOGQ(hle, "sf: camera context → host session %#x (no camera)", *out); return RES_OK;
 }
 
 HLE_FORCE("_ZN2nn2sf4hipc31InitializeHipcServiceResolutionEv", "service name resolution (connects to sm); the host resolves the names it serves itself", Result, h_sf_InitRes, void) { return RES_OK; }
@@ -72,7 +72,7 @@ HLE_FORCE("_ZN2nn2sf4hipc29FinalizeHipcServiceResolutionEv", "service name resol
 HLE_FORCE("_ZN2nn2sf4hipc20ConnectToHipcServiceEPNS_3svc6HandleEPKc", "connect to a service through sm → a host session for the services the host serves", Result, h_sf_Connect,
           uint32_t *out, const char *name) {
     for (size_t k = 0; k < sizeof sf_served / sizeof *sf_served; k++)
-        if (!strncmp(name, sf_served[k], 8)) { *out = sf_new(sf_served[k], 0, NULL); LOG("sf: %s → host session %#x (every request succeeds with zeroed output)", sf_served[k], *out); return RES_OK; }
+        if (!strncmp(name, sf_served[k], 8)) { *out = sf_new(sf_served[k], 0, NULL); LOGQ(hle, "sf: %s → host session %#x (every request succeeds with zeroed output)", sf_served[k], *out); return RES_OK; }
     LOG("[RED] sf: the game connects to service %.8s itself, which the host does not serve", name);
     return 0xe15u;   // sm ResultNotRegistered
 }
@@ -125,7 +125,7 @@ HLE_FORCE("_ZN2nn2sf4hipc15SendSyncRequestENS_3svc6HandleEPvm", "send a request 
     unsigned key = (obj & 0xff) << 16 | (cmd & 0xffff);   // log each object / command once
     pthread_mutex_lock(&g_sf_mu); int first = g_sf[i].seen != key; g_sf[i].seen = key; pthread_mutex_unlock(&g_sf_mu);
     uint32_t copy = 0; Result res = g_sf[i].answer ? g_sf[i].answer(cmd & 0xffff, &copy) : RES_OK;
-    if (first || trace) LOG("sf: %s object %u command %u (%u data words in): %s%s", g_sf[i].name, obj, cmd, ndw, res ? "fails" : "success, zeroed output", copy ? ", a copied handle" : "");
+    if ((first && LOG_ON(hle)) || trace) LOG("sf: %s object %u command %u (%u data words in): %s%s", g_sf[i].name, obj, cmd, ndw, res ? "fails" : "success, zeroed output", copy ? ", a copied handle" : "");
     // The response: no descriptors. Without a handle there is no special header, so the data words start at +8; a copied handle takes a special header (its copy count) and the handle,
     // so they start at +0x10. The CMIF part starts at +0x10 either way (16-byte aligned); everything after the headers up to the buffer's end reads as zero
     size_t end = size < 0x1000 ? size : 0x1000, dw = copy ? 0x10 : 8;

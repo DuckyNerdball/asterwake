@@ -59,7 +59,7 @@ static void users_load(void) {
     }
     if (g_nusers > 1 || e) {
         char h[33]; uid_hex(&g_users[g_def].uid, h);
-        LOG("account: %d user(s), the game starts with %s (%s)", g_nusers, g_users[g_def].name, h);
+        LOGQ(hle, "account: %d user(s), the game starts with %s (%s)", g_nusers, g_users[g_def].name, h);
     }
 }
 static void users(void) { pthread_once(&g_users_once, users_load); }
@@ -102,16 +102,16 @@ HLE_FORCE("_ZN2nn7account16ShowUserSelectorEPNS0_3UidERKNS0_21UserSelectionSetti
         for (int j = 0; settings && j < 8; j++) if ((inv[j].v[0] | inv[j].v[1]) && uid_eq(&inv[j], &g_users[k].uid)) offered[k] = 0;
         if (offered[k]) { nof++; last = k; }
     }
-    if (!nof) { LOG("account: user selector: every user is on the game's list of users not to offer: cancelled"); return RES_ACC_CANCELLED; }
+    if (!nof) { LOGQ(hle, "account: user selector: every user is on the game's list of users not to offer: cancelled"); return RES_ACC_CANCELLED; }
     int pick;
     if (g_nusers == 1 || (nof == 1 && settings && s[0x80])) pick = last;   // one user (as before), or one to offer with skipping allowed
     else {
         const char *names[USERS_MAX]; for (int k = 0; k < g_nusers; k++) names[k] = g_users[k].name;
         pick = front_user_select(names, offered, g_nusers, g_def);
         if (pick == -2) pick = offered[g_def] ? g_def : last;   // no picker: the preselected user, else one the game offers
-        if (pick < 0 || pick >= g_nusers || !offered[pick]) { LOG("account: user selector cancelled"); return RES_ACC_CANCELLED; }
+        if (pick < 0 || pick >= g_nusers || !offered[pick]) { LOGQ(hle, "account: user selector cancelled"); return RES_ACC_CANCELLED; }
     }
-    LOG("account: user selector: %s (%d of %d offered)", g_users[pick].name, nof, g_nusers);
+    LOGQ(hle, "account: user selector: %s (%d of %d offered)", g_users[pick].name, nof, g_nusers);
     *out = g_users[pick].uid; return RES_OK;
 }
 // Take the users the system opened on the application's behalf (Mario 1.2.1 asks this first and falls back to TryOpenPreselectedUser on 0; the game only reads the count, not the return value):

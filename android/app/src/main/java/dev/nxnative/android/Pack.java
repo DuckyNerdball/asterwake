@@ -163,7 +163,7 @@ final class Pack {
                 shaderUpdateOptional(dir, titleId, gameEnv));
     }
 
-    /** This APK's library is missing and the older one the game plays was declined by this version's sample (ShaderLibs.sampleDeclined): its shaders differ, so the update is offered (never started by itself) */
+    /** The current library is missing and this version's sample declined the older library the game plays. This takes priority over the ordinary layer row on the game page. */
     static boolean shadersKnownStale(File dir, String titleId) {
         return libraryOf(dir) == null && ShaderLibs.sampleDeclined(dir, playableLibrary(dir, titleId), BuildConfig.NX_DMSH_VK_CHAIN);
     }

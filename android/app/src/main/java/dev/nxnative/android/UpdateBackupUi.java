@@ -81,7 +81,7 @@ final class UpdateBackupUi {
                 StringBuilder list = new StringBuilder();
                 for (UpdateBackup.Result r : blocked)
                     list.append(list.length() > 0 ? "\n" : "").append(Tx.s(UpdateBackup.IN_APP.equals(r.detail) ? R.string.settings_update_reason_in_app : R.string.settings_update_reason_no_access, label(r.item)));
-                for (UpdateBackup.Result r : blocked) Log.i(TAG, "save backup before the update refused (" + r.detail + "): " + r.item.save);
+                for (UpdateBackup.Result r : blocked) Logs.i(TAG, "save backup before the update refused (" + r.detail + "): " + r.item.save);
                 PadFocus.Builder b = new PadFocus.Builder(a);
                 b.setTitle(Tx.s(R.string.settings_update_no_backup_title)).setMessage(Tx.s(R.string.settings_update_no_backup_message, list.toString()))
                         .setNegativeButton(Tx.s(R.string.common_cancel), (d, w) -> cancel.run())
@@ -120,7 +120,7 @@ final class UpdateBackupUi {
                 bar.setProgress(k);
                 if (it != null) st.setText(Tx.s(R.string.settings_update_backing_up_game, label(it), k + 1, n));
             }));
-            for (UpdateBackup.Result r : res) Log.i(TAG, "save backup before the update: " + r.outcome + " " + r.item.save + (r.detail != null ? " (" + r.detail + ")" : ""));
+            for (UpdateBackup.Result r : res) Logs.i(TAG, "save backup before the update: " + r.outcome + " " + r.item.save + (r.detail != null ? " (" + r.detail + ")" : ""));
             UI.post(() -> {
                 if (d.isShowing()) d.dismiss();
                 if (gone(a)) return;

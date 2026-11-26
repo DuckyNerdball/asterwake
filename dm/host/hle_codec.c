@@ -35,7 +35,7 @@ static void opus_tick(void) {
              smp = atomic_exchange(&g_op_samples, 0), rs = atomic_exchange(&g_op_resets, 0), fi = atomic_exchange(&g_op_fins, 0), in = atomic_exchange(&g_op_inits, 0);
     int pk = atomic_exchange(&g_op_peak, 0), io = atomic_exchange(&g_op_io_peak, 0);
     if (!(dec | fail | enq | rs | fi | in)) return;
-    LOG("[codec] Opus at %.1f s, the last 10 s: %llu frames decoded (%llu samples a channel, %llu failed, %llu all zero, peak %d of 32767), %llu packets enqueued (%llu refused, I/O buffers in use at most %d), %llu resets, %llu finalizes, %llu inits, %d decoders alive",
+    LOGQ(codec, "[codec] Opus at %.1f s, the last 10 s: %llu frames decoded (%llu samples a channel, %llu failed, %llu all zero, peak %d of 32767), %llu packets enqueued (%llu refused, I/O buffers in use at most %d), %llu resets, %llu finalizes, %llu inits, %d decoders alive",
         dm_rel_s(), (unsigned long long)dec, (unsigned long long)smp, (unsigned long long)fail, (unsigned long long)zero, pk, (unsigned long long)enq, (unsigned long long)ref, io, (unsigned long long)rs, (unsigned long long)fi,
         (unsigned long long)in, atomic_load(&g_op_live));
 }
@@ -44,7 +44,7 @@ static void opus_event(const char *what, const char *iface, int live_delta) {   
     atomic_fetch_add(k == 0 ? &g_op_inits : k == 1 ? &g_op_resets : &g_op_fins, 1);
     int live = atomic_fetch_add(&g_op_live, live_delta) + live_delta;
     int c = atomic_fetch_add(&n[k], 1);
-    if (c < 32) LOG("[codec] Opus decoder %s at %.1f s (%s interface, %d decoders alive)%s", what, dm_rel_s(), iface, live, c == 31 ? "; not logged from here on" : "");
+    if (c < 32) LOGQ(codec, "[codec] Opus decoder %s at %.1f s (%s interface, %d decoders alive)%s", what, dm_rel_s(), iface, live, c == 31 ? "; not logged from here on" : "");
 }
 static void *opus_fn(const char *name) { void *f = guest_sym(name); if (!f) die("sdk lacks %s", name); return f; }
 static void *opus_soft(const void *hw) { void *s = objmap_get(hw); if (!s) die("Opus decoder %p was not initialized by the host", hw); return s; }

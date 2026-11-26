@@ -2,6 +2,7 @@
 #include "vka_shlib.h"
 #ifdef NX_PROFILE_EDITS
 #include "plat/plat.h"
+#include "../../host/dm.h"   // LOG_ON (log groups)
 #include "vka_profile_edits.h"
 extern const uint8_t nx_shader_edits[], nx_shader_edits_end[];
 #endif
@@ -205,7 +206,7 @@ uint32_t *vka_shlib_spirv(const vka_shlib *L, const dmsh_vk_module *m, size_t *n
         uint32_t *edited = vka_profile_edit(nx_shader_edits, (uintptr_t)nx_shader_edits_end - (uintptr_t)nx_shader_edits, w, nb, &nb, plat_sha256);
         if (edited) {
             free(w); w = edited;
-            fprintf(stderr, "[dm] validated shader optimization applied (%u -> %zu bytes)\n", m->size, nb);
+            if (LOG_ON(shader)) fprintf(stderr, "[dm] validated shader optimization applied (%u -> %zu bytes)\n", m->size, nb);
         }
     }
 #endif

@@ -182,7 +182,7 @@ static void pc_open_once(void) {
         vka_pcache_name(g_pc_path, sizeof g_pc_path, dir, dt, VKA_PCACHE_GEN);
         char old[1024], olds[1100]; vka_pcache_name(old, sizeof old, dir, dt, "");   // the generation before: never read again
         snprintf(olds, sizeof olds, "%s.lib", old);
-        if (!unlink(old)) VLOG("pipeline cache %s of the generation before " VKA_PCACHE_GEN " (compiled with the game's FPCR) removed", old);
+        if (!unlink(old)) VLOGQ(pso, "pipeline cache %s of the generation before " VKA_PCACHE_GEN " (compiled with the game's FPCR) removed", old);
         unlink(olds);
     }
     // The prewarm list (pw_*): the pipeline keys of earlier runs on this driver, a file per driver as the cache (vka_fpenv.h vka_pwlist_name), so a run on one driver
@@ -201,7 +201,7 @@ static void pc_open_once(void) {
     size_t n = mapped;
     if (data) {
         // The header names the device: a cache of another driver is dropped here (the driver would ignore it too)
-        if (!vka_cache_header_matches(data, n, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, V.props.vendorID, V.props.deviceID, V.props.pipelineCacheUUID)) { VLOG("pipeline cache %s has an incompatible header: started empty", g_pc_path); n = 0; }
+        if (!vka_cache_header_matches(data, n, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, V.props.vendorID, V.props.deviceID, V.props.pipelineCacheUUID)) { VLOGQ(pso, "pipeline cache %s has an incompatible header: started empty", g_pc_path); n = 0; }
     }
     g_pc_lib = g_pc_path[0] ? vka_shader_lib_id() : 0;
     memset(&g_pck, 0, sizeof g_pck);
@@ -215,20 +215,20 @@ static void pc_open_once(void) {
         double ms = (now_ns() - t0) / 1e6;
         switch (d) {
         case VKA_PCK_CARRIED:
-            VLOG("pipeline cache %s (%zu bytes) is of another shader library: kept, %zu of the %zu shaders it lists are byte for byte the same in this one (%zu changed or dropped: "
+            VLOGQ(pso, "pipeline cache %s (%zu bytes) is of another shader library: kept, %zu of the %zu shaders it lists are byte for byte the same in this one (%zu changed or dropped: "
                  "their pipelines are made again), %llu stale shaders in the file in all, at most %d%% of the kept ones allowed (DM_VK_PCACHE_KEEP; %.0f ms)", g_pc_path, n, live, old.n, changed,
                  (unsigned long long)dead, keep, ms); break;
         case VKA_PCK_UNVERIFIED:
-            VLOG("pipeline cache %s (%zu bytes) is of another shader library: kept, its stamp (an older host's) names one library but lists no shaders; they are counted from this "
+            VLOGQ(pso, "pipeline cache %s (%zu bytes) is of another shader library: kept, its stamp (an older host's) names one library but lists no shaders; they are counted from this "
                  "run on", g_pc_path, n); break;
         case VKA_PCK_STALE:
-            VLOG("pipeline cache %s (%zu bytes) is of another shader library: started empty, %zu of the %zu shaders it lists are the same in this one, %llu stale (changed or "
+            VLOGQ(pso, "pipeline cache %s (%zu bytes) is of another shader library: started empty, %zu of the %zu shaders it lists are the same in this one, %llu stale (changed or "
                  "dropped by this and earlier updates), over DM_VK_PCACHE_KEEP=%d%% of them; the next save replaces it (%.0f ms)", g_pc_path, n, live, old.n,
                  (unsigned long long)(old.dead + changed), keep, ms); n = 0; break;
         case VKA_PCK_OFF:
             VLOG("pipeline cache %s (%zu bytes) is of another shader library: started empty (DM_VK_PCACHE_KEEP=0; the next save replaces it)", g_pc_path, n); n = 0; break;
         case VKA_PCK_NO_STAMP:
-            VLOG("pipeline cache %s (%zu bytes) is not stamped with its shader library: started empty (it may hold every library's shaders, which would all be loaded; the next "
+            VLOGQ(pso, "pipeline cache %s (%zu bytes) is not stamped with its shader library: started empty (it may hold every library's shaders, which would all be loaded; the next "
                  "save replaces it)", g_pc_path, n); n = 0; break;
         default: break;
         }
@@ -240,14 +240,14 @@ static void pc_open_once(void) {
     if (data) munmap((void *)data, mapped);
     if (r && n) { ci.initialDataSize = 0; ci.pInitialData = NULL; r = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pc); vka_pck_free(&g_pck); n = 0; }   // (started empty after all)
     if (r) { g_pc = VK_NULL_HANDLE; VRED("vkCreatePipelineCache %d: pipelines are built without a cache", r); }
-    else VLOG("pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)", g_pc_path[0] ? g_pc_path : e && !strcmp(e, "0") ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
+    else VLOGQ(pso, "pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)", g_pc_path[0] ? g_pc_path : e && !strcmp(e, "0") ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
               g_pck.n, (unsigned long long)g_pck.dead);
     if (!r && n) atomic_store(&g_save_ns, now_ns());   // the loaded snapshot already covers startup; an ordinary save is due after its interval
     g_pc_persisted = !r && n && g_pc_lib;
     if (g_pc_persisted) {   // (a size query copies nothing: Mesa adds up its objects' sizes)
         uint64_t t0 = now_ns(); size_t q = 0;
         if (vk.vkGetPipelineCacheData(V.dev, g_pc, &q, NULL) == VK_SUCCESS) g_pc_size = q;
-        VLOG("pipeline cache: the driver reports %zu bytes for what it read (%.0f ms); it is written again only once it has grown", g_pc_size, (now_ns() - t0) / 1e6);
+        VLOGQ(pso, "pipeline cache: the driver reports %zu bytes for what it read (%.0f ms); it is written again only once it has grown", g_pc_size, (now_ns() - t0) / 1e6);
     }
     unf_load();
     pw_load();
@@ -329,7 +329,7 @@ static int save_now(void) {
         }
     }
     uint64_t dt = now_ns() - t; atomic_fetch_add(&g_save_ns_total, dt);
-    if (published || keys > 0) VLOG("pipeline cache: %zu bytes written to %s (%llu pipelines made this run), prewarm list %d keys, %.0f ms (cache unchanged %d%s)", written, g_pc_path[0] ? g_pc_path : "(none)",
+    if (published || keys > 0) VLOGQ(pso, "pipeline cache: %zu bytes written to %s (%llu pipelines made this run), prewarm list %d keys, %.0f ms (cache unchanged %d%s)", written, g_pc_path[0] ? g_pc_path : "(none)",
                             (unsigned long long)made, keys, dt / 1e6, unchanged, same ? ": the driver's cache has not grown, not copied" : "");
     return g_pc_persisted && keys >= 0;
 }
@@ -341,7 +341,7 @@ static void *saver_main(void *a) {
         if (work == VKA_SAVE_ALL) save_now();
         else {
             int keys = pw_save();
-            if (keys > 0) VLOG("prewarm list: %d pipeline recipes saved independently of the driver cache", keys);
+            if (keys > 0) VLOGQ(pso, "prewarm list: %d pipeline recipes saved independently of the driver cache", keys);
         }
         pthread_mutex_unlock(&g_save_mu);
     }
@@ -584,7 +584,7 @@ static void heavy_load(void) {
     FILE *f = fopen(g_heavy_path, "r"); if (!f) return;
     char ln[64]; while (fgets(ln, sizeof ln, f)) { uint64_t k = strtoull(ln, NULL, 16); if (k) heavy_add(k, 0); }
     fclose(f);
-    VLOG("long compiles: %d shaders of earlier runs on this driver (%s): prewarm makes them one at a time (DM_VK_PREWARM_HEAVY_MS)", atomic_load(&g_heavy_n), g_heavy_path);
+    VLOGQ(pso, "long compiles: %d shaders of earlier runs on this driver (%s): prewarm makes them one at a time (DM_VK_PREWARM_HEAVY_MS)", atomic_load(&g_heavy_n), g_heavy_path);
 }
 // Speculative compiles that did not finish (vka_pwbusy.h): while a prewarm key or an optimizer's twin builds, its shader key is in <cache file>.busy; a key still there at
 // the next start was building when the process ended, and joins <cache file>.unfinished, which prewarm and the optimizer leave out on this driver (a workaround for a
@@ -619,7 +619,7 @@ static void unf_load(void) {   // once, at the pipeline cache's opening (pc_open
     if (added) unf_write(g_unf_path, &g_unf);
     if (busy.n) unlink(g_busy_path);
     atomic_store(&g_unf_n, g_unf.n);
-    if (g_unf.n && !added) VLOG("speculative compiles left out: %d shaders whose compile did not finish in an earlier run on this driver (%s)", g_unf.n, g_unf_path);
+    if (g_unf.n && !added) VLOGQ(pso, "speculative compiles left out: %d shaders whose compile did not finish in an earlier run on this driver (%s)", g_unf.n, g_unf_path);
     pthread_mutex_unlock(&g_unf_mu);
 }
 static void spec_begin(uint64_t k) {   // a speculative build of shader k starts
@@ -637,7 +637,7 @@ static void unf_done(uint64_t k) {   // a build of shader k returned (build_end)
     pthread_mutex_lock(&g_unf_mu);
     if (vkpb_del(&g_unf, k)) {
         atomic_store(&g_unf_n, g_unf.n); unf_write(g_unf_path, &g_unf);
-        VLOG("pipeline compile of shader %016llx finished this time: no longer left out of prewarm (%s)", (unsigned long long)k, g_unf_path);
+        VLOGQ(pso, "pipeline compile of shader %016llx finished this time: no longer left out of prewarm (%s)", (unsigned long long)k, g_unf_path);
     }
     pthread_mutex_unlock(&g_unf_mu);
 }
@@ -651,7 +651,7 @@ static void build_end(int i) {
     unf_done(k);
     if (k && ms > 0 && age >= (uint64_t)ms * 1000000ull && !heavy_has(k)) {
         heavy_add(k, 1);
-        VLOG("long compile: %s of shader %016llx took %.1f s: remembered (%s), compiles hold for such shaders", what, (unsigned long long)k, age / 1e9, g_heavy_path[0] ? g_heavy_path : "this run only");
+        VLOGQ(pso, "long compile: %s of shader %016llx took %.1f s: remembered (%s), compiles hold for such shaders", what, (unsigned long long)k, age / 1e9, g_heavy_path[0] ? g_heavy_path : "this run only");
     }
 }
 // The same list in the log, with each thread's name (the memory maps thread's histogram, vka_mem.c maps_hist_log, DM_VK_MAPS_HIST): which compiles run while the maps
@@ -663,11 +663,11 @@ void vka_pso_builds_log(void) {
         char path[64], comm[32] = "?"; snprintf(path, sizeof path, "/proc/self/task/%d/comm", (int)id);
         int fd = open(path, O_RDONLY | O_CLOEXEC);
         if (fd >= 0) { ssize_t k = read(fd, comm, sizeof comm - 1); close(fd); if (k > 0) { comm[k] = 0; if (comm[k - 1] == '\n') comm[k - 1] = 0; } }
-        VLOG("  being made now: %s by thread %d '%s' for %.1f s (shaders %016llx %016llx)", atomic_load(&g_build[i].what), (int)id, comm,
+        VLOGQ(mem, "  being made now: %s by thread %d '%s' for %.1f s (shaders %016llx %016llx)", atomic_load(&g_build[i].what), (int)id, comm,
              (t - atomic_load(&g_build[i].t0)) / 1e9, (unsigned long long)atomic_load(&g_build[i].vs), (unsigned long long)atomic_load(&g_build[i].fs));
         n++;
     }
-    if (!n) VLOG("  being made now: no pipeline");
+    if (!n) VLOGQ(mem, "  being made now: no pipeline");
 }
 // The whole pipeline (optimized), with creation feedback (core in 1.3) for the line of a slow one: whether the pipeline cache had it and each stage's share. how: NULL = on the
 // frame path (counted as the frame's), else where it was made (" in the background", " (prewarm)")
@@ -702,7 +702,7 @@ static VkPipeline full_pipeline(pstate *P, vka_shader *const sh[VKA_NSTAGE], con
                  pre ? (unsigned long long)pre->key : 0ull, mid, sh[1] ? (unsigned long long)sh[1]->key : 0ull, P->ri.colorAttachmentCount, P->mesh ? 0u : P->ia.topology, r);
         }
     }
-    else if (P->mesh) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) VLOG("mesh pipeline: task %016llx mesh %016llx fragment %016llx, %.1f ms%s", sh[6] ? (unsigned long long)sh[6]->key : 0ull,
+    else if (P->mesh) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) VLOGQ(pso, "mesh pipeline: task %016llx mesh %016llx fragment %016llx, %.1f ms%s", sh[6] ? (unsigned long long)sh[6]->key : 0ull,
                                                                                       (unsigned long long)sh[7]->key, sh[1] ? (unsigned long long)sh[1]->key : 0ull, ms_, how ? how : ""); }
     else if (ms_ > 50) {
         static _Atomic int n;
@@ -711,7 +711,7 @@ static VkPipeline full_pipeline(pstate *P, vka_shader *const sh[VKA_NSTAGE], con
             for (uint32_t i = 0; i < P->ns && o < sizeof st; i++)
                 o += (size_t)snprintf(st + o, sizeof st - o, "%s%s %.0f ms%s", i ? ", " : "", stage_name(P->ss[i].stage), (fb_st[i].flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) ? fb_st[i].duration / 1e6 : -1.0,
                                       (fb_st[i].flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) ? " (cached)" : "");
-            VLOG("graphics pipeline (%s %016llx fragment %016llx) took %.0f ms%s (pipeline cache %s; %s)", P->mesh ? "mesh" : "vertex", pre ? (unsigned long long)pre->key : 0ull, sh[1] ? (unsigned long long)sh[1]->key : 0ull, ms_, how ? how : "",
+            VLOGQ(pso, "graphics pipeline (%s %016llx fragment %016llx) took %.0f ms%s (pipeline cache %s; %s)", P->mesh ? "mesh" : "vertex", pre ? (unsigned long long)pre->key : 0ull, sh[1] ? (unsigned long long)sh[1]->key : 0ull, ms_, how ? how : "",
                  !(fb_all.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) ? "?" : (fb_all.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) ? "hit" : "miss", st[0] ? st : "no stage times");
         }
     }
@@ -797,7 +797,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     }
     const char *ahead = g_la_self ? " ahead" : "";   // made by la_main, not on a draw's path
     if (r) { if (refused) *refused = r; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("graphics pipeline library (%s)%s: %d; the whole pipeline is made instead", g_lib_name[kind], ahead, r); }
-    else if (ms_ > 50) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 100) VLOG("graphics pipeline library (%s) took %.0f ms%s", g_lib_name[kind], ms_, ahead); }
+    else if (ms_ > 50) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 100) VLOGQ(pso, "graphics pipeline library (%s) took %.0f ms%s", g_lib_name[kind], ms_, ahead); }
     return p;
 }
 // Each library names only the dynamic states of its own part (the Adreno 840's driver refused a pre-rasterization library given the whole list, VK_ERROR_UNKNOWN);
@@ -870,7 +870,7 @@ static unsigned pre_probe(const VkGraphicsPipelineCreateInfo *ci0, const pstate 
     }
 #undef NOTE
     unsigned a = !r_same ? 0 : !r_nc ? A_NOCACHE : !r_ret ? A_RETAIN : !r_nori ? A_NORI : !r_comb ? A_COMBINED : 0;
-    VLOG("graphics pipeline library probe (pre-rasterization refused with %d; vertex %s, %u stage%s): %s; %s", first, npre ? stage_name(pre[0].stage) : "-", npre, npre == 1 ? "" : "s", line,
+    VLOGQ(pso, "graphics pipeline library probe (pre-rasterization refused with %d; vertex %s, %u stage%s): %s; %s", first, npre ? stage_name(pre[0].stage) : "-", npre, npre == 1 ? "" : "s", line,
          !r_same ? "the second try made it (a transient refusal)" : a == A_NOCACHE ? "adopted: libraries without the pipeline cache" : a == A_RETAIN ? "adopted: RETAIN_LINK_TIME_OPTIMIZATION_INFO"
          : a == A_NORI ? "adopted: no VkPipelineRenderingCreateInfo" : a == A_COMBINED ? "adopted: one library for pre-rasterization and the fragment shader" : "nothing adoptable");
     return a;
@@ -941,7 +941,7 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
                 }
                 int giveup = VKA_ENV("DM_VK_GPL_GIVEUP", 3);
                 if (!g_pre_adapt && giveup > 0 && nref >= giveup && !atomic_exchange(&g_gpl_off, 1))
-                    VLOG("graphics pipeline libraries: off for this run: %d pre-rasterization libraries refused and none made (the probe found nothing to adopt); a pipeline the cache lacks is made whole (DM_VK_GPL_GIVEUP=0 keeps trying)", nref);
+                    VLOGQ(pso, "graphics pipeline libraries: off for this run: %d pre-rasterization libraries refused and none made (the probe found nothing to adopt); a pipeline the cache lacks is made whole (DM_VK_GPL_GIVEUP=0 keeps trying)", nref);
             }
             return 0;
         }
@@ -1026,7 +1026,7 @@ static int gate_slots(void) {
         int cap = gate_cap(), n = vkpg_slots(av, maps, mx, cap), was = atomic_exchange(&g_gate_slots, n);
         atomic_store(&g_gate_maps, maps); atomic_store(&g_gate_mx, mx);
         if ((n != was || !last) && atomic_fetch_add(&g_gate_slots_logged, 1) < 32)
-            VLOG("background pipeline compiles: %d at once (was %d): MemAvailable %llu MiB, memory maps %d of %d (DM_VK_PSO_SLOTS at most %d%s)", n, was, (unsigned long long)av, maps, mx,
+            VLOGQ(pso, "background pipeline compiles: %d at once (was %d): MemAvailable %llu MiB, memory maps %d of %d (DM_VK_PSO_SLOTS at most %d%s)", n, was, (unsigned long long)av, maps, mx,
                  cap, atomic_load(&g_prep) && prep_raises() ? ", DM_VK_PREPARE_SLOTS while the boot hold runs" : getenv("DM_VK_PSO_SLOTS") ? "" : VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 ? ", 1 by default with RAM saver Strong"
                  : V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? ", 1 on Turnip by default, also in the boot hold" : "");
     }
@@ -1052,10 +1052,10 @@ static int gate_enter(int frame, int heavy, int *cached) {
         int held = !mode;
         if (!frame) spec_since(mode != 2);
         if (mode == 1 && !atomic_exchange(&g_gate_spec_cached, 1))
-            VLOG("prewarm goes on with the pipelines the driver's cache holds, none compiled: memory maps %d of %d (from %d %% of vm.max_map_count a compile waits; these go on up to %d %%)",
+            VLOGQ(pso, "prewarm goes on with the pipelines the driver's cache holds, none compiled: memory maps %d of %d (from %d %% of vm.max_map_count a compile waits; these go on up to %d %%)",
                  atomic_load(&g_gate_maps), atomic_load(&g_gate_mx), VKA_ENV("DM_VK_SPEC_MAPS_PCT", VKPG_SPEC_PCT), VKPG_MAPS_BUDGET_PCT);
         if (held && !atomic_exchange(&g_gate_spec_held, 1))
-            VLOG("speculative pipeline compiles (prewarm, optimizer) wait: memory maps %d of %d (from %d %% of vm.max_map_count; the driver's compiles leave maps behind), the frame's compiles go on",
+            VLOGQ(pso, "speculative pipeline compiles (prewarm, optimizer) wait: memory maps %d of %d (from %d %% of vm.max_map_count; the driver's compiles leave maps behind), the frame's compiles go on",
                  atomic_load(&g_gate_maps), atomic_load(&g_gate_mx), VKA_ENV("DM_VK_SPEC_MAPS_PCT", VKPG_SPEC_PCT));
         if (!held && vkpg_may_enter(&o, slots, frame, heavy)) break;   // (with the lock held)
         if (!waited) { waited = 1; if (frame) { if (heavy) g_gate.frame_heavy_wait++; else g_gate.frame_wait++; } else { if (heavy) g_gate.spec_heavy_wait++; else g_gate.spec_wait++; } }
@@ -1474,8 +1474,8 @@ static int pw_pack_seed(void) {
         free(data);
     }
     fclose(f);
-    if (why) VLOG("pack starter %s: %s", path, why);
-    if (skipped) VLOG("pack starter %s: %u invalid records skipped", path, skipped);
+    if (why) VLOGQ(pso, "pack starter %s: %s", path, why);
+    if (skipped) VLOGQ(pso, "pack starter %s: %u invalid records skipped", path, skipped);
     return added > 0 ? added : 0;
 }
 
@@ -1489,13 +1489,13 @@ static void pw_load(void) {
     // No list of this driver's yet: the one every driver shared before 2026-11-18 (vka_fpenv.h vka_pwlist_name), once, so an update does not start cold. It may hold
     // other drivers' keys, which this driver's list (written from it at the next save) keeps; a vertex key of the other vertex input path is not made (pw_main). The
     // shared file stays for the other drivers
-    if (!f && g_pw_shared[0] && (f = fopen(g_pw_shared, "rb"))) { VLOG("prewarm list %s: none yet; the list every driver shared before, %s, taken as its start", g_pw_path, g_pw_shared); g_pw_dirty = 1; }
+    if (!f && g_pw_shared[0] && (f = fopen(g_pw_shared, "rb"))) { VLOGQ(pso, "prewarm list %s: none yet; the list every driver shared before, %s, taken as its start", g_pw_path, g_pw_shared); g_pw_dirty = 1; }
     uint8_t *d = NULL; long sz = 0;
     if (f) { fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET); d = sz > 0 ? malloc((size_t)sz) : NULL; if (d && fread(d, 1, (size_t)sz, f) != (size_t)sz) { free(d); d = NULL; } fclose(f); }
     pthread_mutex_lock(&g_pw_mu);
-    if (!f) VLOG("prewarm list %s: none yet (written as this run makes pipelines)", g_pw_path);
-    else if ((own = d ? pw_take(d, (size_t)sz, &skipped, &why, 0) : -1) < 0) { VLOG("prewarm list %s: %s, not used (rewritten as this run makes pipelines)", g_pw_path, d ? why : "unreadable"); g_pw_dirty = 1; }
-    if (skipped) { VLOG("prewarm list %s: %u records with impossible values skipped (dropped at the next save)", g_pw_path, skipped); g_pw_dirty = 1; }
+    if (!f) VLOGQ(pso, "prewarm list %s: none yet (written as this run makes pipelines)", g_pw_path);
+    else if ((own = d ? pw_take(d, (size_t)sz, &skipped, &why, 0) : -1) < 0) { VLOGQ(pso, "prewarm list %s: %s, not used (rewritten as this run makes pipelines)", g_pw_path, d ? why : "unreadable"); g_pw_dirty = 1; }
+    if (skipped) { VLOGQ(pso, "prewarm list %s: %u records with impossible values skipped (dropped at the next save)", g_pw_path, skipped); g_pw_dirty = 1; }
     free(d);
     if (dm_vk_prewarm_seed_len && VKA_ENV("DM_VK_PREWARM_SEED", 1)) {
         uint32_t sk = 0; const char *sw = NULL;
@@ -1514,7 +1514,7 @@ static void pw_load(void) {
         if (r.kind == VKA_PW_GFX && vka_pw_rec_ok(&r, g_pw_load + o + sizeof r)) la_learn(r.key, g_pw_load + o + sizeof r, r.klen, pw_on);
         o += pw_size(&r);
     }
-    VLOG("prewarm list %s: %u pipeline keys (%d local, %d from the compiled seed, %d additional from the pack starter)",
+    VLOGQ(pso, "prewarm list %s: %u pipeline keys (%d local, %d from the compiled seed, %d additional from the pack starter)",
          g_pw_path, g_pw_load_n, own > 0 ? own : 0, seed > 0 ? seed : 0, pack);
 }
 static int pw_save(void) {   // the saver thread or a forced save: the list when it changed; -1 = not written
@@ -1591,9 +1591,9 @@ static void pw_explain(int kind, vka_shader *const sh[5], const vka_gkey *k, uin
     }
     char d[256] = ""; size_t q = 0;
     for (int f = 0; f < NF && q < sizeof d; f++) if (bestmask >> f & 1) q += (size_t)snprintf(d + q, sizeof d - q, "%s%s", q ? ", " : "", F[f].name);
-    if (!same_sh) VLOG("pipeline made%s (%.1f ms%s%s), not in the prewarm list: no record with these shaders (%s %016llx fs %016llx; first met in this run)", where,
+    if (!same_sh) VLOGQ(pso, "pipeline made%s (%.1f ms%s%s), not in the prewarm list: no record with these shaders (%s %016llx fs %016llx; first met in this run)", where,
                        ms, linked ? ", linked" : "", extra, kind == VKA_PW_MESH ? "mesh" : "vs", (unsigned long long)want[0], (unsigned long long)want[1]);
-    else VLOG("pipeline made%s (%.1f ms%s%s), not in the prewarm list: %d records with these shaders, the nearest differs in %s", where,
+    else VLOGQ(pso, "pipeline made%s (%.1f ms%s%s), not in the prewarm list: %d records with these shaders, the nearest differs in %s", where,
               ms, linked ? ", linked" : "", extra, same_sh, d[0] ? d : "nothing: the same key (the prewarm threads had not reached it yet)");
 }
 static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int prewarm, int *made);
@@ -1655,7 +1655,7 @@ static int pw_order(void) {
     }
     int ok = vka_pw_order(items, n, g_pw_target, g_pw_order, &g_pw_mesh);
     free(items);
-    if (ok) VLOG("prewarm order: %u/%u recipes with measured gameplay demand, %u selected (%u native mesh)", measured, n, g_pw_target, g_pw_mesh);
+    if (ok) VLOGQ(pso, "prewarm order: %u/%u recipes with measured gameplay demand, %u selected (%u native mesh)", measured, n, g_pw_target, g_pw_mesh);
     else free(g_pw_order);
     return ok;
 }
@@ -1691,7 +1691,7 @@ static void prep_end(const char *why) {
     pthread_mutex_unlock(&g_prep_mu);
     if (!was) return;
     atomic_store(&g_gate_t, 0);   // the slots read again at the next compile: gate_cap's own from now on
-    VLOG("prepare: the game goes on (%s) after %.1f s: %u of %u pipeline keys checked, %u made, %u already in the pipeline cache, %u incompatible, %u left for the frame path%s",
+    VLOGQ(pso, "prepare: the game goes on (%s) after %.1f s: %u of %u pipeline keys checked, %u made, %u already in the pipeline cache, %u incompatible, %u left for the frame path%s",
          why, (now_ns() - g_prep_t0) / 1e9, (unsigned)atomic_load(&g_pw_checked), g_pw_target, (unsigned)atomic_load(&g_pw_made), (unsigned)atomic_load(&g_pw_had),
          (unsigned)atomic_load(&g_pw_bad), (unsigned)atomic_load(&g_pw_left), atomic_load(&g_pw_done) < (uint32_t)g_pw_threads ? "; the prewarm threads go on with what is left" : "");
 }
@@ -1712,9 +1712,9 @@ static void prep_arm(void) {
     int st = prep_state(VKA_ENV("DM_VK_PREPARE", 1));
     if (st == VKPG_HOLD_ON) { g_prep_t0 = now_ns(); atomic_store(&g_prep, 1); prep_clock(1); }
     pthread_mutex_unlock(&g_prep_mu);
-    if (st != VKPG_HOLD_ON) { if (g_pw_threads) VLOG("prepare: no boot hold (%s)", PREP_WHY[st]); return; }
+    if (st != VKPG_HOLD_ON) { if (g_pw_threads) VLOGQ(pso, "prepare: no boot hold (%s)", PREP_WHY[st]); return; }
     atomic_store(&g_gate_t, 0);   // the slots read again at the next compile, with DM_VK_PREPARE_SLOTS
-    VLOG("prepare: the game waits at its first submission until the prewarm threads are done (the boot hold, DM_VK_PREPARE=0 off): %u pipeline keys, %u checked so far, "
+    VLOGQ(pso, "prepare: the game waits at its first submission until the prewarm threads are done (the boot hold, DM_VK_PREPARE=0 off): %u pipeline keys, %u checked so far, "
          "limit %d s (DM_VK_PREPARE_MAX_S, 0 none), guest clock %s", g_pw_target, (unsigned)atomic_load(&g_pw_checked), VKA_ENV("DM_VK_PREPARE_MAX_S", 0), g_prep_froze ? "frozen" : "running");
 }
 // From mtl_prepare (vka_exec.c), on the game's submitting thread at each submission, outside the graphics gate and holding no pipeline lock: one atomic load once the
@@ -1791,7 +1791,7 @@ static void *pw_main(void *a) {
             // 73ed0b5c a draw met twice in a look-ahead took its first meeting's vertex shader: docs/reference/rendering.md "Mesh draws through compute matched to the
             // wrong meeting of a record"), which Qualcomm's driver refuses with -13 at every start. Dropped
             if (!bad && sh[0] && sh[0]->memu == 2 && !vka_memu_vs_feeds(sh[0], sh[1])) {
-                bad = 3; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("prewarm: record of vertex %016llx and pixel %016llx dropped: the mesh shader's vertex shader does not write the pixel shader's inputs (a record of an older host)",
+                bad = 3; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOGQ(pso, "prewarm: record of vertex %016llx and pixel %016llx dropped: the mesh shader's vertex shader does not write the pixel shader's inputs (a record of an older host)",
                                                                                 (unsigned long long)sh[0]->key, (unsigned long long)sh[1]->key);
             }
         }
@@ -1805,7 +1805,7 @@ static void *pw_main(void *a) {
             const vka_shader *pre = vka_pw_is_compute(r.kind) ? sh[5] : r.kind == VKA_PW_MESH ? sh[7] : sh[0];
             key = pre ? pre->key : 0;
             if (unf_has(key)) {   // its compile did not finish in an earlier run on this driver (unf_load): left out, the record kept
-                if (atomic_fetch_add(&g_pw_unf, 1) < 4) VLOG("prewarm leaves out %s pipeline of shader %016llx: its compile did not finish in an earlier run on this driver",
+                if (atomic_fetch_add(&g_pw_unf, 1) < 4) VLOGQ(pso, "prewarm leaves out %s pipeline of shader %016llx: its compile did not finish in an earlier run on this driver",
                                                               vka_pw_is_compute(r.kind) ? "a compute" : r.kind == VKA_PW_MESH ? "a mesh" : "a graphics", (unsigned long long)key);
                 continue;
             }
@@ -1866,19 +1866,19 @@ static void *pw_main(void *a) {
     if (atomic_fetch_add(&g_pw_done, 1) + 1 == (uint32_t)g_pw_threads) {
         prep_end("every key checked");   // (the boot hold: the game goes on while the summary and the save below run)
         free(g_pw_order);
-        VLOG("prewarm: %u of %u pipeline keys in %.1f s on %d threads: %u made, %u already there, %u incompatible (missing shaders or another device's keys); the frame path waited %.0f ms for them; "
+        VLOGQ(pso, "prewarm: %u of %u pipeline keys in %.1f s on %d threads: %u made, %u already there, %u incompatible (missing shaders or another device's keys); the frame path waited %.0f ms for them; "
              "threads waited %.1f s for memory (DM_VK_PREWARM_MEM_MB), %.1f s for a long compile (DM_VK_PREWARM_HEAVY_MS); %u left out (a compile that did not finish before)",
              atomic_load(&g_pw_checked), n, (now_ns() - g_pw_t0) / 1e9, g_pw_threads, (unsigned)atomic_load(&g_pw_made),
              (unsigned)atomic_load(&g_pw_had), (unsigned)atomic_load(&g_pw_bad), atomic_load(&g_pw_wait_ns) / 1e6, atomic_load(&g_pw_memwait_ns) / 1e9,
              atomic_load(&g_pw_heavywait_ns) / 1e9, (unsigned)atomic_load(&g_pw_unf));
         { uint64_t mm, mf; vka_shader_mod_stats(&mm, &mf);
-          VLOG("shader modules after prewarm: %llu made, %llu given back to the driver, %llu held (vka_modhold.h)", (unsigned long long)mm, (unsigned long long)mf, (unsigned long long)(mm - mf)); }
+          VLOGQ(shader, "shader modules after prewarm: %llu made, %llu given back to the driver, %llu held (vka_modhold.h)", (unsigned long long)mm, (unsigned long long)mf, (unsigned long long)(mm - mf)); }
         pthread_mutex_lock(&g_save_mu);
         int saved = save_now();
         pthread_mutex_unlock(&g_save_mu);
         int complete = atomic_load(&g_pw_checked) == g_pw_target && !atomic_load(&g_pw_failed) && !atomic_load(&g_pw_left);
         int state = !complete ? -3 : saved ? 100 : -4;
-        VLOG("background preparation: %u/%u recipes checked, %u driver failures, cache saved %d, status %d; %u left for the frame path (the driver's cache lacks them and a compile waits for the memory maps)",
+        VLOGQ(pso, "background preparation: %u/%u recipes checked, %u driver failures, cache saved %d, status %d; %u left for the frame path (the driver's cache lacks them and a compile waits for the memory maps)",
              atomic_load(&g_pw_checked), g_pw_target, atomic_load(&g_pw_failed), saved, state, atomic_load(&g_pw_left));
         atomic_store(&g_prepare_state, state);
     }
@@ -1929,7 +1929,7 @@ static void *pw_source_main(void *file) {
         if (checked < total) atomic_store(&g_source_progress, (int)(checked * 100 / total));
     }
     int state = read_error || memory_cutoff || ready != total ? -3 : !total ? -1 : 100;
-    VLOG("source shader preparation: %u/%u archive stage pairs checked, %u usable with live modules and layouts, memory cutoff %d, read error %d, status %d",
+    VLOGQ(pso, "source shader preparation: %u/%u archive stage pairs checked, %u usable with live modules and layouts, memory cutoff %d, read error %d, status %d",
          checked, total, ready, memory_cutoff, read_error, state);
     atomic_store(&g_source_progress, state);
     return NULL;
@@ -1954,7 +1954,7 @@ static void pw_start(void) {
     g_pw_target = g_pw_load_n < max ? g_pw_load_n : max;
     if (nt > 0 && max && !g_pw_load_n) pw_source_start();
     else atomic_store(&g_source_progress, -1);
-    if (nt <= 0 || !g_pw_target) { atomic_store(&g_prepare_state, -1); if (g_pw_load_n) VLOG("prewarm: off (%s): %u keys not made ahead", getenv("DM_VK_PREWARM") ? "DM_VK_PREWARM=0" : "default on Qualcomm's driver before 512.800; DM_VK_PREWARM=4 on", g_pw_load_n); return; }
+    if (nt <= 0 || !g_pw_target) { atomic_store(&g_prepare_state, -1); if (g_pw_load_n) VLOGQ(pso, "prewarm: off (%s): %u keys not made ahead", getenv("DM_VK_PREWARM") ? "DM_VK_PREWARM=0" : "default on Qualcomm's driver before 512.800; DM_VK_PREWARM=4 on", g_pw_load_n); return; }
     if (!pw_order()) { atomic_store(&g_prepare_state, -3); return; }
     if (nt > 4) nt = 4;
     heavy_load();   // the shaders earlier runs found long on this driver (build_end)
@@ -1962,7 +1962,7 @@ static void pw_start(void) {
     atomic_store(&g_prepare_state, 0);
     for (int i = 0; i < nt; i++) { pthread_t th; if (!vka_compiler_thread(&th, pw_main, NULL)) { pthread_detach(th); g_pw_threads++; } }
     if (!g_pw_threads) { free(g_pw_order); atomic_store(&g_prepare_state, -3); }
-    VLOG("prewarm: %u pipeline keys of earlier runs made ahead on %d background threads (DM_VK_PREWARM=0 off)", g_pw_load_n, g_pw_threads);
+    VLOGQ(pso, "prewarm: %u pipeline keys of earlier runs made ahead on %d background threads (DM_VK_PREWARM=0 off)", g_pw_load_n, g_pw_threads);
 }
 
 // ---------- Graphics pipelines: the lookup ----------
@@ -2048,7 +2048,7 @@ static void as_start(void) {
     int v = VKA_ENV("DM_VK_PSO_ASYNC", 0); v = v < 0 ? 0 : v > 4 ? 4 : v;
     g_as_order = VKA_ENV("DM_VK_PSO_ORDER", 1) != 0; { int f = VKA_ENV("DM_VK_PSO_FAIR_MS", 2000); g_as_fair_ns = f > 0 ? (uint64_t)f * 1000000ull : (uint64_t)INT64_MAX; }   // (0: the oldest never takes a turn)
     for (int i = 0; i < v; i++) { pthread_t th; if (!vka_compiler_thread(&th, as_main, NULL)) { pthread_detach(th); g_as_n++; } }
-    if (v) VLOG("asynchronous pipelines: %d of %d background threads (DM_VK_PSO_ASYNC): a pipeline the cache lacks is made off the frame path and its draws are skipped until then", g_as_n, v);
+    if (v) VLOGQ(pso, "asynchronous pipelines: %d of %d background threads (DM_VK_PSO_ASYNC): a pipeline the cache lacks is made off the frame path and its draws are skipped until then", g_as_n, v);
 }
 static int as_threads(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, as_start); return g_as_n; }
 static void as_queue(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, uint64_t t0) {
@@ -2076,7 +2076,7 @@ int vka_pso_late_on(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthr
 static void lb_start(void) {
     pthread_t th;
     if (!vka_compiler_thread(&th, as_main, NULL)) { pthread_detach(th); atomic_store(&g_lb_n, 1); }
-    VLOG("late blended draws: %s (DM_VK_PSO_ASYNC_BLEND): a draw that blends into its targets and writes no depth or stencil is skipped while its new pipeline is made in the background; "
+    VLOGQ(pso, "late blended draws: %s (DM_VK_PSO_ASYNC_BLEND): a draw that blends into its targets and writes no depth or stencil is skipped while its new pipeline is made in the background; "
          "every other draw waits for its pipeline", atomic_load(&g_lb_n) ? "one background thread" : "no thread could be started, every draw waits");
 }
 static int lb_threads(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, lb_start); return atomic_load(&g_lb_n); }
@@ -2314,7 +2314,7 @@ void vka_compute_report_log(void) {
     const char *paths[] = {"frame", "async", "preparation"};
     for (unsigned i = 0; i < CS_PATHS; i++) {
         cs_feedback s = snap[i];
-        if (s.hit || s.miss || s.unknown || s.failed)
+        if ((s.hit || s.miss || s.unknown || s.failed) && (LOG_ON(pso) || vka_hung()))
             VLOG("compute cache report: %s hit=%llu miss=%llu unknown=%llu typed=%llu create_ms=%.1f failed=%llu",
                  paths[i], (unsigned long long)s.hit, (unsigned long long)s.miss, (unsigned long long)s.unknown,
                  (unsigned long long)s.typed, s.create_ns / 1e6, (unsigned long long)s.failed);
@@ -2392,10 +2392,10 @@ static int csw_wait(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t uma
     if (done) atomic_store(&g_csw_busy, 0);
     csw_put(j);
     atomic_fetch_add(&g_csw_n, 1); atomic_fetch_add(&g_csw_ns, dt);
-    if (done) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOG("compute pipeline %016llx made in %.0f ms while its dispatch waited (DM_VK_CS_WAIT_MS)", (unsigned long long)cs->key, dt / 1e6); }
+    if (done) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx made in %.0f ms while its dispatch waited (DM_VK_CS_WAIT_MS)", (unsigned long long)cs->key, dt / 1e6); }
     else {
         atomic_fetch_add(&g_csw_late, 1);
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOG("compute pipeline %016llx not made in %d ms (DM_VK_CS_WAIT_MS): its dispatches are skipped until it is", (unsigned long long)cs->key, ms);
+        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx not made in %d ms (DM_VK_CS_WAIT_MS): its dispatches are skipped until it is", (unsigned long long)cs->key, ms);
     }
     return done;
 }
@@ -2535,7 +2535,7 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
       static _Atomic int slow[CS_PATHS];
       unsigned path = prewarm ? CS_PREP : async ? CS_ASYNC : CS_FRAME;
       if (!r && ms_ > 50 && atomic_fetch_add(&slow[path], 1) < 200)
-          VLOG("compute pipeline %016llx took %.0f ms%s (driver cache %s, image masks %016llx/%016llx, subgroup %u)",
+          VLOGQ(pso, "compute pipeline %016llx took %.0f ms%s (driver cache %s, image masks %016llx/%016llx, subgroup %u)",
                (unsigned long long)cs->key, ms_, prewarm ? " (prewarm)" : async ? " in the background (asynchronous)" : "",
                cs_cache_status(fb), (unsigned long long)umask, (unsigned long long)smask, pin);
       // (noted before the save, so the save that follows a long one has its key: until 2026-11-15 the save came first and the key waited for the next one)

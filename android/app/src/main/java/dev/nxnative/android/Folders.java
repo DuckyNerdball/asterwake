@@ -70,7 +70,7 @@ final class Folders {
         File found = packFor(a, new File(g.gameDir), g.titleId);
         String fix = GameFile.packFix(g.packDir, false, found != null && isPackOf(found, g.titleId) ? found.getPath() : null, AppStorage.pack(a, new File(g.gameDir), g.titleId).getPath());
         if (fix == null) return g;
-        android.util.Log.i("nxnative", g.titleId + ": the pack folder " + g.packDir + " is gone; using " + fix);
+        Logs.i("nxnative", g.titleId + ": the pack folder " + g.packDir + " is gone; using " + fix);
         Game n = new Game(g.titleId, g.name, g.gameDir, fix, g.used);
         synchronized (Game.class) {
             List<Game> list = Game.load(a);

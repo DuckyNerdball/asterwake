@@ -117,7 +117,7 @@ void *plat_mem_reserve(size_t size) {
         if ((uint8_t *)p > raw) munmap(raw, (size_t)((uint8_t *)p - raw));
         munmap((uint8_t *)p + size, (size_t)(raw + GUEST_ALIGN - (uint8_t *)p));
         LOG("[RED] guest block: no room at a fixed address below %#llx; the kernel gave %p", GUEST_VA_END, p);
-    } else if (at != want) LOG("guest block: %#llx was taken, reserved at %#llx", (unsigned long long)want, (unsigned long long)at);
+    } else if (at != want) LOGQ(mem, "guest block: %#llx was taken, reserved at %#llx", (unsigned long long)want, (unsigned long long)at);
     if ((uint64_t)(uintptr_t)p + size > GUEST_VA_END) LOG("[RED] guest block %p+%#zx ends above %#llx (the 39-bit user space)", p, size, GUEST_VA_END);
     plat_mem_name_guest(p, size);
     { int mx; (void)plat_maps_count(&mx); }   // the limit's value (or why it could not be read) goes to the log at boot

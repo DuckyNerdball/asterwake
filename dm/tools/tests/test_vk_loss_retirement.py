@@ -31,6 +31,9 @@ class LossRetirement(unittest.TestCase):
 #include <time.h>
 #include <vulkan/vulkan_core.h>
 #define VLOG(...) ((void)0)
+#define VLOGQ(g, ...) ((void)0)
+#define LOGQ(g, ...) ((void)0)
+#define LOG_ON(g) 0
 #define VRED(...) ((void)0)
 #define VKA_ENV(key, def) (def)
 #define DM_GAME_RENDER_COND 0

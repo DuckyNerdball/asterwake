@@ -59,7 +59,7 @@ static void camera(uint64_t obj) {
         double half = ws_vertplus_half((float)tan(fov * M_PI / 360.0), a);   // under 172 degrees
         float nf = (float)(2 * half * 180.0 / M_PI);
         if (atomic_fetch_add_explicit(&g_fixes, 1, memory_order_relaxed) == 0)
-            LOG("dkb wide: first camera fovy %.2f -> %.2f deg vertical (aspect %.4f -> %.4f)", fov, nf, asp, a);
+            LOGQ(misc, "dkb wide: first camera fovy %.2f -> %.2f deg vertical (aspect %.4f -> %.4f)", fov, nf, asp, a);
         ws_wrf(obj + C_FOVY, nf);
         ws_seen_set(g_seen, obj, nf);
     }
@@ -73,7 +73,7 @@ static void aspect_stored(uint64_t view) {
     float asp = ws_rdf(view + C_ASPECT);
     if (!ws_close_to(asp, K169, 0.01)) return;
     ws_wrf(view + C_ASPECT, (float)a);
-    if (atomic_fetch_add_explicit(&g_aspects, 1, memory_order_relaxed) == 0) LOG("dkb wide: first view aspect stored %.4f -> %.4f (the aspect setter)", asp, a);
+    if (atomic_fetch_add_explicit(&g_aspects, 1, memory_order_relaxed) == 0) LOGQ(misc, "dkb wide: first view aspect stored %.4f -> %.4f (the aspect setter)", asp, a);
 }
 
 // The layout system's draw info after its projection was set (x0); the matrix is a copy of the game's, row by row
@@ -87,7 +87,7 @@ static void hud(uint64_t dinfo) {
     int row = a > K169 ? 0 : 1;
     for (int k = 0; k < 4; k++) ws_wrf(m + 16 * row + 4 * k, ws_rdf(m + 16 * row + 4 * k) * q);
     if (atomic_fetch_add_explicit(&g_huds, 1, memory_order_relaxed) == 0)
-        LOG("dkb wide: layout perspective (m00 %.5f, m11 %.5f) -> %s row squeezed into the middle 16:9 (x%.4f)", m00, m11, row ? "y" : "x", q);
+        LOGQ(misc, "dkb wide: layout perspective (m00 %.5f, m11 %.5f) -> %s row squeezed into the middle 16:9 (x%.4f)", m00, m11, row ? "y" : "x", q);
 }
 
 // ---- The layouts' panes on a picture narrower than 16:9 ----
@@ -178,7 +178,7 @@ static void pane_tall(uint64_t pane, uint64_t rec) {
         return;
     }
     unsigned n = atomic_fetch_add_explicit(&g_talls, 1, memory_order_relaxed);
-    if (n == 0 || pane_mode() == 2) {
+    if ((n == 0 && LOG_ON(misc)) || pane_mode() == 2) {
         char name[25];
         pane_name(pane, name);
         LOG("dkb wide: %s \"%s\" %gx%g -> %gx%g (covers the picture)", n ? "full-screen pane" : "first full-screen pane", name, (double)w, (double)h, (double)w, (double)nh);
@@ -287,7 +287,7 @@ out:
     }
     if (done || !nmv) return;
     unsigned n = atomic_fetch_add_explicit(&g_edges, 1, memory_order_relaxed);
-    if (n == 0 || pane_mode() == 2)
+    if ((n == 0 && LOG_ON(misc)) || pane_mode() == 2)
         LOG("dkb wide: %s with edge panes: %u moved %g units outward (y %g -> %g the first)",
             n ? "layout" : "first layout", nmv, (double)by, (double)mv[0].from, (double)mv[0].to);
     if (pane_mode() == 2)

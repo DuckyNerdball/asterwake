@@ -524,7 +524,7 @@ static int up(void) {
     pthread_t th;
     if (!g_ring || pthread_create(&th, NULL, enc_main, NULL)) { VRED("cannot start the command encoder thread: the replay thread records directly"); g_up = -1; return 0; }
     pthread_detach(th); g_up = 1;
-    VLOG("command encoder: the replay thread's Vulkan commands are recorded on a thread of their own (DM_VK_ENC=0: on the replay thread)");
+    VLOGQ(vk, "command encoder: the replay thread's Vulkan commands are recorded on a thread of their own (DM_VK_ENC=0: on the replay thread)");
     return 1;
 }
 void vka_enc_sync(void) {

@@ -72,7 +72,16 @@ final class ThorProfile {
         env.add("DM_VK_PROFILE_EDITS=1");
         env.add("DM_VK_MESH_PAYLOAD_DIRECT=1");
         if (!ownDriver) { env.add("DM_VK_PREWARM=1"); env.add("DM_VK_PSO_SLOTS=1"); }
+        // Render conditions on in-flight occlusion reports decided on the GPU (vka_exec.c), with the present's gate wait raised from Turnip's 30 ms to 150 ms (vka_present.c):
+        // at the 30 ms deadline the copy went to the queue with a gated submission still pending and Android could show the swapchain image's old contents, a frame from
+        // 4 frames back, which RC on made more frequent. Castle Town route, 2 pairs from a cool start (2026-11-25, rg2-*): 21.8-22.2 against 19.4-19.5 fps, p99 55-58 against
+        // 69-81 ms, 0-1 frames over 66 ms against 3-6, no early present; the user's play session looked right. Tested with the bundled Turnip only
+        if (!ownDriver) { env.add("DM_VK_RC_GPU=1"); env.add("DM_VK_PRESENT_GATE_WAIT=150"); }
         env.add("DM_MEM_FILEBACK_KINDS=shader,texture");
+        // The main thread and its per-frame job workers (priority 44: ModuleSystemWorker1-5, BaseProcExecutor0-5) at nice -4 above the loaders, decompressors and
+        // OptimizeChangeBanc (45-57), which share the same four mid cores (pinThreads) while the town streams. Castle Town route, 3 pairs (2026-11-25, qm-*):
+        // worst frame 82-89 against 110-121 ms, no frame over 100 ms against 1-2 per run, largest frame-to-frame jump 34-38 against 58-71 ms, +0.3 fps
+        env.add("DM_QOS_MAP=1");
     }
     private ThorProfile() {}
 }

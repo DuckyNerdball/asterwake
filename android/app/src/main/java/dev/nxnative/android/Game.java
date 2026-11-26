@@ -182,7 +182,7 @@ final class Game implements GameList.View {
             save(c, after);
         }
         for (Game g : before)
-            if (!after.contains(g)) android.util.Log.i("nxnative", "Home: duplicate entry merged: " + g.titleId + " " + g.gameDir + " (pack " + g.packDir + "); nothing deleted");
+            if (!after.contains(g)) Logs.i("nxnative", "Home: duplicate entry merged: " + g.titleId + " " + g.gameDir + " (pack " + g.packDir + "); nothing deleted");
         return true;
     }
 

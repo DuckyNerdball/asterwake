@@ -61,7 +61,7 @@ final class GameSettings {
         if (Pack.shadersOnDemand(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) { shadersOnDemandRow(a, content, g, again); return; }
         if (shadersNeeded(new File(g.packDir), g.titleId)) { shadersNeededRow(a, content, g, again); return; }
         // an older library the layer fills: nothing is "old" to the player, the game plays and builds what it lacks; the same row as a game with no library (Build all, the switch)
-        // (not when this version's sample declined that library and a dump can rebuild it: then the update card below; nothing starts by itself)
+        // (not when this version's sample declined that library and a dump can rebuild it: then the update card below if no automatic delta starts)
         boolean stale = Pack.isDump(new File(g.gameDir)) && Pack.shadersKnownStale(new File(g.packDir), g.titleId);
         if (!stale && Pack.shaderLayerFills(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) { shadersOnDemandRow(a, content, g, again); return; }
         if (Ondevice.verifyText(new File(g.packDir)) != null) { keptVerifyRow(a, content, g, again); return; }   // a kept library whose played shaders the launcher verifies, or verified
@@ -70,7 +70,7 @@ final class GameSettings {
         if (Pack.isDump(new File(g.gameDir)) && Ondevice.sampleSkipHolds(new File(g.packDir)) && Pack.sampledKeepCandidate(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId)) != null) shaderCheckSkippedRow(a, content, g, again);
         boolean optional = Pack.shaderUpdateOptional(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId));
         // one small row for every older library the game plays on (same ABI and inputs, or another ABI or tables the host still plays): never a big card that stays on top.
-        // Not now hides it until the shader library version changes (the card says "Ready · update"; the game page › Storage › Prepare again updates them)
+        // Not now hides the offer on the page and tile for this shader library version. Storage › Prepare again can still build it.
         if (Prefs.shaderUpdateDismissed(a, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN)) return;
         LinearLayout card = Ui.add(content, Ui.card(a), 12);
         card.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12));

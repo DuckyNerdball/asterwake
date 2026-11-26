@@ -52,7 +52,7 @@ vka_memu_sh *vka_memu_of(vka_shader *s) {
     } else d->state = -1;
     free(w);
     if (d->state < 0) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VRED("%s shader %016llx is not drawn through compute: %s; its draws are skipped", stage_name(s->e->stage), (unsigned long long)s->key, err); }
-    else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("%s shader %016llx through compute: %u x %u x %u invocations%s", stage_name(s->e->stage), (unsigned long long)s->key, d->L.local[0], d->L.local[1], d->L.local[2],
+    else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOGQ(draw, "%s shader %016llx through compute: %u x %u x %u invocations%s", stage_name(s->e->stage), (unsigned long long)s->key, d->L.local[0], d->L.local[1], d->L.local[2],
                                                                      d->L.task ? "" : d->L.indexed ? ", indexed triangles" : d->L.points ? ", points" : ", triangles with per-primitive values"); }
     s->memu_d = d;
     pthread_mutex_unlock(&g_mu);
@@ -170,7 +170,7 @@ static void hint_load(void) {
         g_hint[s] = g_peak[s] = kb * 256; mb = mb > kb / 1024.0 ? mb : kb / 1024.0;
     }
     fclose(f);
-    VLOG("mesh draws through compute: arena sizes of earlier runs from %s (at most %.1f MiB asked), used for the first %d frames", g_hint_path, mb, HINT_FRAMES);
+    VLOGQ(draw, "mesh draws through compute: arena sizes of earlier runs from %s (at most %.1f MiB asked), used for the first %d frames", g_hint_path, mb, HINT_FRAMES);
 }
 // The finished submissions' arenas: what each asked for, once
 static void harvest(uint64_t done, uint32_t start, uint32_t maxw, int predict, const char *lim) {   // lim: what set maxw (the log)
@@ -184,7 +184,7 @@ static void harvest(uint64_t done, uint32_t start, uint32_t maxw, int predict, c
         g_dem[s] = vka_memu_size_seen(g_dem[s], asked);
         { int c = atomic_load_explicit(&g_bcap, memory_order_relaxed), used = a->bcap ? a->bcap : 128, n = VKA_ENV("DM_VK_MESH_EMU_RESET", 1) ? vka_memu_cap_after(c, asked, maxw, used) : c;   // (handed out across the submission: fewer draws a batch would not make it fit)
           if (n != c) { atomic_store(&g_bcap, n);
-              VLOG("mesh draws through compute: a batch of at most %d draws asked for %.1f MiB, more than the arena's %u MiB (%s): batches take at most %d draws now, for the rest of the run (DM_VK_MESH_EMU_BATCH)",
+              VLOGQ(draw, "mesh draws through compute: a batch of at most %d draws asked for %.1f MiB, more than the arena's %u MiB (%s): batches take at most %d draws now, for the rest of the run (DM_VK_MESH_EMU_BATCH)",
                    used, asked / 262144.0, maxw >> 18, lim, n); } }
         if (asked > g_peak[s] + g_peak[s] / 8) { g_peak[s] = asked; keep = 1; }
         if (asked <= a->words) continue;

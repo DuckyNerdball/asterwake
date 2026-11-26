@@ -34,7 +34,7 @@ final class GpuGl {
             query();
             Prefs.rememberGlFacts(app, Recommend.glFacts(vendor, version));
             done = true;
-            android.util.Log.i("nxnative", "GLES: " + vendor + " / " + renderer + " / " + version);
+            Logs.i("nxnative", "GLES: " + vendor + " / " + renderer + " / " + version);
             if (then != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(then);
         }, "nx-gpu-gl").start();
     }

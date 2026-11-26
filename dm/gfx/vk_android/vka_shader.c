@@ -68,8 +68,8 @@ static void sg_plan(unsigned sg) {
         if (qn >= sizeof q) qn = sizeof q - 1;
     }
 #undef SG_OK
-    VLOG("subgroup shaders (built for %u lanes; the device's %u, %u-%u, pinnable in %#x, pinned in %#x): %s", sg, V.subgroup_size, V.subgroup_min, V.subgroup_max, V.subgroup_req_stages, pin ? pin_stages : 0, q);
-    if (one_new) VLOG("subgroup shaders: stages whose subgroup size is wrong for the library or varies unpinned run them as one-invocation subgroups");
+    VLOGQ(shader, "subgroup shaders (built for %u lanes; the device's %u, %u-%u, pinnable in %#x, pinned in %#x): %s", sg, V.subgroup_size, V.subgroup_min, V.subgroup_max, V.subgroup_req_stages, pin ? pin_stages : 0, q);
+    if (one_new) VLOGQ(shader, "subgroup shaders: stages whose subgroup size is wrong for the library or varies unpinned run them as one-invocation subgroups");
 }
 uint32_t vka_shader_sg_pin(int stage) { return stage >= 0 && stage < 8 ? g_sg_pin[stage] : 0; }
 
@@ -86,7 +86,7 @@ static void shuffle_plan(void) {
     int want = ev && *ev ? atoi(ev) != 0 : V.driver_id == VK_DRIVER_ID_MESA_TURNIP;
     int fits = V.props.limits.maxComputeSharedMemorySize >= DMSH_VK_SHARED_MAX;
     g_shuffle_lds = want && fits;
-    VLOG("compute subgroup shuffles: %s", g_shuffle_lds ? "through workgroup memory where the library has the module (DM_VK_SHUFFLE_LDS=0: the instruction)"
+    VLOGQ(shader, "compute subgroup shuffles: %s", g_shuffle_lds ? "through workgroup memory where the library has the module (DM_VK_SHUFFLE_LDS=0: the instruction)"
          : want ? "the instruction (the device's shared memory is under DMSH_VK_SHARED_MAX)" : "the instruction (DM_VK_SHUFFLE_LDS=1: through workgroup memory)");
 }
 // DM_VK_ONE_LANE_BASE (restart; default 1): 1 = a one-lane compute shader takes the base module, and single_lane leaves a module that addresses whole subgroups as built;
@@ -109,7 +109,7 @@ static int cs_variant(const vka_shader *s) {
     for (int i = 0; i < nseen; i++) if (seen[i] == s->key) fresh = 0;
     if (fresh && nseen < 32) seen[nseen++] = s->key; else fresh = 0;
     pthread_mutex_unlock(&mu);
-    if (fresh) VLOG("shader %016llx: the base module (one-invocation subgroups; DM_VK_ONE_LANE_BASE)", (unsigned long long)s->key);
+    if (fresh) VLOGQ(shader, "shader %016llx: the base module (one-invocation subgroups; DM_VK_ONE_LANE_BASE)", (unsigned long long)s->key);
     return DMSH_VK_MOD_BASE;
 }
 VkShaderModule vka_shader_cs_module(vka_shader *s) {
@@ -145,7 +145,7 @@ static int lib_load(void) {
             // (the user's choice: never block Play on it; the app suggests one more shader update, after which updates are deltas of the same ABI)
             int legacy = vka_shlib_open(&t, p, NULL, NULL, DM_GAME_ID, NULL, e2, sizeof e2);
             if (legacy) { static const char z[12]; legacy = !memcmp(t.h->abi, z, sizeof z); vka_shlib_close(&t); if (!legacy) snprintf(e2, sizeof e2, "another ABI than this host's %s", DMSH_VK_ABI); }
-            if (!legacy) { VLOG("shader library %s not usable here: %s", p, e2); continue; }
+            if (!legacy) { VLOGQ(shader, "shader library %s not usable here: %s", p, e2); continue; }
             if (!*old || st.st_mtime > ot) { snprintf(old, sizeof old, "%s", p); ot = st.st_mtime; }
         }
         if (d) closedir(d);
@@ -179,8 +179,8 @@ static int lib_load(void) {
         char kp[1100]; const char *sl = strrchr(path, '/');
         FILE *kf = sl && snprintf(kp, sizeof kp, "%.*s/sampled-keep.json", (int)(sl - path), path) < (int)sizeof kp ? fopen(kp, "r") : NULL;
         if (kf) { char kb[1024]; size_t kn = fread(kb, 1, sizeof kb - 1, kf); fclose(kf); kb[kn] = 0; g_kept = vka_kept_kind(kb); }
-        if (g_kept == VKA_KEPT_KNOWN) VLOG("shader layer: the library was kept through a known transition: played as this version's, its shaders are not asked of the layer");
-        else if (g_kept) VLOG("shader layer: the library is a sampled keep: the shaders played are asked of the layer to verify them, and a differing one is the layer's");
+        if (g_kept == VKA_KEPT_KNOWN) VLOGQ(shader, "shader layer: the library was kept through a known transition: played as this version's, its shaders are not asked of the layer");
+        else if (g_kept) VLOGQ(shader, "shader layer: the library is a sampled keep: the shaders played are asked of the layer to verify them, and a differing one is the layer's");
     }
     // The translator's answers in the header against this device: modules built for 64-lane subgroups split ballots and shuffles into 32-lane halves, so they are right on
     // 32 or 64 lanes; storage buffers are bound rounded down to ssbo_align, which the device's alignment must divide (android/SHADERS.md "Translator answers")
@@ -188,7 +188,7 @@ static int lib_load(void) {
     sg_plan(sg); shuffle_plan();
     if (sa && (sa % V.sb_align)) { VRED("shader library %s refused: built for storage buffers at %u-byte boundaries, the device needs %llu; nothing is drawn", path, sa, (unsigned long long)V.sb_align); vka_shlib_close(&g_lib); return 0; }
     char inputs[17]; vka_shlib_str(g_lib.h->inputs, inputs);
-    VLOG("shader library %s: %u shaders, %u modules, %.1f MB (chain %s, Vulkan chain %s, inputs %s; %u-lane subgroups, storage buffers at %u)", g_lib_empty ? "(none: empty, the shader layer only)" : path,
+    VLOGQ(shader, "shader library %s: %u shaders, %u modules, %.1f MB (chain %s, Vulkan chain %s, inputs %s; %u-lane subgroups, storage buffers at %u)", g_lib_empty ? "(none: empty, the shader layer only)" : path,
          g_lib.h->entry_count, g_lib.h->mod_count, g_lib.size / 1e6, DMSH_CHAIN, DMSH_VK_CHAIN, inputs, sg, sa ? sa : 1);
     g_lib_state = 1;
     // An earlier run's layer at once, not at the first present's poll: the prewarm threads take their shaders from it (vka_shader_by_key). Until 2026-11-24 only for a
@@ -296,7 +296,7 @@ static VkResult VKAPI_CALL csm_pfb_(VkDevice d, const VkShaderModuleCreateInfo *
         }
     }
     if (nm == 1 || !(nm & (nm - 1)))
-        VLOG("texture pool reads: %llu modules report the pool IDs they read (%llu reads given the code, %llu pixel modules with early depth tests and a twin without, %llu refused; DM_VK_POOL_FB=0 off)",
+        VLOGQ(shader, "texture pool reads: %llu modules report the pool IDs they read (%llu reads given the code, %llu pixel modules with early depth tests and a twin without, %llu refused; DM_VK_POOL_FB=0 off)",
              (unsigned long long)nm, (unsigned long long)atomic_load(&g_pfb_sites), (unsigned long long)atomic_load(&g_pfb_early), (unsigned long long)atomic_load(&g_pfb_blind));
     return r;
 }
@@ -413,7 +413,7 @@ static void one_lane_env(void) {
         for (; q && *q && g_one_nenv < 16;) { char *e; uint64_t v = strtoull(q, &e, 16); if (e == q) break; if (v) g_one_env[g_one_nenv++] = v; q = *e ? e + 1 : e; }
     }
     int on = g_one_mode > 0 || (!g_one_mode && V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY);
-    if (DM_GAME_NSUBGROUP_ONE_LANE) VLOG("profile subgroup_one_lane (%d shader key%s): %s%s", DM_GAME_NSUBGROUP_ONE_LANE, DM_GAME_NSUBGROUP_ONE_LANE == 1 ? "" : "s",
+    if (DM_GAME_NSUBGROUP_ONE_LANE) VLOGQ(shader, "profile subgroup_one_lane (%d shader key%s): %s%s", DM_GAME_NSUBGROUP_ONE_LANE, DM_GAME_NSUBGROUP_ONE_LANE == 1 ? "" : "s",
                                          g_one_mode < 0 ? "off (DM_VK_ONE_LANE=0)" : g_one_mode > 0 ? "on (DM_VK_ONE_LANE=1)" : on ? "on (Qualcomm's driver; DM_VK_ONE_LANE=0: off)" : "off (this driver; DM_VK_ONE_LANE=1: on)",
                                          g_one_nenv ? ", plus DM_VK_ONE_LANE's keys" : "");
     else if (g_one_nenv) VLOG("subgroup_one_lane: %d shader key%s from DM_VK_ONE_LANE", g_one_nenv, g_one_nenv == 1 ? "" : "s");
@@ -429,7 +429,7 @@ static int one_lane_forced(uint64_t key) {
 static void single_lane(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     if (!runs_one_lane(key, stage)) return;   // sg_plan, or the profile's subgroup_one_lane
     int forced = one_lane_forced(key);
-    if (forced) VLOG("shader %016llx: subgroup operations as one-invocation subgroups (profile subgroup_one_lane / DM_VK_ONE_LANE)", (unsigned long long)key);
+    if (forced) VLOGQ(shader, "shader %016llx: subgroup operations as one-invocation subgroups (profile subgroup_one_lane / DM_VK_ONE_LANE)", (unsigned long long)key);
     // A module that addresses whole subgroups (SubgroupId, NumSubgroups: the shuffle-through-memory modules' rows) is wrong as one-invocation subgroups, which leave those
     // built-ins as the device has them: used as built, with a red line (cs_variant keeps one-lane compute shaders off those modules)
     if (one_lane_base() && vka_spv_subgroup_rows(*w, *nb / 4)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx: subgroup operations not rewritten as one-invocation subgroups: it addresses whole subgroups (SubgroupId / NumSubgroups); used as built", (unsigned long long)key); return; }
@@ -438,7 +438,7 @@ static void single_lane(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     if (stage >= DMSH_VK_STAGE_TS) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("%s shader %016llx: its subgroup operations run as one lane (the device's subgroups in this stage do not fit the library): its output is likely wrong", stage == DMSH_VK_STAGE_TS ? "task" : "mesh", (unsigned long long)key); }
     size_t on = 0; int ch = 0; char e[256] = ""; uint32_t *o = vka_spv_subgroup_single(*w, *nb / 4, &on, &ch, e, sizeof e);
     if (!o) { if (e[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx: subgroup operations in a stage without them not rewritten: %s", (unsigned long long)key, e); } return; }
-    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("shader %016llx: subgroup operations rewritten as one-invocation subgroups (%s)", (unsigned long long)key,
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOGQ(shader, "shader %016llx: subgroup operations rewritten as one-invocation subgroups (%s)", (unsigned long long)key,
                                                             forced ? "profile subgroup_one_lane / DM_VK_ONE_LANE" : stage == DMSH_VK_STAGE_GS && V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? "Turnip's geometry stage (DM_VK_SUBGROUP_GS)" : V.subgroup_stages & g_stage_bit[stage] ? "the device's subgroup size in this stage is not the library's and cannot be pinned" : "the device has none in this stage");
     free(*w); *w = o; *nb = on * 4;
 }
@@ -450,7 +450,7 @@ static void gs_fill(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     if (!VKA_ENV("DM_VK_GS_FILL", V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY)) return;
     size_t on = 0; char e[256] = ""; uint32_t *o = vka_spv_gs_fill(*w, *nb / 4, &on, e, sizeof e);
     if (!o) { if (e[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("geometry shader %016llx: not made to emit a primitive when it emits none: %s", (unsigned long long)key, e); } return; }
-    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("geometry shader %016llx: emits a degenerate primitive where it would emit none (DM_VK_GS_FILL)", (unsigned long long)key);
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOGQ(shader, "geometry shader %016llx: emits a degenerate primitive where it would emit none (DM_VK_GS_FILL)", (unsigned long long)key);
     free(*w); *w = o; *nb = on * 4;
 }
 // ---------- Modules only while a pipeline is built (vka_modhold.h; vka_shader_pin / vka_shader_unpin below) ----------
@@ -462,7 +462,7 @@ static int rel_on(void) {
     r = VKA_ENV("DM_VK_MOD_RELEASE", 1) && !V.gpl;
     int was = -1;
     if (atomic_compare_exchange_strong(&v, &was, r))
-        VLOG("shader modules: %s", r ? "given back to the driver when the last pipeline build of their shader ends, made again from the library when another build asks (DM_VK_MOD_RELEASE=0 keeps them)"
+        VLOGQ(shader, "shader modules: %s", r ? "given back to the driver when the last pipeline build of their shader ends, made again from the library when another build asks (DM_VK_MOD_RELEASE=0 keeps them)"
              : V.gpl ? "kept for the process (graphics pipeline libraries key their parts on them)" : "kept for the process (DM_VK_MOD_RELEASE=0)");
     return r;
 }
@@ -494,7 +494,7 @@ static VkShaderModule spv_module_(const vka_shlib *L, const dmsh_vk_entry *e, co
         int fixed = vka_mixed_bindings(w, nb / sizeof *w, legacy, e->bind_count);
         static _Atomic unsigned reports;
         if (fixed && atomic_fetch_add(&reports, 1) < 32)
-            VLOG("shader %016llx: recovered %d uniform-buffer texture bindings with separate samplers", (unsigned long long)key, fixed);
+            VLOGQ(shader, "shader %016llx: recovered %d uniform-buffer texture bindings with separate samplers", (unsigned long long)key, fixed);
     }
     if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
     if (deferred) { free(w); return VK_NULL_HANDLE; }
@@ -544,7 +544,7 @@ vka_shader *vka_shader_remap(vka_shader *s, uint64_t map) {
         *v = *s; memset(v->mods, 0, sizeof v->mods); v->mods[DMSH_VK_MOD_BASE] = mod; v->own_mod = 1; v->pins = 0;
         v->vin = v->fout = NULL; v->img = NULL; v->tex = NULL; v->gslink = NULL; v->gs_claim = VK_NULL_HANDLE; v->inst_bind = 0;
         v->key = s->key ^ 0x52454d41505f5053ull ^ map * 0x9E3779B97F4A7C15ull;   // ("REMAP_PS"): no library key
-        VLOG("pixel shader %016llx for another mesh module: inputs at locations %#x moved, at %#x made (0, 0, 0, 1) (map %016llx)", (unsigned long long)s->key, mv, cs, (unsigned long long)map);
+        VLOGQ(shader, "pixel shader %016llx for another mesh module: inputs at locations %#x moved, at %#x made (0, 0, 0, 1) (map %016llx)", (unsigned long long)s->key, mv, cs, (unsigned long long)map);
     } else {
         if (mod) vk.vkDestroyShaderModule(V.dev, mod, NULL);
         VRED("pixel shader %016llx: its inputs not moved for another mesh module (map %016llx): %s", (unsigned long long)s->key, (unsigned long long)map, err[0] ? err : ncache >= 32 ? "too many such shaders" : "nothing to move");
@@ -616,7 +616,7 @@ VkShaderModule vka_shader_spec_module(vka_shader *s, int gl) {
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); free(o);
              if (r) { mod = VK_NULL_HANDLE; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("%s shader %016llx: module with its specialization constants folded not made (vkCreateShaderModule %d): its subgroup lanes read 0 on Qualcomm's driver", stage_name(s->e->stage), (unsigned long long)s->key, r); }
-             else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("%s shader %016llx: specialization constants folded into the module (GL depth %d), so its subgroup lanes read right", stage_name(s->e->stage), (unsigned long long)s->key, gl); } }
+             else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOGQ(shader, "%s shader %016llx: specialization constants folded into the module (GL depth %d), so its subgroup lanes read right", stage_name(s->e->stage), (unsigned long long)s->key, gl); } }
     pthread_mutex_lock(&g_mu);
     if (!mod) s->frz_none = 1;
     else if (s->frz[gl]) { VkShaderModule had = s->frz[gl]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); return had; }
@@ -650,7 +650,7 @@ VkShaderModule vka_shader_gs_link_module(vka_shader *gs, vka_shader *vs, vka_sha
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
     free(g); free(v); free(f); free(o);
-    if (mod && !again) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOG("geometry shader %016llx: outputs added for pixel shader %016llx's inputs it does not write: locations %#x copied from vertex shader %016llx, %#x null (vka_spv_gs_link)",
+    if (mod && !again) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(shader, "geometry shader %016llx: outputs added for pixel shader %016llx's inputs it does not write: locations %#x copied from vertex shader %016llx, %#x null (vka_spv_gs_link)",
                                                                        (unsigned long long)gs->key, (unsigned long long)fs->key, copied, (unsigned long long)vs->key, nulled); }
     else if (err[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("geometry shader %016llx with pixel shader %016llx: inputs it does not write not added (%s); a driver may refuse the pipeline", (unsigned long long)gs->key, (unsigned long long)fs->key, err); }
     pthread_mutex_lock(&g_mu);   // (two threads may have made it at once: the first one in the list wins, the other's module is destroyed; no pipeline was made from it)
@@ -710,7 +710,7 @@ VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t sm
                  VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
         free(w); free(o);
         if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: outputs %#x (uint) / %#x (int) not retyped for their integer targets: %s; the base module, whose float outputs those targets do not take", (unsigned long long)s->key, umask, smask, err); }
-        else if (!again) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: float outputs %#x (uint) / %#x (int) retyped for their integer targets (their bits written as they are)", (unsigned long long)s->key, umask, smask); }
+        else if (!again) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOGQ(shader, "pixel shader %016llx: float outputs %#x (uint) / %#x (int) retyped for their integer targets (their bits written as they are)", (unsigned long long)s->key, umask, smask); }
         mod = vin_put(&s->fout, umask, smask, mod);
     }
     return mod ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (the rewrite refused: the base module)
@@ -745,7 +745,7 @@ VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t sma
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
     free(w); free(o);
     if (!again || !mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) {
-        if (mod) VLOG("compute shader %016llx: images and textures at bindings %#llx (uint) / %#llx (int) retyped for the integer textures bound there (their bits read and written as they are)",
+        if (mod) VLOGQ(shader, "compute shader %016llx: images and textures at bindings %#llx (uint) / %#llx (int) retyped for the integer textures bound there (their bits read and written as they are)",
                       (unsigned long long)s->key, (unsigned long long)umask, (unsigned long long)smask);
         else VRED("compute shader %016llx: images and textures at bindings %#llx (uint) / %#llx (int) not retyped for their integer textures: %s; the base module, which reads them as floats",
                   (unsigned long long)s->key, (unsigned long long)umask, (unsigned long long)smask, err); } }
@@ -793,7 +793,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
     free(w); free(o);
     if (!again || !mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32) {
-        if (mod) VLOG("%s shader %016llx: textures at bindings %#llx (uint) / %#llx (int) of its range retyped for the integer texture views bound there (variant %d; their bits read as they are)",
+        if (mod) VLOGQ(shader, "%s shader %016llx: textures at bindings %#llx (uint) / %#llx (int) of its range retyped for the integer texture views bound there (variant %d; their bits read as they are)",
                       stage_name(s->e->stage), (unsigned long long)s->key, (unsigned long long)k.tex_u, (unsigned long long)k.tex_s, k.variant);
         else VRED("%s shader %016llx: textures at bindings %#llx (uint) / %#llx (int) not retyped for their integer texture views: %s; read through float views of the same size, which convert them",
                   stage_name(s->e->stage), (unsigned long long)s->key, (unsigned long long)k.tex_u, (unsigned long long)k.tex_s, err); } }
@@ -855,7 +855,7 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key) {
         if (!why && e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_CLAIM", 1)) {   // memory writes: made once per primitive (vka_spv_gs_claim)
             char e2[256] = ""; s->gs_fx = gs_words(s, NULL, NULL, e2, sizeof e2);
             if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);
-            else if (s->gs_fx) VLOG("geometry shader %016llx: %d memory writes, made by one run per primitive (a claim word per primitive at set 0 binding %d)", (unsigned long long)key, s->gs_fx, VKA_GS_CLAIM_BINDING);
+            else if (s->gs_fx) VLOGQ(shader, "geometry shader %016llx: %d memory writes, made by one run per primitive (a claim word per primitive at set 0 binding %d)", (unsigned long long)key, s->gs_fx, VKA_GS_CLAIM_BINDING);
         }
         if (!why && e->c1_len) {   // the c1 bytes: a uniform buffer of their own, made once
             if (vka_static(e->c1_len, V.ub_align, &s->c1)) { memcpy(s->c1.ptr, vka_shlib_c1(L, e), e->c1_len); s->c1_len = e->c1_len; }
@@ -1019,7 +1019,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(void) {
         fclose(mark);
     }
     if (progress && !compute_cursor_save(progress, identity, resume, total, skipped)) return -3;
-    VLOG("import GPU preparation: starting at %u/%u verified compute pipelines", resume, total);
+    VLOGQ(pso, "import GPU preparation: starting at %u/%u verified compute pipelines", resume, total);
     for (unsigned i = 0; i < g_lib.h->entry_count; i++) {
         const dmsh_vk_entry *e = &g_lib.ent[i];
         if (e->stage != DMSH_VK_STAGE_CS || ++ordinal <= resume) continue;
@@ -1031,7 +1031,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(void) {
         else if (result < 0) failed++;
         else skipped++;
         if ((made + failed + skipped) % 25 == 0) {
-            VLOG("import GPU preparation: %u/%u compute pipelines, %u failed", made + failed + skipped, total, failed);
+            VLOGQ(pso, "import GPU preparation: %u/%u compute pipelines, %u failed", made + failed + skipped, total, failed);
         }
         if (progress && !failed && ordinal % 100 == 0 &&
                 (!vka_pso_checkpoint() || !compute_cursor_save(progress, identity, ordinal, total, skipped))) return -3;
@@ -1039,7 +1039,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(void) {
     int saved = !made || vka_pso_checkpoint();
     if (progress && saved && !failed)
         saved = compute_cursor_save(progress, identity, made + skipped, total, skipped);
-    VLOG("import GPU preparation: %u/%u compute pipelines made, %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
+    VLOGQ(pso, "import GPU preparation: %u/%u compute pipelines made, %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
          made, total, failed, skipped, partial, saved);
     vka_compute_report_log();
     return failed ? -2 : !saved ? -3 : partial ? 1 : 0;
@@ -1244,7 +1244,7 @@ static void layer_map(const char *root) {
         g_layer_n = cnt;
         missing_stale();
         pthread_mutex_lock(&g_ly.mu); unsigned live = g_ly.live; unsigned long long dropped = g_ly.dropped; pthread_mutex_unlock(&g_ly.mu);
-        VLOG("shader layer %s: %u shaders (the draws and dispatches that lacked a shader are resolved again; %u layer mapping%s, %llu replaced ones unmapped)", path, g_layer_n,
+        VLOGQ(shader, "shader layer %s: %u shaders (the draws and dispatches that lacked a shader are resolved again; %u layer mapping%s, %llu replaced ones unmapped)", path, g_layer_n,
              live, live == 1 ? "" : "s", dropped);
     } else { VRED("shader layer %s not used: %s", path, n ? err : "out of memory"); free(n); }
 }
@@ -1308,7 +1308,7 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
             const dmsh_vk_entry *mk = main_find(key);
             int same = mk && vka_shlib_entry_hash(LY, en) == vka_shlib_entry_hash(&g_lib, mk);
             if (!vka_kept_layer_wins(g_kept, 0, mk != NULL, same)) en = NULL;
-            else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("shader %016llx: the layer's entry differs from the kept library's and takes its place (its pipelines are made anew)", (unsigned long long)key); }
+            else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOGQ(shader, "shader %016llx: the layer's entry differs from the kept library's and takes its place (its pipelines are made anew)", (unsigned long long)key); }
         }
         if (!en) { en = main_find(key); L = &g_lib; }
         if (!en) {

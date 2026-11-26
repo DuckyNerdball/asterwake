@@ -22,6 +22,9 @@ class PackStarter(unittest.TestCase):
 static int enabled = 1;
 #define VKA_ENV(key, value) (!strcmp(key,"DM_VK_PREWARM_SEED") ? enabled : (value))
 #define VLOG(...) ((void)0)
+#define VLOGQ(g, ...) ((void)0)
+#define LOGQ(g, ...) ((void)0)
+#define LOG_ON(g) 0
 #define VRED(...) ((void)0)
 static char g_pw_path[] = "local.keys", g_pc_path[] = "driver", g_pw_shared[1];
 static const size_t dm_vk_prewarm_seed_len;

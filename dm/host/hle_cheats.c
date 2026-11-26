@@ -537,7 +537,7 @@ static void changed_load(void) {
     fclose(f);
     if (strcasecmp(bid, g_main_mod->build_id)) { LOG("[RED] cheats: %s is for build %s, not main's %s: code writes are refused", p, bid, g_main_mod->build_id); g_nchanged = 0; return; }
     g_changed_state = 1;
-    LOG("cheats: %d runs of text words the rewriter changed or moved (code writes into them are refused)", g_nchanged);
+    LOGQ(misc, "cheats: %d runs of text words the rewriter changed or moved (code writes into them are refused)", g_nchanged);
 }
 
 // The first changed run that [off, off + len) overlaps, or -1 (the runs are sorted and never overlap each other)
@@ -718,7 +718,7 @@ static int region_ready(cheat_t *c, int m) {
         uint64_t hb; size_t hopen; dm_guest_heap_range(&hb, &hopen);
         if (hb && hopen) return 1;
         if (g_dry) dry_line("waits: region 1 (heap) has no span opened yet");
-        else if (!c->heap_wait) { c->heap_wait = 1; LOG("cheats: \"%s\" waits for the game's heap (region 1 has no span opened yet)", c->name); }
+        else if (!c->heap_wait) { c->heap_wait = 1; LOGQ(misc, "cheats: \"%s\" waits for the game's heap (region 1 has no span opened yet)", c->name); }
         return 0;
     }
     if (m == 2) {
@@ -1776,7 +1776,7 @@ static void load_all(void) {
         }
     }
     if (pick < 0 && !(g_any && nbuild == 1)) {
-        LOG("cheats: %s: no file for build %s", g_dir, g_build);
+        LOGQ(misc, "cheats: %s: no file for build %s", g_dir, g_build);
         if (g_nothers && atomic_load(&g_dbg)) {   // the menu's "another version" rows, this file's context
             char list[OTHER_MAX * 18]; list[0] = 0;
             for (int i = 0; i < g_nothers; i++) { strlcat(list, " ", sizeof list); strlcat(list, g_others[i], sizeof list); }
@@ -1794,9 +1794,9 @@ static void load_all(void) {
     // pick happens before the guest starts; a later "Reload cheats" retries only when no alias mapped the first time
     if (g_main_mod && !g_alias) {
         alias_setup();
-        if (g_alias) LOG("cheats: writable alias of main mapped");
+        if (g_alias) LOGQ(misc, "cheats: writable alias of main mapped");
         else if (PLAT_IOS) LOG("cheats: the iPhone's code pages are signed: cheats write data only");
-        else if (PLAT_ANDROID) LOG("cheats: no writable alias of main on Android yet (plat_mem_alias, android/PORTING.md): cheats write data only");
+        else if (PLAT_ANDROID) LOGQ(misc, "cheats: no writable alias of main on Android yet (plat_mem_alias, android/PORTING.md): cheats write data only");
         else LOG("[RED] cheats: no writable alias of main (mach_vm_remap failed): cheats write data only");
     }
     if (g_alias) changed_load();   // which text words a code write must leave alone (only where code can be written at all)
@@ -1814,7 +1814,7 @@ static void load_all(void) {
         else if (!g_cheat[i].master && g_cheat[i].on) on++;
     }
     if (other) LOG("[RED] cheats: no file for build %s, loading %s of another build on DM_CHEATS_ANY_BUILD: its addresses may be wrong", g_build, g_cand[pick]);
-    LOG("cheats: %s: build %s: %d cheats (%d master, %d on, %d broken, %d runnable)%s", g_path, g_build, g_ncheat - labels, masters, on, bad, g_ncheat - labels - bad,
+    LOGQ(misc, "cheats: %s: build %s: %d cheats (%d master, %d on, %d broken, %d runnable)%s", g_path, g_build, g_ncheat - labels, masters, on, bad, g_ncheat - labels - bad,
         g_have_meta ? ", with its meta file" : "");
     report_build();
     atomic_store(&g_active, g_ncheat > labels);
@@ -1863,7 +1863,7 @@ void dm_cheats_init(void) {
         }
         free(dup);
     }
-    if (!g_dir[0]) { LOG("cheats: off (neither DM_CHEATS nor DM_ROOT is set)"); }
+    if (!g_dir[0]) { LOGQ(misc, "cheats: off (neither DM_CHEATS nor DM_ROOT is set)"); }
     else {   // for the main module the pass needs its base: the loader's g_mod tables them by name
         for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main") && !g_mod[i].nro) { g_main_mod = &g_mod[i]; break; }
         folder_flags();

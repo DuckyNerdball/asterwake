@@ -31,6 +31,9 @@ class MipViews(unittest.TestCase):
 #include "nvn_obj.h"
 #include "vka_soft.h"
 #define VLOG(...) ((void)0)
+#define VLOGQ(g, ...) ((void)0)
+#define LOGQ(g, ...) ((void)0)
+#define LOG_ON(g) 0
 typedef struct { VkFormat vk, view; } vka_fmt;
 typedef struct vka_img {
     struct vka_img *par;

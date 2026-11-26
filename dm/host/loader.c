@@ -142,7 +142,7 @@ int dm_sdk_ounce(void) {
         const char *b = (const char *)g_mod[i].base + g_mod[i].ro_off, *e = (const char *)g_mod[i].base + g_mod[i].key_page_off;
         if (memmem(b, (size_t)(e - b), "spec: Ounce", 11)) ounce = 1;
     }
-    if (ounce) LOG("sdk: built for the Switch 2 (spec: Ounce)");
+    if (ounce) LOGQ(boot, "sdk: built for the Switch 2 (spec: Ounce)");
     return ounce;
 }
 
@@ -229,7 +229,7 @@ static void force_check(void) {
     for (unsigned i = 0; i < g_nforce; i++)
         if (!g_force_hits[i]) { if (strict || g_flag.imports) LOG("forced takeover entry with no reference at all: %s", g_force[i].name); unused++; }
     if (unused && strict) die("forced takeover list is wrong");
-    LOG("force: %u entries hit, %u not referenced by this game", g_nforce - unused, unused);
+    LOGQ(boot, "force: %u entries hit, %u not referenced by this game", g_nforce - unused, unused);
 }
 
 // Read the rewriter table header (segment boundaries, slot numbers); any row beyond the header means an old-format build output (code modified at load time), which is rejected
@@ -320,7 +320,7 @@ static void oot_patches_apply(void) {
         return;
     }
     memcpy(dm_fps_state + 0x38, &flags, sizeof flags);
-    LOG("%s: Ocarina add-ons: Max Resolution %s, Texture Pool x2 %s, FPS Unlock %s", g_fps_mod,
+    LOGQ(boot, "%s: Ocarina add-ons: Max Resolution %s, Texture Pool x2 %s, FPS Unlock %s", g_fps_mod,
         max_res ? "on" : "off", pool_x2 ? "on" : "off", fps_unlock ? "on" : "off");
 }
 // The settings in the state page, written when the game starts (main.c, after host loading): on iOS the loading runs at app launch, before the launcher has set DM_FPS_TARGET and
@@ -338,7 +338,7 @@ void dm_fps_state_apply(void) {
     if (rs) { char *end; sc = strtof(rs, &end); if (end == rs || *end || !(sc >= 0.5f && sc <= 1.0f)) { LOG("[RED] DM_RENDER_SCALE=%s: must be 0.5 to 1.0; keeping the game's size", rs); sc = 1.0f; } else LOG("%s: 3D views rendered at %.2f of the game's size (DM_RENDER_SCALE)", g_fps_mod, sc); }
     memcpy(dm_fps_state + 0x10, &sc, sizeof sc);
     char cap[32]; snprintf(cap, sizeof cap, ", capped at %d fps", t);
-    LOG("%s: frame step %s%s (%s)", g_fps_mod, !t ? "as the game sets it" : "in whole vsyncs decided by the host", t ? cap : "", e ? "DM_FPS_TARGET" : "game profile fps_target");
+    LOGQ(perf, "%s: frame step %s%s (%s)", g_fps_mod, !t ? "as the game sets it" : "in whole vsyncs decided by the host", t ? cap : "", e ? "DM_FPS_TARGET" : "game profile fps_target");
     // The frame limit (DM_FPS_LIMIT, on Android the profile's fps_limit) caps the step too (hle_fpslock.c dm_fps_step_fold)
     dm_fps_step_fold();
 }
@@ -367,7 +367,7 @@ static void register_gates(module_t *m, const char *dir) {
             if (sscanf(line, "%lx %15s %d %lx", &ret, kind, &arg, &orig) == 4) { gate_register((uint64_t)m->base + ret, kind, arg, orig); ng++; }
         fclose(f);
     }
-    LOG("%s: gates %d patch_off %#llx keys %lu/%lu/%lu/%lu", m->name, ng, m->patch_off, (unsigned long)(plat_slot_key_entry(KEY_K18) / 8),
+    LOGQ(boot, "%s: gates %d patch_off %#llx keys %lu/%lu/%lu/%lu", m->name, ng, m->patch_off, (unsigned long)(plat_slot_key_entry(KEY_K18) / 8),
         (unsigned long)(plat_slot_key_entry(KEY_KTLS) / 8), (unsigned long)(plat_slot_key_entry(KEY_KTLR) / 8), (unsigned long)(plat_slot_key_entry(KEY_KGATE) / 8));
 }
 
@@ -436,14 +436,14 @@ static void relocate(module_t *m) {
             if (type == R_AARCH64_RELATIVE) { *where = (uint64_t)m->base + r->r_addend; cnt[0]++; continue; }
             const Elf64_Sym *s = &m->symtab[si]; int other, weak0;
             uint64_t v = bind_sym(m, s, &other, &weak0);
-            if (other && nint++ < 8) LOG("%s: %s bound to an earlier module's definition (%s)", m->name, m->strtab + s->st_name, module_of((void *)v) ? module_of((void *)v)->name : "?");
-            if (weak0 && nweak0++ < 8) LOG("%s: undefined weak %s bound to 0", m->name, m->strtab + s->st_name);
+            if (other && nint++ < 8) LOGQ(boot, "%s: %s bound to an earlier module's definition (%s)", m->name, m->strtab + s->st_name, module_of((void *)v) ? module_of((void *)v)->name : "?");
+            if (weak0 && nweak0++ < 8) LOGQ(boot, "%s: undefined weak %s bound to 0", m->name, m->strtab + s->st_name);
             if (type == R_AARCH64_JUMP_SLOT) { *where = v; cnt[2]++; }
             else { *where = v + r->r_addend; cnt[1]++; }       // ABS64 / GLOB_DAT
         }
     if (!m->nro || m->loads <= 1)
-        LOG("%s: reloc relative=%d relr=%u abs/glob=%d jump=%d%s", m->name, cnt[0], nrelr, cnt[1], cnt[2], nint ? " (some bound to an earlier module's definition)" : "");
-    if (nint > 8) LOG("%s: %d bound to an earlier module's definition in all", m->name, nint);
+        LOGQ(boot, "%s: reloc relative=%d relr=%u abs/glob=%d jump=%d%s", m->name, cnt[0], nrelr, cnt[1], cnt[2], nint ? " (some bound to an earlier module's definition)" : "");
+    if (nint > 8) LOGQ(boot, "%s: %d bound to an earlier module's definition in all", m->name, nint);
 }
 
 // ---- NRO modules (nn::ro, hle_ro.c) ----
@@ -506,7 +506,7 @@ static void preload_nros(const char *dir, FILE *f) {
         g_nmod++;
     }
     fclose(f);
-    LOG("NRO: %d modules mapped (%s), loaded when the game asks; initialized data %.1f MB, snapshotted on first load", g_nmod - n0, path, data / 1048576.0);
+    LOGQ(boot, "NRO: %d modules mapped (%s), loaded when the game asks; initialized data %.1f MB, snapshotted on first load", g_nmod - n0, path, data / 1048576.0);
 }
 
 module_t *nro_find(const uint8_t sha256[32]) {
@@ -548,7 +548,7 @@ void nro_load(module_t *m) {
     unsigned n = 0;
     for (int i = 0; i < g_nmod; i++) if (g_mod[i].loaded && &g_mod[i] != m) n += rebind(&g_mod[i], m, 1);
     pthread_rwlock_unlock(&g_modules_mu);
-    LOG("NRO %s loaded (load %u, base %p): %u imports of the modules loaded before bound to it", m->name, m->loads, m->base, n);
+    LOGQ(boot, "NRO %s loaded (load %u, base %p): %u imports of the modules loaded before bound to it", m->name, m->loads, m->base, n);
 }
 
 void nro_unload(module_t *m) {
@@ -558,7 +558,7 @@ void nro_unload(module_t *m) {
     unsigned n = 0;
     for (int i = 0; i < g_nmod; i++) if (g_mod[i].loaded) n += rebind(&g_mod[i], m, 0);
     pthread_rwlock_unlock(&g_modules_mu);
-    LOG("NRO %s unloaded: %u imports that pointed into it bound again", m->name, n);
+    LOGQ(boot, "NRO %s unloaded: %u imports that pointed into it bound again", m->name, n);
 }
 
 // DM_LOADHASH=1 (diagnostics): after loading, output an address-independent sha256 per module, to prove that the load results of "early start / no early start" are byte-identical.
@@ -710,7 +710,7 @@ static int levels_apply(module_t *m, unsigned cw, unsigned ch) {
         for (unsigned i = 0; i < rows[r].l[k].len; i++) p[i] = (uint8_t)(top > (int)i ? top - (int)i : 0);
         changed++;
     }
-    LOG("resolution: at most %ux%u (level %d of the game's %u, DM_WINDOW_SIZE=%ux%u): %d of %u level lists lowered", tw[top], th[top], top, n, cw, ch, changed, rows[r].nl);
+    LOGQ(boot, "resolution: at most %ux%u (level %d of the game's %u, DM_WINDOW_SIZE=%ux%u): %d of %u level lists lowered", tw[top], th[top], top, n, cw, ch, changed, rows[r].nl);
     return 1;
 }
 
@@ -750,7 +750,7 @@ static void window_apply(module_t *m) {
         was[i] = (p[0] >> 5) & 0xFFFF;
     }
     for (int i = 0; i < 2; i++) *(uint32_t *)(m->base + fn[i]) = 0x52800000u | (v[i] << 5);   // movz w0,#v (the old cut's bytes: 1920 = 00f08052, 1080 = 00878052)
-    LOG("window: %ux%u (%s; main+%#llx / +%#llx; the game's own %ux%u, the pack's %ux%u)", w, h, own ? "the game's own" : "DM_WINDOW_SIZE",
+    LOGQ(boot, "window: %ux%u (%s; main+%#llx / +%#llx; the game's own %ux%u, the pack's %ux%u)", w, h, own ? "the game's own" : "DM_WINDOW_SIZE",
         (unsigned long long)fn[0], (unsigned long long)fn[1], rows[r].w, rows[r].h, was[0], was[1]);
 }
 
@@ -805,7 +805,7 @@ static void rt_pool_apply(module_t *m) {
     if (row->nt && env < 0) { g_rtp_top = 1; g_rtp_tw = row->max_w[row->nt - 1]; g_rtp_th = row->max_h[row->nt - 1]; }   // the next start picks by the setting too
     char wr[48];
     if (st) snprintf(wr, sizeof wr, "%08x -> %08x", was, rtp_encode(row->word, mb)); else snprintf(wr, sizeof wr, "%08x kept", was);
-    LOG("[res] render-target pool %u MiB (%s%s; %s+%#llx %s): max_render %ux%u%s", mb, whyb, st ? "" : ", the game's own size", m->name, (unsigned long long)row->off, wr,
+    LOGQ(boot, "[res] render-target pool %u MiB (%s%s; %s+%#llx %s): max_render %ux%u%s", mb, whyb, st ? "" : ", the game's own size", m->name, (unsigned long long)row->off, wr,
         g_rtp_raised ? g_rtp_w : cw, g_rtp_raised ? g_rtp_h : ch, g_rtp_raised ? " (rt_pool's)" : st ? " (render_cfg's: below rt_pool's sizes)" : " (render_cfg's)");
 }
 
@@ -837,7 +837,7 @@ static void shape_apply(module_t *m) {
     double uh = 1920.0 / a, shift = (uh - 1080.0) / 2;
     float val[7] = {(float)(1.0 / a), (float)(a * 9.0 / 16.0), (float)shift, (float)-shift, (float)(1.0 + shift / 360.0), (float)(uh / 2), (float)(uh / 1080.0)};
     for (int i = 0; i < 7; i++) memcpy(m->base + rows[r].off[i], &val[i], 4);
-    LOG("shape_table: variant %s laid out for %s (cam %.4f, squeeze %.4f, shift %.1f, fade %.3f, top %.1f, stretch %.4f)", v, e, val[0], val[1], val[2], val[4], val[5], val[6]);
+    LOGQ(boot, "shape_table: variant %s laid out for %s (cam %.4f, squeeze %.4f, shift %.1f, fade %.3f, top %.1f, stretch %.4f)", v, e, val[0], val[1], val[2], val[4], val[5], val[6]);
 }
 
 // Switch 2 SDKs (Ounce) compile with APIBKey (pacibsp / autibsp / retab) and APGAKey (pacga), both process-wide on Linux arm64, except in
@@ -855,13 +855,13 @@ static void fiber_pac_apply(module_t *m) {
         for (size_t j = i + 0x40; j < i + 0x100 && j < n; j++) {
             if (w[j - 3] == 0x9AC233C2u && w[j] == 0xD50323BFu) {        // pacga x2, x30, x2; cmp x2, x1; b.ne; autiasp
                 w[i] = 0xDAC10530u; w[i + 4] = 0xDAC10531u; w[j] = 0xD50323FFu;   // pacib x16, x9; pacib x17, x9; autibsp
-                LOG("sdk: FiberImplByHorizon / DispatchFiberContext switched from APIAKey to APIBKey (sdk+%#zx / +%#zx)", i * 4, j * 4);
+                LOGQ(boot, "sdk: FiberImplByHorizon / DispatchFiberContext switched from APIAKey to APIBKey (sdk+%#zx / +%#zx)", i * 4, j * 4);
                 return;
             }
         }
     }
     if (dm_fiber_tagged_entry(w, n))
-        LOG("sdk: matched tagged fiber initialization and resume; cross-thread entry uses APIBKey");
+        LOGQ(boot, "sdk: matched tagged fiber initialization and resume; cross-thread entry uses APIBKey");
 #else
     (void)m;
 #endif
@@ -898,7 +898,7 @@ static void pac_patch_text(module_t *m) {
         const uint32_t v = w[i];
         if (v == 0xD65F0FFFu || v == 0xD65F0BFFu) { w[i] = 0xD65F03C0u; cnt++; }   // RETAB / RETAA -> RET
     }
-    if (cnt) LOG("%s: %zu RETAB/RETAA returns rewritten to RET (host CPU has no PAC)", m->name, cnt);
+    if (cnt) LOGQ(boot, "%s: %zu RETAB/RETAA returns rewritten to RET (host CPU has no PAC)", m->name, cnt);
 #else
     (void)m;
 #endif
@@ -922,7 +922,7 @@ static void arena_reserve(module_t *mods, int n, const char **mdir) {
     uint8_t *a = mmap(NULL, total, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (a == MAP_FAILED) { LOG("[RED] module arena of %#zx bytes not reserved: modules mapped apart", total); return; }
     g_arena = g_arena_cur = a; g_arena_end = a + total;
-    LOG("module arena %p +%#zx: %d modules back to back in load order", a, total, n);
+    LOGQ(boot, "module arena %p +%#zx: %d modules back to back in load order", a, total, n);
 }
 // An NRO (nro.tsv, preload_nros) has a mapping of its own: the arena is sized for the modules of the game's start (arena_reserve), the ones the console lays back to
 // back, and an NRO mapped into it found no room ("do not fit in the module arena (0 left)": the host stopped at start for every pack with NROs). What asks whether an
@@ -985,7 +985,7 @@ static const char *variant_dir(const char *dir, const char *name, char *buf, siz
     snprintf(p, sizeof p, "%s/%s/%s.patched.bin", dir, v, name);
     if (access(p, R_OK)) return dir;   // a module the variant leaves as it is
     snprintf(buf, n, "%s/%s", dir, v);
-    LOG("%s: variant %s (%s)", name, v, buf);
+    LOGQ(boot, "%s: variant %s (%s)", name, v, buf);
     return buf;
 }
 
@@ -1020,7 +1020,7 @@ void load_modules(const char *dir, const char **names, int n) {
         if (!i) tsd_check();
         t = now_ns(); parse_dynamic(m); tp += now_ns() - t;
         t = now_ns(); register_gates(m, mdir[i]); tg += now_ns() - t;
-        LOG("%s: base %p size %#zx", names[i], m->base, m->size);
+        LOGQ(boot, "%s: base %p size %#zx", names[i], m->base, m->size);
         m->loaded = 1; g_loaded[g_nloaded++] = m; g_nmod++;
     }
 #if PLAT_ANDROID
@@ -1042,7 +1042,7 @@ void run_module_inits(void) {
     for (int i = 0; i < g_nmod; i++) {
         module_t *m = &g_mod[i];
         if (!m->init || m->nro) continue;   // an NRO's init runs when the game loads it (hle_ro.c)
-        LOG("%s: DT_INIT +%#llx (init_array %llu entries)", m->name, m->init, m->init_arraysz / 8);
+        LOGQ(boot, "%s: DT_INIT +%#llx (init_array %llu entries)", m->name, m->init, m->init_arraysz / 8);
         ((void (*)(void))(m->base + m->init))();
     }
 }

@@ -270,7 +270,7 @@ final class Updater {
             cleanup(app);
             if (!available(app)) return;
             int[] cur = UpdateCheck.appVersion(version(app));
-            if (cur == null) { Log.i(TAG, "check skipped: version " + version(app) + " is not X.Y.Z"); return; }
+            if (cur == null) { Logs.i(TAG, "check skipped: version " + version(app) + " is not X.Y.Z"); return; }
             UpdateCheck.Update u;
             try {
                 List<List<UpdateCheck.Release>> l = releases(app);
@@ -282,8 +282,8 @@ final class Updater {
                 Log.w(TAG, "update check failed: " + why(e, "the release sources"));
                 return;
             }
-            if (u == null) { Log.i(TAG, "up to date (" + version(app) + ")"); return; }
-            Log.i(TAG, u.tag() + " is newer than " + version(app) + ": " + u.apk.name);
+            if (u == null) { Logs.i(TAG, "up to date (" + version(app) + ")"); return; }
+            Logs.i(TAG, u.tag() + " is newer than " + version(app) + ": " + u.apk.name);
             final UpdateCheck.Update got = u;
             UI.post(() -> { if (!gone(a)) popup(a, got); });
         }, "nx-update-check").start();
@@ -531,8 +531,8 @@ final class Updater {
             StringBuilder h = new StringBuilder();
             for (byte x : md.digest()) h.append(String.format(Locale.ROOT, "%02x", x));
             if (!h.toString().equals(u.sha256)) { part.delete(); throw new Failure("the download's SHA-256 does not match the release (" + h + ")"); }
-            Log.i(TAG, u.apk.name + ": " + n + " bytes, SHA-256 matches");
-        } else Log.i(TAG, u.apk.name + ": " + n + " bytes (the release gives no SHA-256)");
+            Logs.i(TAG, u.apk.name + ": " + n + " bytes, SHA-256 matches");
+        } else Logs.i(TAG, u.apk.name + ": " + n + " bytes (the release gives no SHA-256)");
         if (!part.renameTo(apk)) { part.delete(); throw new Failure(Tx.s(R.string.settings_cannot_rename_the_download)); }
         return apk;
     }
@@ -596,7 +596,7 @@ final class Updater {
             s.commit(sender.getIntentSender());
         } catch (IOException | RuntimeException e) { pi.abandonSession(id); throw e; }
         apk.delete();   // the session holds its own copy
-        Log.i(TAG, "install session " + id + " committed");
+        Logs.i(TAG, "install session " + id + " committed");
     }
 
     /** The installer's answers: its confirmation screen (the player taps Update there), or why it failed */
@@ -615,7 +615,7 @@ final class Updater {
                     if (a != null && !gone(a)) a.startActivity(confirm);
                     else c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } else if (st == PackageInstaller.STATUS_SUCCESS) {
-                    Log.i(TAG, "update installed");
+                    Logs.i(TAG, "update installed");
                 } else {
                     Log.w(TAG, "install failed: status " + st + (msg != null ? ": " + msg : ""));
                     if (st != PackageInstaller.STATUS_FAILURE_ABORTED && a != null && !gone(a))

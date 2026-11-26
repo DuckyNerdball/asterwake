@@ -49,7 +49,7 @@ final class GameReturn {
         }
         try {
             home.startActivity(i);
-            Log.i(TAG, "opened from the launcher while " + p.getString("name", "a game") + " runs: back to the game");
+            Logs.i(TAG, "opened from the launcher while " + p.getString("name", "a game") + " runs: back to the game");
             return true;
         } catch (RuntimeException e) {
             Log.w(TAG, "could not go back to the running game: " + e);

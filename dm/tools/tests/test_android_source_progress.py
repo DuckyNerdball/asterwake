@@ -25,6 +25,8 @@ class SourceProgress(unittest.TestCase):
 #define pause_point() ((void)0)
 #define VKA_ENV(name, def) (strcmp(name, "DM_VK_PREWARM_MAX") ? (def) : limit)
 #define VLOG(...) snprintf(message, sizeof message, __VA_ARGS__)
+#define VLOGQ(g, ...) VLOG(__VA_ARGS__)
+#define LOG_ON(g) 1
 static int limit = 8192, remaining, calls, at[128];
 static char message[256];
 int nxhost_source_progress(void);
