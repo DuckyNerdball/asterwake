@@ -1482,4 +1482,8 @@
     <string name="settings_build_preview">أنت تستخدم نسخة معاينة (v%1$s). قد تعطّل النسخ التجريبية الألعاب. تحل محلها النسخة المستقرة v%2$s عند صدورها.</string>
     <string name="settings_build_preview_channel">قناتك هي %1$s: ينقلك التطبيق إلى النسخة المستقرة v%2$s عند صدورها.</string>
     <string name="settings_build_hotfix">أنت تستخدم إصلاحًا سريعًا (v%1$s): إصلاح صغير بين الإصدارات الأسبوعية. يتضمنه الإصدار الأسبوعي التالي.</string>
+    <string name="home_decrypt_nsp">فك تشفير NSP</string>
+    <string name="home_decrypting_nsp">جارٍ فك تشفير %1$s</string>
+    <string name="home_decrypted_progress">تمت كتابة %1$s غيبيبايت</string>
+    <string name="home_decrypt_failed">تعذّر فك تشفير ملف NSP هذا. %1$s</string>
 </resources>

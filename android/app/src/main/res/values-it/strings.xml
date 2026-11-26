@@ -1458,4 +1458,8 @@
     <string name="settings_build_preview">Stai usando una versione di anteprima (v%1$s). Le anteprime possono rovinare i giochi. La stabile v%2$s la sostituisce quando esce.</string>
     <string name="settings_build_preview_channel">Il tuo canale è %1$s: l\'app ti porta alla versione stabile v%2$s quando esce.</string>
     <string name="settings_build_hotfix">Stai usando un hotfix (v%1$s): una piccola correzione tra le versioni settimanali. La prossima versione settimanale la include.</string>
+    <string name="home_decrypt_nsp">Decifra NSP</string>
+    <string name="home_decrypting_nsp">Decifratura di %1$s</string>
+    <string name="home_decrypted_progress">%1$s GiB scritti</string>
+    <string name="home_decrypt_failed">Impossibile decifrare questo file NSP. %1$s</string>
 </resources>

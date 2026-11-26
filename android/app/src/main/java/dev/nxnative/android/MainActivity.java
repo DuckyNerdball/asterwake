@@ -45,7 +45,7 @@ import java.util.Locale;
  * readable width, centered on a wide window. The activity handles rotation itself (configChanges), so a size change builds the page again (onConfigurationChanged).
  */
 public final class MainActivity extends Activity {
-    private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_BG = 7, PICK_SND = 8;
+    private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_BG = 7, PICK_SND = 8, PICK_NSP_KEYS = 109;
 
     private final List<Game> games = new ArrayList<>();
     private LinearLayout gameBox;   // the game cards (refresh)
@@ -62,6 +62,8 @@ public final class MainActivity extends Activity {
     private String advancedTitleId, advancedName;   // its game (null: Settings' page for every game)
     private Game settingsGame;   // the game whose settings page shows (GameSettings), else null
     private boolean merged;   // the list's duplicates were merged (Game.collapse) since this activity started
+    private File pendingNsp;
+    private NspImport nspImport;
     private File pendingGame;   // a game folder (or .nup) waiting for its pack folder
     private String pendingId;
     private File pendingPackPick;   // the pack folder the user just picked (remembered in Prefs once it is accepted)
@@ -71,6 +73,7 @@ public final class MainActivity extends Activity {
         Logs.init(this);   // DM_LOG in env.txt: the launcher's info lines in logcat (default none)
         ThorProfile.seedOotDistances(this);   // (the Thor only) before a game page lists the rows
         if (saved == null && ThorLowerScreen.moveToTop(this)) return;   // the Thor: opened on the lower screen, Home starts again on the top one
+        if (saved != null && saved.getString("nsp_input") != null) pendingNsp = new File(saved.getString("nsp_input"));
         if (saved != null) settingsPage = saved.getBoolean("settings");
         if (saved != null && saved.getString("game_settings") != null)   // a fold or unfold makes the activity again: the game's settings page stays open
             for (Game g : Game.load(this)) if (g.gameDir.equals(saved.getString("game_settings"))) { settingsGame = g; break; }
@@ -101,7 +104,13 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("settings", settingsPage);
+        if (pendingNsp != null) out.putString("nsp_input", pendingNsp.getPath());
         if (settingsGame != null) out.putString("game_settings", settingsGame.gameDir);
+    }
+
+    @Override protected void onDestroy() {
+        if (nspImport != null) nspImport.stop();
+        super.onDestroy();
     }
 
     /** Rotation, a window resize: the same page again */
@@ -2061,6 +2070,13 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PICK_NSP_KEYS) {
+            File input = pendingNsp;
+            pendingNsp = null;
+            if (input != null && result == RESULT_OK && data != null && data.getData() != null)
+                nspImport = NspImport.start(this, input, data.getData());
+            return;
+        }
         if (Ondevice.activityResult(this, request, result, data)) return;
         if (Covers.activityResult(this, request, result, data)) return;
         if (request == ReadinessActivity.REQUEST) { if (result == ReadinessActivity.FIX_DRIVER) GpuDriver.dialog(this, PICK_DRIVER); return; }   // its "Pick a GPU driver"
@@ -2204,7 +2220,16 @@ public final class MainActivity extends Activity {
         if (single) {
             Pick k = picks.get(0);
             if (k.error != null) {
-                if (k.plain != null) Ui.explain(this, Tx.s(R.string.home_cannot_use_this_nsp), k.plain, k.error).setPositiveButton(android.R.string.ok, null).show();
+                if (Nsp.ENCRYPTED.equals(k.plain)) {
+                    Ui.explain(this, k.game.getName(), k.plain, k.error)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.home_decrypt_nsp, (d, w) -> {
+                                pendingNsp = k.game;
+                                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                        .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+                                startActivityForResult(picker, PICK_NSP_KEYS);
+                            }).show();
+                } else if (k.plain != null) Ui.explain(this, Tx.s(R.string.home_cannot_use_this_nsp), k.plain, k.error).setPositiveButton(android.R.string.ok, null).show();
                 else error(k.error);
                 return;
             }

@@ -124,8 +124,9 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
 
 NSP Box (github.com/smarkyie/NSP-Box) writes a game or a DLC as an NSP of unsigned, unencrypted NCAs (a PFS0; no keys). The app reads one where it is, as it reads a
 `.nup`, with no copy and no unpacking: its files are byte ranges of the NSP (the NCAs' sections are stored plain), so each reader makes the TOC of a NUP file from
-the NSP and goes on as for a `.nup`. Names are the same with `.nsp` (`game.nsp:update/131072/romfs`). Not read: an encrypted (retail) NCA, a patch or delta
-record, an NCA no record names; the refusal says which.
+the NSP and goes on as for a `.nup`. Names are the same with `.nsp` (`game.nsp:update/131072/romfs`). The in-place reader
+accepts complete plaintext game snapshots and DLC. Asterwake can [convert an encrypted NSP](../ASTERWAKE.md#import-an-encrypted-switch-nsp)
+to a NUP in app storage before the launcher or runtime uses it.
 
 - Package of a game NSP: `update/<version>` (a base-less update, flag 1: the NSP is a whole snapshot of that version, the update already laid over the base) or
   `base` for version 0; of a DLC NSP: `addon/<title ID>`. Version and title ID come from the content meta record (CNMT), the program ID from `main.npdm`.

@@ -1442,4 +1442,8 @@
     <string name="settings_build_preview">미리보기 빌드(v%1$s)를 사용 중입니다. 미리보기는 게임을 망가뜨릴 수 있습니다. 안정판 v%2$s가 나오면 대체됩니다.</string>
     <string name="settings_build_preview_channel">현재 채널은 %1$s입니다. 안정판 v%2$s가 나오면 앱이 그 버전으로 옮겨 줍니다.</string>
     <string name="settings_build_hotfix">핫픽스(v%1$s)를 사용 중입니다. 주간 릴리스 사이의 작은 수정입니다. 다음 주간 릴리스에 포함됩니다.</string>
+    <string name="home_decrypt_nsp">NSP 복호화</string>
+    <string name="home_decrypting_nsp">%1$s 복호화 중</string>
+    <string name="home_decrypted_progress">%1$s GiB 기록됨</string>
+    <string name="home_decrypt_failed">이 NSP 파일을 복호화할 수 없습니다. %1$s</string>
 </resources>

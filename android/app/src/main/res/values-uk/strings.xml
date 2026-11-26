@@ -1466,4 +1466,8 @@
     <string name="settings_build_preview">Ти користуєшся тестовою збіркою (v%1$s). Тестові збірки можуть ламати ігри. Стабільна v%2$s замінить її, коли вийде.</string>
     <string name="settings_build_preview_channel">Твій канал: %1$s. Коли вийде стабільна v%2$s, застосунок переведе тебе на неї.</string>
     <string name="settings_build_hotfix">Ти користуєшся хотфіксом (v%1$s): невеликим виправленням між щотижневими випусками. Наступний щотижневий випуск його містить.</string>
+    <string name="home_decrypt_nsp">Розшифрувати NSP</string>
+    <string name="home_decrypting_nsp">Розшифрування %1$s</string>
+    <string name="home_decrypted_progress">Записано %1$s ГіБ</string>
+    <string name="home_decrypt_failed">Не вдалося розшифрувати цей файл NSP. %1$s</string>
 </resources>

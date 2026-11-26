@@ -8,6 +8,14 @@ Asterwake is an Android player fork of [Banana Native v0.3.51](https://git.eden-
 
 Install the [signed Asterwake preview APK](https://github.com/Link-248/asterwake/releases), select **Add game**, and pick your own supported game. Android’s single-file picker can read a supported .nup in place. For a recognized Switch 2 build, the app prepares the pack and translates the profile’s shaders from the game on the device. The import screen shows progress and supports pause and resume.
 
+### Import an encrypted Switch NSP
+
+In builds with encrypted NSP import, use **Add game** to pick your original Switch base-game NSP. Tap **Decrypt NSP**, then select your own console’s `prod.keys`. Asterwake reads the keys for this import and writes a separate `.nup` in app storage. Allow room for the decrypted files as well as the prepared pack.
+
+The importer supports NCA3 base games and ordinary DLC with standard AES-CTR sections, including NCAs protected by common tickets. For a game that needs an update, import a complete plaintext snapshot of that version. Asterwake checks the game and build when the converted package enters the normal **Prepare** flow.
+
+### Play and prepare shaders
+
 On Play, the GPU prepares this title’s known pipelines before gameplay advances. A progress screen covers the preparation hold, and the guest game clock is frozen during it. The default hold has no time limit, so a cold cache can take several minutes; a warm launch reuses compatible driver data. A title with no starter recipes learns them on its first play. Each game keeps its own list. The Vulkan header and shader-library stamp determine which compiled data the driver can reuse. New pipelines discovered during play can still cause a pause.
 
 On the tested Thor, Ocarina uses the included Turnip driver and a native 30 FPS cap with SGSR1 upscaling. The field preset renders at 960 × 540 for 1280 × 720 output. The app can keep the second screen quiet during play. The launcher’s game settings still allow manual driver and display choices.

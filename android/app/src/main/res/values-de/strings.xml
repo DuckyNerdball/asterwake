@@ -1450,4 +1450,8 @@
     <string name="settings_build_preview">Du nutzt eine Vorschauversion (v%1$s). Vorschauversionen können Spiele kaputt machen. Die stabile v%2$s ersetzt sie, sobald sie erscheint.</string>
     <string name="settings_build_preview_channel">Dein Kanal ist %1$s: Die App stellt dich auf die stabile v%2$s um, sobald sie erscheint.</string>
     <string name="settings_build_hotfix">Du nutzt einen Hotfix (v%1$s): eine kleine Korrektur zwischen den wöchentlichen Versionen. Die nächste wöchentliche Version enthält sie.</string>
+    <string name="home_decrypt_nsp">NSP entschlüsseln</string>
+    <string name="home_decrypting_nsp">%1$s wird entschlüsselt</string>
+    <string name="home_decrypted_progress">%1$s GiB geschrieben</string>
+    <string name="home_decrypt_failed">Diese NSP-Datei konnte nicht entschlüsselt werden. %1$s</string>
 </resources>

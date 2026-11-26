@@ -78,16 +78,20 @@ final class Nacp {
         File f = new File(control, "control.nacp");
         if (!f.isFile()) return null;
         try {
-            byte[] b = Files.readAllBytes(f.toPath());
             int lang = language(langTag);
-            byte[] t = titles(b);
-            int e = entry(t, lang);
-            String title = e < 0 ? null : text(t, e * 0x300, 0x200), publisher = e < 0 ? null : text(t, e * 0x300 + 0x200, 0x100);
-            String version = b.length >= 0x3070 ? text(b, 0x3060, 0x10) : null;
-            return new Control(title, publisher, version, icon(control, lang));
+            return decode(Files.readAllBytes(f.toPath()), lang, icon(control, lang));
         } catch (IOException e) {
             return null;
         }
+    }
+
+    static Control decode(byte[] b, int lang, byte[] icon) {
+        byte[] titles = titles(b);
+        int entry = entry(titles, lang);
+        String title = entry < 0 ? null : text(titles, entry * 0x300, 0x200);
+        String publisher = entry < 0 ? null : text(titles, entry * 0x300 + 0x200, 0x100);
+        String version = b.length >= 0x3070 ? text(b, 0x3060, 0x10) : null;
+        return new Control(title, publisher, version, icon);
     }
 
     /** The icon for language index lang: icon_&lt;Language&gt;.dat, else American English's, else the first icon_*.dat there */

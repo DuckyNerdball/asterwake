@@ -96,6 +96,23 @@ public final class NspJvmTest {
     }
 
     public static void main(String[] a) throws Exception {
+        if (a[0].equals("metadata")) {
+            Nup.Meta meta = Nup.open(new File(a[1])).gameMeta();
+            check("Example Game".equals(meta.title), "converted title: " + meta.title);
+            check("Example Publisher".equals(meta.publisher), "converted publisher: " + meta.publisher);
+            check("2.0.7".equals(meta.version), "converted version: " + meta.version);
+            check(Arrays.equals(meta.icon, Files.readAllBytes(new File(a[2]).toPath())), "converted icon differs");
+            return;
+        }
+        if (a[0].equals("decrypt")) {
+            try (java.io.InputStream keys = Files.newInputStream(new File(a[2]).toPath())) {
+                java.util.concurrent.atomic.AtomicLong written = new java.util.concurrent.atomic.AtomicLong();
+                boolean stop = a[4].equals("stop");
+                Nsp.decrypt(new File(a[1]), keys, new File(a[3]), () -> stop && written.get() > 0,
+                        count -> written.addAndGet(count));
+            }
+            return;
+        }
         if (a[0].equals("beside")) { beside(a); return; }
         if (a[0].equals("nupbeside")) { nupBeside(a); return; }
         if (a[0].equals("refused")) { refused(a); return; }

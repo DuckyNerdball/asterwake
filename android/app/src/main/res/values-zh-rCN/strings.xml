@@ -1442,4 +1442,8 @@
     <string name="settings_build_preview">你正在使用预览版（v%1$s）。预览版可能导致游戏出问题。稳定版 v%2$s 发布后会替换它。</string>
     <string name="settings_build_preview_channel">你的更新渠道是%1$s：稳定版 v%2$s 发布后，应用会将你切换到该版本。</string>
     <string name="settings_build_hotfix">你正在使用热修复版（v%1$s）：两次每周版本之间的小修复。下一个每周版本已包含它。</string>
+    <string name="home_decrypt_nsp">解密 NSP</string>
+    <string name="home_decrypting_nsp">正在解密 %1$s</string>
+    <string name="home_decrypted_progress">已写入 %1$s GiB</string>
+    <string name="home_decrypt_failed">无法解密此 NSP 文件。%1$s</string>
 </resources>

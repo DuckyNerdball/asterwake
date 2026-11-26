@@ -52,7 +52,7 @@ graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedd
 
 > [!NOTE]
 > Unofficial and experimental. Not affiliated with Nintendo, nxnative or Eden. No game dumps, firmware, keys or complete
-> translated shader libraries are included. The player decrypts nothing and reads your own dump, made from your own console. Most of the
+> translated shader libraries are included. Use your own dump, made from your own console. Most of the
 > code was written with an AI coding assistant (Claude) and tested by hand. [More](../docs/players/about.md).
 
 ## Games
@@ -85,7 +85,8 @@ phone (Polish and Thai too, where the game has them) or can be set per game. [Ex
   (`0400C3F00006E000`). Tested on a Snapdragon 8 Elite Gen 5 with 16 GB, with the phone's own Qualcomm (system) driver
   and Turnip.
 - Your own dump of the game, as a folder (or a `.nup` file of one): `base/`, and `updates/<version>/` and `dlc/` if you
-  have them, each with `exefs/` and `romfs/`. XCI and encrypted (retail) NSP files don't work; a plain NSP that NSP Box wrote is read where it is, as a `.nup` is.
+  have them, each with `exefs/` and `romfs/`. The Android app reads plaintext NSPs in place. The current Asterwake source also supports
+  [importing an encrypted Switch NSP](../ASTERWAKE.md#import-an-encrypted-switch-nsp).
 - Recommended: a Windows PC or a Mac, and a phone cooler.
 
 ## Setup

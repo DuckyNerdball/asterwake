@@ -101,7 +101,7 @@ final class Nup {
      * Where a .nup's bytes come from: a channel read by position (pread), its size, and what identifies its content for the caches (path or document, size, time).
      * close() closes the channel and what it came from (a file, or a descriptor the provider gave).
      */
-    static final class Source implements Closeable {
+    static class Source implements Closeable {
         final FileChannel ch;
         final long size;
         final String key;
