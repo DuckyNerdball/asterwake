@@ -1,0 +1,237 @@
+package dev.nxnative.android;
+
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Credentials;
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.ParcelFileDescriptor;
+import android.os.Process;
+import android.os.RemoteException;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/** One start by foreground :pack, one owner, one native process. */
+public final class OodleService extends Service {
+    private static final int HELLO = 1, RUN = 2, READY = 3, RETIRING = 4;
+    private static Messenger owner;   // claimed once per process, including across Service instances
+    private final IBinder.DeathRecipient ownerDied = this::stopSelf;
+    private boolean started;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Messenger endpoint = new Messenger(new Handler(Looper.getMainLooper(), msg -> {
+        if (!started && msg.what == RUN && msg.sendingUid == Process.myUid() && owner.equals(msg.replyTo)) {
+            started = true;
+            Bundle request = msg.getData();   // Handler recycles the Message after this callback
+            Messenger reply = msg.replyTo;
+            new Thread(() -> serve(request, reply), "nxoodle-accept").start();
+        }
+        return true;
+    }));
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        Messenger client = intent.getParcelableExtra("owner");
+        if (owner != null) {
+            if (owner.equals(client)) return START_NOT_STICKY;   // retry and explicit start for the same owner
+            // Queue the death-observable Binder in the new owner's process before Android
+            // acknowledges this start. This process can exit immediately after the return.
+            try { replyTo(client, RETIRING); } catch (RemoteException ignored) { }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        owner = client;
+        handler.post(() -> {
+            try {
+                owner.getBinder().linkToDeath(ownerDied, 0);
+                replyTo(client, HELLO);
+            } catch (RemoteException e) { stopSelf(); }
+        });
+        return START_NOT_STICKY;
+    }
+
+    private void replyTo(Messenger client, int what) throws RemoteException {
+        Message msg = Message.obtain(null, what);
+        msg.replyTo = endpoint;
+        client.send(msg);
+    }
+
+    @Override public void onDestroy() {
+        super.onDestroy();
+        Process.killProcess(Process.myPid());
+    }
+
+    private static void serve(Bundle r, Messenger reply) {
+        ParcelFileDescriptor log = r.getParcelable("log");
+        try {
+            try (ParcelFileDescriptor diagnostics = log) {
+                Os.dup2(diagnostics.getFileDescriptor(), 2);
+            }
+            try (LocalServerSocket listener = new LocalServerSocket(r.getString("socket"))) {
+                reply.send(Message.obtain(null, READY));   // Python can connect immediately
+                for (;;) {
+                    try (LocalSocket peer = listener.accept()) {
+                        Credentials cred = peer.getPeerCredentials();
+                        if (cred.getUid() != Process.myUid() || cred.getPid() != r.getInt("client")) continue;
+                        Os.dup2(peer.getFileDescriptor(), 0);
+                        Os.dup2(peer.getFileDescriptor(), 1);
+                        break;
+                    }
+                }
+            }
+            String dir = r.getString("directory"), title = r.getString("title"), modules = r.getString("modules");
+            Os.setenv("DM_OODLE_SERVE", "1", true);
+            Os.setenv("DM_OODLE_MODULES", dir, true);
+            if (r.getString("dmLog") != null) Os.setenv("DM_LOG", r.getString("dmLog"), true);
+            Native.load(title);
+            ArrayList<String> argv = new ArrayList<>(Arrays.asList("nxhost", dir));
+            if ("generic".equals(Native.host())) {
+                String error = Native.configureGeneric(r.getString("profile"), title, modules, r.getString("build"));
+                if (error != null) throw new IOException(error);
+            } else {
+                argv.addAll(Arrays.asList(modules.split(" ")));
+            }
+            if (Native.startDecoder(argv.toArray(new String[0])) != 0) throw new IOException("cannot start the host thread");
+        } catch (Exception | LinkageError e) {
+            String reason = "[RED] archive decoder service: " + e;
+            Log.e("nxpack", reason);
+            byte[] line = (reason + "\n").getBytes(StandardCharsets.UTF_8);
+            try { Os.write(FileDescriptor.err, line, 0, line.length); }
+            catch (ErrnoException | InterruptedIOException ignored) { /* also in logcat */ }
+            Process.killProcess(Process.myPid());
+        }
+    }
+
+    /** Owned by one serial split in :pack. Binder messages run on the main looper. */
+    static final class Session {
+        final String socket = "nxoodle." + UUID.randomUUID();
+        private final Context context;
+        private final Intent intent;
+        private final Bundle request = new Bundle();
+        private final CountDownLatch ready = new CountDownLatch(1), exited = new CountDownLatch(1);
+        private final Messenger reply = new Messenger(new Handler(Looper.getMainLooper(), this::receive));
+        private boolean requested, closed;
+        private IBinder remote, retiring;
+        private int logFd;
+        private String failure;
+
+        Session(Context context, String title, File directory, File profile) {
+            this.context = context;
+            intent = new Intent(context, OodleService.class).putExtra("owner", reply);
+            request.putString("socket", socket);
+            request.putInt("client", Process.myPid());
+            request.putString("title", title);
+            request.putString("directory", directory.getAbsolutePath());
+            if (profile != null) request.putString("profile", new File(profile, "game.tsv").getAbsolutePath());
+        }
+
+        String open(String modules, String build, int fd) {
+            synchronized (this) {
+                if (closed || requested) return failure != null ? failure : "decoder session has ended";
+                logFd = fd;   // borrowed from Python until open returns
+                request.putString("modules", modules);
+                request.putString("build", build);
+                request.putString("dmLog", Os.getenv("DM_LOG"));
+                start();
+            }
+            try {
+                if (!ready.await(30, TimeUnit.SECONDS)) stop("decoder service did not open its socket within 30 seconds");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                stop("interrupted while starting the decoder service");
+            }
+            synchronized (this) { return failure; }
+        }
+
+        private void start() {
+            try {
+                requested = context.startService(intent) != null;
+                if (!requested) stop("Android refused to start the decoder service");
+            } catch (IllegalStateException | SecurityException e) { stop("cannot start the decoder service: " + e); }
+        }
+
+        private synchronized boolean receive(Message msg) {
+            if (msg.sendingUid != Process.myUid()) return true;
+            if (msg.what == READY) {
+                ready.countDown();
+                return true;
+            }
+            IBinder binder = msg.replyTo.getBinder();
+            if (msg.what == RETIRING) {
+                if (binder.equals(retiring) || remote != null) return true;
+                retiring = remote = binder;   // keep the death recipient reachable until the fence opens
+                // The previous split was cancelled before its first callback. This
+                // process accepts no work. Start ours only after its Binder dies.
+                Runnable afterExit = () -> {
+                    synchronized (this) {
+                        if (!binder.equals(remote)) return;   // fresh HELLO already arrived
+                        remote = null;
+                        if (!closed) start();
+                        else exited.countDown();
+                    }
+                };
+                try { binder.linkToDeath(afterExit::run, 0); }
+                catch (RemoteException dead) { afterExit.run(); }
+                return true;
+            }
+            if (msg.what != HELLO || binder.equals(retiring) || remote != null && !remote.equals(retiring)) return true;
+            remote = binder;
+            try { binder.linkToDeath(this::died, 0); }
+            catch (RemoteException dead) { died(); return true; }
+            if (closed) return true;
+            try (ParcelFileDescriptor diagnostics = ParcelFileDescriptor.fromFd(logFd)) {
+                request.putParcelable("log", diagnostics);
+                Message run = Message.obtain(null, RUN);
+                run.setData(request);
+                run.replyTo = reply;
+                msg.replyTo.send(run);
+            } catch (IOException | RemoteException e) { stop("cannot hand off to the decoder: " + e); }
+            return true;
+        }
+
+        private synchronized void died() {
+            exited.countDown();
+            if (ready.getCount() != 0) stop("decoder exited before opening its socket");
+        }
+
+        synchronized void stop(String reason) {
+            if (closed) return;
+            closed = true;
+            failure = reason;
+            if (requested) context.stopService(intent);   // cancels even an undelivered start
+            ready.countDown();
+        }
+
+        void finish() throws IOException {
+            synchronized (this) {
+                stop("split ended");
+                if (remote == null) return;   // any late HELLO is refused; RETIRING fences the next start
+            }
+            try {
+                if (!exited.await(10, TimeUnit.SECONDS)) throw new IOException("archive decoder process did not exit");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted waiting for the archive decoder to exit", e);
+            }
+        }
+    }
+}

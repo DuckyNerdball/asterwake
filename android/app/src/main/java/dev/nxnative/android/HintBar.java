@@ -13,6 +13,9 @@ import android.widget.TextView;
  * are letters in rounded plates: the button-icon font (nintendo_ext.ttf) belongs to the games' packs and is not in the launcher.
  */
 final class HintBar extends LinearLayout {
+    /** What the bar covers of a page's bottom edge above the navigation bar (its 32 dp, the gap under it, a little air): Ui.PadScroll keeps the focused row above it */
+    static final int ROOM_DP = 44;
+
     HintBar(Context c) {
         super(c);
         setOrientation(HORIZONTAL);

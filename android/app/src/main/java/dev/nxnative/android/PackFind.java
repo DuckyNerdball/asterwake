@@ -162,6 +162,19 @@ final class PackFind {
     }
 
     /**
+     * A file picked inside a dump folder (Add game opens the file picker) → that dump folder: the outermost folder above it with a main.npdm (Pack.npdmOf: base/,
+     * updates/&lt;v&gt;/ or exefs/), not above its volume's root; else the file's own folder, which Add game then searches for games (gamesIn)
+     */
+    static File dumpOf(File picked) {
+        File dump = picked.getParentFile(), stop = volumeRoot(picked);
+        for (File d = dump; d != null; d = d.getParentFile()) {
+            if (Pack.npdmOf(d) != null) dump = d;
+            if (d.equals(stop)) break;
+        }
+        return dump;
+    }
+
+    /**
      * Whether a file of the list is a part of a game that another file of the list stands for, so that Add game lists that one only and it finds the rest beside
      * it (Nup.companions): a DLC NSP; an NSP of a version that a newer NSP of the game outranks, or of a game with a .nup beside it that has its base; a .nup with no
      * base package (an update or DLC of its own) beside a .nup of its game that has one. A .nup with a base package stands for itself, whatever else is beside it

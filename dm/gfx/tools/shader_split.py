@@ -73,7 +73,7 @@
 import base64, collections, concurrent.futures as cf, functools, glob, hashlib, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from typing import NoReturn
-from romfs import os, open, is_image
+from romfs import os, open, is_image, file_identity, refresh_mounts
 import nup
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../games')); import game as _game
 from profile_guess import glsl_sources
@@ -105,6 +105,7 @@ def red(msg) -> NoReturn: sys.exit('[RED] ' + msg)
 
 def stage(text):
     """'stage: <text>': the phase the split is in, which Prepare's card shows after "Finding the shaders" (PackService, Job.stepNote); its progress lines then count it"""
+    if _archive_progress is not None and text.startswith('reading compressed game files ('): return
     print(f'stage: {text}', flush=True)
 
 def field(d, fmt, at, where):
@@ -507,6 +508,12 @@ def glslc_stage(ctl, code):
     if nvn2_ctl(ctl): return nvn2_stage(ctl, code)
     headerless_cs = code[:4] not in (CS_MAGIC, GFX_MAGIC) and len(ctl) >= 0x754 and all(struct.unpack_from('<3I', ctl, 0x748))
     return 'cs' if code[:4] == CS_MAGIC or headerless_cs else sph_stage(code) if code[:4] == GFX_MAGIC and len(code) >= 0x34 else None
+
+def compute_facts(ctl):
+    """The split and the run-time layer use the same workgroup dimensions and 16-byte shared memory alignment."""
+    at = 0x58 if nvn2_ctl(ctl) else 0x748
+    x, y, z, shared = struct.unpack_from('<4I', ctl, at)
+    return {'local': [x, y, z], 'shared': (shared + 15) // 16 * 16}
 
 def glslc_layout(d, h):
     """The header of the GLSLC output at h → (the whole output's length, section count, first section header, distance between section headers), all relative to the output.
@@ -2308,44 +2315,90 @@ def smash_arc_shaders(path, rel, ents, out):
             n = len(out); scan_blob(b, label, out)
             if len(out) == n and b'\x91\x68\x86\x19' in b: out.extend(glslc_shaders(b, label, need=False))
 
+class DecoderServiceError(SystemExit):
+    """Losing the one Android decoder invalidates the split, including a curated scan."""
+
+
 _OODLE = None
+_PROBE_DECODER = True
+
+def possible_decoder(img):
+    return (b'LZ5_decompress_safe\0' in img or b'OodleLZ_Decompress\0' in img or
+            b'oodlelzcompressors.cpp' in img and b'asked to decode Legacy compressor' in img)
+
 def oodle_ask(comp, n):
-    """The game's own decoder: OodleLZ_Decompress (Trinity's packs are Oodle Mermaid, Pokémon Legends: Arceus's GFPAK entries Oodle Kraken, and Oodle is linked into main), or LZ5_decompress_safe (DRAGON QUEST XI S's legacy Unreal paks):
-    one Mac host per worker process in its tool mode (dm/host/hle_oodle.c, DM_OODLE_SERVE), fed over a pipe. DM_OODLE_HOST = the host, DM_OODLE_MODULES = the rewritten modules it loads
-    (the NSP script sets both for a game with Trinity packs, Oodle PKZ or GFPAK entries, or legacy Unreal paks, profile_guess.py shader_sources). → (the decoded bytes or None, the host is gone)"""
+    """Send one stream to the game's Oodle or LZ5 decoder (hle_oodle.c). Return (bytes or None, host gone)."""
     global _OODLE
+    phone = sys.platform == 'android'
     if _OODLE is None:
         import tempfile
-        host, mods = os.environ.get('DM_OODLE_HOST'), os.environ.get('DM_OODLE_MODULES')
-        if not host or not mods: red('Oodle- or LZ5-compressed game files: set DM_OODLE_HOST (the Mac host, make -C dm/host GAME=<id> dmhost) and DM_OODLE_MODULES (the rewritten modules) to decode them with the game\'s own decoder')
-        err = tempfile.TemporaryFile()
-        _OODLE = (subprocess.Popen([host, mods], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=dict(os.environ, DM_OODLE_SERVE='1')), err)
+        err = tempfile.TemporaryFile(mode='a+b') if phone else tempfile.TemporaryFile()
+        try:
+            if phone:
+                if rd := os.environ.get('DM_SPLIT_RESUME'):
+                    os.makedirs(rd, exist_ok=True)
+                    with open(os.path.join(rd, 'decoder.active'), 'wb') as f: os.fsync(f.fileno())
+                from android_oodle import Decoder
+                try: proc = Decoder(GAME, sys.argv[2], err, stage)
+                except (OSError, ValueError, RuntimeError, ImportError, KeyError) as e:
+                    err.seek(0)
+                    detail = err.read().decode(errors='replace').strip()
+                    raise DecoderServiceError(f'[RED] cannot start the archive decoder service: {e}' + (f'\n{detail}' if detail else '')) from e
+            else:
+                host, mods = os.environ.get('DM_OODLE_HOST'), os.environ.get('DM_OODLE_MODULES')
+                if not host or not mods: red("Oodle- or LZ5-compressed game files: set DM_OODLE_HOST (the Mac host, make -C dm/host GAME=<id> dmhost) and DM_OODLE_MODULES (the rewritten modules) to decode them with the game's own decoder")
+                proc = subprocess.Popen([host, mods], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=dict(os.environ, DM_OODLE_SERVE='1'))
+        except BaseException:
+            err.close()
+            raise
+        _OODLE = proc, err
     p, err = _OODLE
+    if phone:
+        if p.gone: return None, True
+        try: return p.request(comp, n), False
+        except TimeoutError as e: raise DecoderServiceError(f'[RED] archive decoder service: {e}') from e
+        except (OSError, EOFError, ValueError):
+            p.gone = True
+            return None, True
     try:
         p.stdin.write(struct.pack('<QQ', len(comp), n)); p.stdin.write(comp); p.stdin.flush()
         got = struct.unpack('<Q', p.stdout.read(8))[0]
-    except (BrokenPipeError, struct.error): got = None
-    if got == n: return p.stdout.read(n), False
-    return None, got != 0   # 0: the decoder refused the stream, and the host goes on
+        if got == n:
+            data = p.stdout.read(n)
+            if len(data) == n: return data, False
+        elif got == 0: return None, False   # the decoder refused the stream and can serve another
+    except (OSError, struct.error): pass
+    return None, True
 
 def oodle_said():   # what the host wrote so far
     assert _OODLE
+    if sys.platform == 'android':
+        # Binder passed a duplicate of this fd. Seeking would also move the host's stderr offset.
+        proc, log = _OODLE
+        if proc.gone and proc.last_log is not None: return proc.last_log
+        fd = log.fileno()
+        message = os.pread(fd, os.fstat(fd).st_size, 0).decode(errors='replace')
+        if proc.gone: proc.last_log = message
+        return message
     _OODLE[1].seek(0)
     return _OODLE[1].read().decode(errors='replace')
 
-def oodle_red(comp, n) -> NoReturn:
-    red(f'the game\'s decoder in the Mac host failed on a {len(comp)} → {n} byte stream; ---- host output ----\n' + oodle_said()[-3000:])
+def oodle_red(comp, n, gone):
+    output = oodle_said()[-3000:]
+    if gone and sys.platform == 'android':
+        raise DecoderServiceError(f"[RED] archive decoder service exited or sent an incomplete reply on a {len(comp)} → {n} byte stream\n{output}")
+    red(f"the game's decoder in the host failed on a {len(comp)} → {n} byte stream; ---- host output ----\n" + output)
 
 def oodle(comp, n):
-    s, _ = oodle_ask(comp, n)
-    if s is None: oodle_red(comp, n)
+    s, gone = oodle_ask(comp, n)
+    if s is None: oodle_red(comp, n, gone)
     return s
 
 def oodle_supposed(comp, n):
     """A stream a blind scan only supposes (uepak.shader_map_entries): None when the decoder refuses it, or main has no decoder to refuse it (hle_oodle.c lzd_find: OCTOPATH TRAVELER's Unreal 4.18 links no
-    Oodle). A host that is gone for any other reason is red, as it says nothing about the stream"""
+    Oodle, desktop probe). Prepare requires a live reply for a credible candidate; a service exit leaves its contents unknown"""
     s, gone = oodle_ask(comp, n)
-    if gone and 'no streaming decoder to find' not in oodle_said(): oodle_red(comp, n)
+    if gone and (sys.platform == 'android' or 'no streaming decoder to find' not in oodle_said()): oodle_red(comp, n, gone)
     return s
 
 def trinity_shaders(path, rel, packs, out):
@@ -2406,60 +2459,104 @@ def ue3_shaders(d, label):
     return out
 
 UE_LEGACY, UE_IO = 'UE legacy pak', 'UE IoStore'
-def ue_legacy_jobs(files, parts=64, mains=()):
-    """Unreal paks whose shaders are inline in the cooked packages (uepak.inline_shaders): legacy paks (version 4, DRAGON QUEST XI S: pakchunk0-Switch.pak and pakchunk1-Switch.pak, 13.8 GB,
-    and the update's *_0_P.pak) and version 11 paks without shader code archives (OCTOPATH TRAVELER II: Majesty-Switch.pak, 3.3 GB). The engine mounts them all as one view, and a patch pak
-    (name ending in _P.pak) wins over the others for the same path. Only the newest copy of each path is scanned. With IoStore on (Mario & Luigi: Brothership) the cooked packages are the export bundles
-    of the containers beside such a pak, the pak holding only the global shader cache of the shaders: those chunks are scanned too, the newest copy of each chunk ID (uepak.mount_order).
+# Non-package sidecars in an inline Unreal pak. Their outer blocks can be encrypted and compressed.
+UE_SIDECARS = ('.ini', '.uplugin', '.locmeta', '.locres', '.ufont', '.ttf', '.otf',
+               '.awb', '.acb', '.bnk', '.wem', '.wav', '.ogg', '.usm', '.mp4', '.bk2')
+def ue_member_kind(mounted):
+    path = '/' + mounted.lower().strip('/')
+    if path.endswith('.ushaderbytecode'): return 'shared'
+    if path.endswith(UE_SIDECARS) or '/config/' in path and path.endswith('.json'): return 'sidecar'
+    if posixpath.basename(path).startswith('globalshadercache-') and path.endswith('.bin'): return 'global'
+    if path.endswith('.uexp'): return 'export'
+    if path.endswith(('.uasset', '.umap')): return 'package'
+    if '/shaders/' in path: return 'shader'
+    return 'other'
+
+def ue_legacy_jobs(files, parts=64, mains=(), sizes=None):
+    """Winning inline pak members and IoStore export bundles. A shared library in the same mount
+    has its own reader. Opaque members also retain the ordinary scan at physical file offsets.
     A pak whose index is encrypted (Little Nightmares II: Helios-Switch.pak, version 8, every entry encrypted too) is opened with the AES key from mains, the ExeFS main of every version
     (uepak.Keys), and its jobs carry the key: (UE_LEGACY, names, key). An encrypted container (DRAGON BALL Sparking! ZERO: every pakchunk*-Switch.utoc, the index of the pak beside each
     encrypted too) is read with the key that opens that pak, else the first key found, and its jobs carry it: (UE_IO, chunks, key).
     → ([(pak path, rel, (UE_LEGACY, names[, key])) or (TOC path, rel, (UE_IO, chunk indices[, key])), …] in about equal raw sizes, the pak and container paths taken)"""
     key_of = uepak.Keys(mains)
+    strict = sys.platform == 'android'
     def key(p):
         try: return key_of(p)
-        except (OSError, ValueError, struct.error): return None
-    def inline(p):
-        try: return uepak.inline_shaders(p, key(p)) is True
-        except (OSError, ValueError, struct.error): return False
-    paks = [(p, r) for p, r in files if p.endswith('.pak') and inline(p)]
-    if not paks: return [], set()
-    view, keys = {}, {}
-    for p, r in sorted(paks, key=lambda x: (x[1].endswith('_P.pak'), x[1])):   # patch paks last, so they replace; one view per pak folder (one per version given)
-        try:   # all of a pak's names or none: a patch pak read halfway would still replace the base pak's files
+        except uepak.NotContainer: return None
+        except (OSError, ValueError, struct.error) as e:
+            if strict: raise ValueError(f'{p}: {e}') from e
+            return None
+    paks = [(p, r) for p, r in files if p.endswith('.pak')]
+    view, keys, taken = {}, {}, set()
+    for p, r in sorted(paks, key=lambda x: uepak.mount_order(x[1])):
+        try:
             keys[p] = key_of(p); pk = uepak.Pak(p, keys[p])
-            view.update({(os.path.dirname(p), pak_path(pk.mount, name)): (p, r, name, pk.entry(name)['raw']) for name in pk.files})
-        except (OSError, ValueError) as e: print(f'[RED] /{r}: the pak cannot be read ({e}); its shaders are left out', flush=True)
-    chunks, taken, folders = {}, {p for p, _ in paks}, {os.path.dirname(p) for p, _ in paks}
-    for p, r in sorted(((p, r) for p, r in files if p.endswith('.utoc') and os.path.dirname(p) in folders), key=lambda x: uepak.mount_order(x[0])):
+            physical = False
+            for name in pk.files:
+                mounted = pak_path(pk.mount, name)
+                kind = ue_member_kind(mounted)
+                if kind in ('shared', 'other', 'shader'): physical = True
+                if kind in ('shared', 'sidecar'): continue
+                view[os.path.dirname(p), mounted] = (p, r, name, pk.entry(name)['raw'])
+            if not physical: taken.add(p)
+        except uepak.NotContainer: continue
+        except (OSError, ValueError) as e:
+            if strict: raise ValueError(f'{p}: {e}') from e
+            print(f'[RED] /{r}: the pak cannot be read ({e}); its shaders are left out', flush=True)
+    chunks = {}
+    for p, r in sorted(((p, r) for p, r in files if p.endswith('.utoc')), key=lambda x: uepak.mount_order(x[0])):
         try: t = uepak.Toc(p)
-        except (OSError, ValueError, struct.error) as e: print(f'[RED] /{r}: the container cannot be read ({e}); its shaders are left out', flush=True); continue
+        except (OSError, ValueError, struct.error) as e:
+            if isinstance(e, uepak.NotContainer): continue
+            if strict: raise ValueError(f'{p}: {e}') from e
+            print(f'[RED] /{r}: the container cannot be read ({e}); its shaders are left out', flush=True); continue
         bundles = t.export_bundles()
         if not bundles: continue
         if t.encrypted:
             beside = p[:-len('.utoc')] + '.pak'
-            keys[p] = (key(beside) if os.path.exists(beside) else None) or next(iter(key_of.found), None)
-            if not keys[p]: print(f'[RED] /{r}: the container is encrypted and no key of the game opens the pak beside it; its shaders are left out', flush=True); continue
-        taken.update([p, *t.ucas_paths()])
+            beside_key = key(beside) if os.path.exists(beside) else None
+            if strict:
+                candidates = key_of.by_guid.get(t.guid, set())
+                keys[p] = beside_key if beside_key in candidates else None
+                if not keys[p] and len(candidates) == 1: keys[p] = next(iter(candidates))
+            else: keys[p] = beside_key or next(iter(key_of.found), None)
+            if not keys[p]:
+                reason = f'/{r}: the container is encrypted and no key of the game opens the pak beside it'
+                if strict: raise ValueError(reason)
+                print(f'[RED] {reason}; its shaders are left out', flush=True)
+                continue
+        taken.add(p)
+        if len(bundles) + len(t.of_type(uepak.IO_SHADER_LIBRARY)) + len(t.of_type(uepak.IO_SHADER_CODE)) == len(t.ids):
+            taken.update(t.ucas_paths())
         chunks.update({(os.path.dirname(p), t.ids[i]): (p, r, i, t.ranges[i][1]) for i in bundles})
     jobs = []
-    def job(p, r, tag, ns): return (p, r, (tag, tuple(ns), keys[p]) if keys.get(p) else (tag, tuple(ns)))
+    def add_jobs(tag, entries):
+        for (p, r), members in entries.items():
+            names = tuple(name for name, _ in members)
+            job = (p, r, (tag, names, keys[p]) if keys.get(p) else (tag, names))
+            jobs.append(job)
+            if sizes is not None: sizes[id(job)] = sum(raw for _, raw in members)
     for tag, items in ((UE_LEGACY, view.values()), (UE_IO, chunks.values())):
         cur, size, step = collections.defaultdict(list), 0, sum(v[3] for v in items) / parts
         for p, r, name, raw in sorted(items, key=lambda x: (x[1], x[2])):
-            cur[(p, r)].append(name); size += raw
-            if size >= step: jobs += [job(p_, r_, tag, ns) for (p_, r_), ns in cur.items()]; cur, size = collections.defaultdict(list), 0
-        jobs += [job(p_, r_, tag, ns) for (p_, r_), ns in cur.items()]
+            cur[(p, r)].append((name, raw)); size += raw
+            if size >= step:
+                add_jobs(tag, cur); cur, size = collections.defaultdict(list), 0
+        add_jobs(tag, cur)
     return jobs, taken
 
 _PAKS = {}
+_archive_progress = None
 def ue_packages(items, out, shown=8):
-    """Cooked packages [(label, read() → bytes)] of one job, each scanned on its own: one that does not read costs that package, not the rest of its job (a job is about 1/64 of a pak's bytes, up to
+    """Cooked packages [(label, read() → (package offset, payload) pairs, kind)] of one job, each scanned on its own: one that does not read costs that package, not the rest of its job (a job is about 1/64 of a pak's bytes, up to
     thousands of files), and only the first few of a job get a line, as a host that is gone fails every package after it, each with its output.
     → extra for scan_file's result: ('unreadable', the first reason, how many), or None"""
     first, lost = '', 0
-    for label, read in items:
-        try: ue_inline_shaders(read(), label, out)
+    for label, read, kind in items:
+        try:
+            for offset, data in read(): ue_inline_shaders(data, label, out, kind, offset)
+        except DecoderServiceError: raise
         except (Exception, SystemExit) as e:   # red() is a SystemExit
             why = unreadable_why(e, label); first = first or why; lost += 1
             if lost <= shown: print(f'[RED] {why} (its shaders are left out)', flush=True)
@@ -2475,16 +2572,32 @@ def ue_legacy_shaders(path, rel, names, out, key=None):
     for the shader records the engine keeps inline; key: the AES key of a pak whose index and entries are encrypted (ue_legacy_jobs) → ue_packages's extra"""
     pk = _PAKS.get(path) or _PAKS.setdefault(path, uepak.Pak(path, key))
     label = lambda name: re.sub(r"^(\.\./)+", "", pak_path(pk.mount, name))
-    return ue_packages(((f'/{rel}#{label(name)}', lambda name=name: pk.read(name, decode=oodle)) for name in names), out)
+    progress = _archive_progress.advance if _archive_progress else None
+    return ue_packages(((f'/{rel}#{label(name)}', lambda name=name: [(0, pk.read(name, decode=oodle, progress=progress))], ue_member_kind(pak_path(pk.mount, name)))
+                        for name in names), out)
 
 def ue_io_shaders(path, rel, chunks, out, key=None):
     """Export bundles of an IoStore container (ue_legacy_jobs), decoded with the game's own decoder as far as its blocks need it, and scanned as a pak's cooked packages are; labelled by the package's
     path where the container has a directory index, so that shader_groups and the shader map read as for a pak; key: an encrypted container's AES key (ue_legacy_jobs) → ue_packages's extra"""
     t, names = _PAKS.get(path) or _PAKS.setdefault(path, (lambda k: (k, k.names()))(uepak.Toc(path, key)))
-    return ue_packages(((f'/{rel}#{names.get(i) or t.ids[i].hex()}', lambda i=i: t.read(i, decode=oodle)) for i in chunks), out)
+    def exports(i):
+        if _archive_progress is None:
+            yield from uepak.inline_exports(t, i, oodle)
+            return
+        covered = 0
+        def report(end):
+            nonlocal covered
+            if end > covered:
+                _archive_progress.advance(end - covered)
+                covered = end
+        yield from uepak.inline_exports(t, i, oodle, progress=report)
+        report(t.ranges[i][1])   # skipped exports were inspected through their metadata
+    read = exports if sys.platform == 'android' else (lambda i: [(0, t.read(i, oodle))])
+    return ue_packages(((f'/{rel}#{names.get(i) or t.ids[i].hex()}', lambda i=i: read(i), 'export')
+                        for i in chunks), out)
 
 ZLIB_HEAD = re.compile(b'\x78[\x01\x5e\x9c\xda]')
-def ue_inline_shaders(d, label, out):
+def ue_inline_shaders(d, label, out, kind='other', offset=0):
     """Shaders kept inline in cooked Unreal packages (UE 4.18, DRAGON QUEST XI S: each material's shader map in its .uexp, 38 to 87 shaders in the ones looked at, and the engine's global shaders in
     Engine/GlobalShaderCache-GLSL_SWITCH.bin, 945): each shader's code is a byte array (i32 length, then the bytes) holding one zlib stream, which inflates to an LSLG record as in the shader code
     archives (uepak.lslg). Found by the zlib header and the length in front of it: a stream that inflates whole from exactly that many bytes and starts with LSLG (every such stream in the files
@@ -2494,14 +2607,16 @@ def ue_inline_shaders(d, label, out):
     first literals, which are the record's LSLG: the token (and its literal length bytes) right in front, the length before them, and a block that decodes to exactly the raw size after it.
     The engine combines vertex and pixel shaders per draw (separable_pairs)"""
     import zlib, lz4.block
+    taken = {}
     def take(s, at):
         rec = uepak.lslg(s)
-        if not rec: red(f'{label}: the shader record at {at:#x} is not an LSLG record of the known layout')
+        if not rec: red(f'{label}: the shader record at {offset + at:#x} is not an LSLG record of the known layout')
         tag, ctl, code = rec; st = UE_TAG.get(tag)
-        if not st: red(f'{label}: the shader record at {at:#x} has stage tag {tag}')
+        if not st: red(f'{label}: the shader record at {offset + at:#x} has stage tag {tag}')
         why = check(label, st, ctl, code)
-        if why: red(f'{label}: shader at {at:#x} ({st}): {why}')
-        out.append((f'{label}#UE{at:x}', st, ctl, code))
+        if why: red(f'{label}: shader at {offset + at:#x} ({st}): {why}')
+        out.append((f'{label}#UE{offset + at:x}', st, ctl, code))
+        taken[at] = len(s)
     for m in ZLIB_HEAD.finditer(d):
         i = m.start(); n = int.from_bytes(d[i - 4:i], 'little') if i >= 4 else 0
         if not 2 <= n <= len(d) - i: continue
@@ -2523,27 +2638,69 @@ def ue_inline_shaders(d, label, out):
             if len(s) == raw and s[:4] == b'LSLG': take(s, j); break
     # The same tables of the shader map with the code in Oodle: Unreal Engine 5.4 for the Switch 2 (Yoshi and the Mysterious Book) with an NVN2 record that has no LSLG (uepak.sage_record), and
     # Unreal Engine 5.1 for the Switch (DRAGON BALL Sparking! ZERO: SP_GLSL_SWITCH, its global shader cache's 2,125 entries all LSLG records, taken as above).
-    # A table is proved by its first entry, as the streams above are by their decode: a stream the decoder refuses, or a stored one that is no record, makes it no table. A stream that decodes to exactly
-    # its raw size is one, so a record of another layout stays red below, as does any later entry that fails
+    # Stored and locally compressed LSLG records were collected above. A table can
+    # mix them with Oodle. Decode each Oodle row once, including the first.
     first = {}
+    def record(row, probing):
+        at, n, raw, _ = row
+        code = d[at:at + n]
+        if n == raw: return code
+        if not uepak.OODLE_BLOCK.match(code):
+            if ZLIB_HEAD.match(code):
+                try:
+                    data = uepak.zlib_block(code, raw)
+                    if len(data) == raw: return data
+                except zlib.error: pass
+            return uepak.lz4_shader(code, raw, nvn2=True)
+        if probing and raw <= 0x40000 and n >= 5:
+            # A single normal Kraken-family quantum consumes its three-byte size
+            # header and exactly (size + 1) bytes. Trailing bytes disprove the
+            # common export-metadata lookalike (8-byte offset, 8-byte size).
+            size = int.from_bytes(code[2:5], 'big')
+            if size < 0x3ffff and 6 + size != n: return None
+        if sys.platform == 'android' and not _PROBE_DECODER:
+            red(f'{label}: possible compressed shader table at {offset + at:#x}, no recognized streaming decoder in main')
+        data = oodle_supposed(code, raw)
+        if data is None and not probing:
+            red(f'{label}: decoder refused shader at {offset + at:#x}')
+        return data
+
     def proved(row):
         at, n, raw, _ = row
-        s = d[at:at + n] if n == raw else oodle_supposed(bytes(d[at:at + n]), raw)
-        if s is None or (n == raw and not (uepak.lslg(s) or uepak.sage_record(s))): return False
+        if taken.get(at) == raw: return True
+        s = record(row, probing=not declared)
+        if s is None or n == raw and not (uepak.lslg(s) or uepak.sage_record(s)):
+            if declared and kind in ('global', 'shader'):
+                red(f'{label}: unreadable shader row at {offset + at:#x}')
+            return False
         first[at] = s
         return True
-    for at, n, raw, f in uepak.shader_map_entries(d, proved):
+    start = 0
+    if kind == 'package' and d[:4] == UE3_TAG and len(d) >= 28:
+        legacy = struct.unpack_from('<i', d, 4)[0]
+        if legacy in (-6, -7, -8):
+            versions_at = 24 if legacy == -8 else 20
+            count = struct.unpack_from('<i', d, versions_at)[0]
+            at = versions_at + 4 + 20 * count
+            if count >= 0 and at + 4 <= len(d):
+                header = struct.unpack_from('<i', d, at)[0]
+                if at + 4 <= header <= len(d): start = header
+    declared = start > 0 or kind in ('global', 'export', 'shader')
+    for row in uepak.shader_map_entries(d, proved, start, declared=kind if declared else None):
+        at, n, raw, f = row
+        if taken.get(at) == raw: continue
         s = first.pop(at, None)
-        if s is None: s = d[at:at + n] if n == raw else oodle(bytes(d[at:at + n]), raw)
+        if s is None: s = record(row, probing=False)
+        if s is None: red(f'{label}: unreadable shader row at {offset + at:#x}')
         if s[:4] == b'LSLG':
-            if n != raw: take(s, at)   # one stored as it is, its length in front, the scan for LSLG above took already
+            take(s, at)
             continue
         rec = uepak.sage_record(s)
-        if not rec: red(f'{label}: the shader record at {at:#x} (frequency {f}) is not a record of the known layout')
+        if not rec: red(f'{label}: the shader record at {offset + at:#x} (frequency {f}) is not a record of the known layout')
         _, ctl, code = rec; st = nvn2_stage(ctl, code)
         why = check(label, st, ctl, code) if st else 'no stage'
-        if why: red(f'{label}: shader at {at:#x} ({st}): {why}')
-        out.append((f'{label}#UE{at:x}', st, bytes(ctl), bytes(code)))
+        if why: red(f'{label}: shader at {offset + at:#x} ({st}): {why}')
+        out.append((f'{label}#UE{offset + at:x}', st, bytes(ctl), bytes(code)))
 
 def arh_entries(d):
     """Monolith ARH1/ARH2 index → (path, ARD offset, stored size). The ARH1 XOR trie
@@ -3277,32 +3434,141 @@ def glslc_module(exefs):   # a module of the profile's that defines glslcCompile
         if m != 'main' and os.path.exists(p) and any(s == 'glslcCompile' and defined for s, defined, _ in nso_syms.dynsyms(nso_image(p))): return m
     return None
 
-def ue_shaders(d, label):
+def ue_shaders(d, label, decode=None):
+    return list(ue_records(d, label, decode))
+
+def ue_records(d, label, decode=None):
     """An Unreal Engine shader code archive with every shader decoded (Octopath Traveler 0: the two .ushaderbytecode files of its pak, whose shaders are Oodle-compressed; the NSP script decodes them
     on the Mac with the game's own Oodle, uepak.py): each shader is an LSLG record holding one stage's code area and control section (uepak.lslg); the stage is the record's tag (SV vertex,
     SP pixel, SC compute), checked against the archive entry's frequency. The engine combines vertex and pixel shaders per draw, so they are paired as single-stage programs (separable_pairs).
     Unreal Engine 5.6 for the Switch 2 (Orbitals: SF_GLSL_SWITCH2 / SP_GLSL_SWITCH2) keeps NVN2 records with no LSLG in the archives, as 5.4's cooked packages do (uepak.sage_record): the stage is
     then the record's own (nvn2_stage), checked against the frequency in Unreal Engine 5's numbering, where 1 and 2 are mesh and amplification (task) instead of hull and domain"""
-    a, out = uepak.archive(d), []
+    a = uepak.archive(d, label)
     for i, (off, size, raw, fr) in enumerate(a['shaders']):
-        if size != raw: red(f'{label}: shader {i} is still compressed (an archive the NSP script has not decoded)')
         s = d[a['code'] + off:a['code'] + off + size]
-        rec = uepak.lslg(s)
-        if not rec:
-            sage = uepak.sage_record(s)
-            if not sage: red(f'{label}: shader {i} is neither an LSLG record nor an NVN2 one')
-            _, ctl, code = sage; st = nvn2_stage(ctl, code)
-            if st not in {0: ('vs',), 1: ('ms',), 2: ('ts',), 3: ('ps',), 4: ('gs',), 5: ('cs',)}.get(fr, ()): red(f'{label}: shader {i} is a {st} shader but has frequency {fr}')
-            why = check(label, st, ctl, code)
-            if why: red(f'{label}: shader {i} ({st}): {why}')
-            out.append((f'{label}#UE{i}', st, bytes(ctl), bytes(code)))
-            continue
-        tag, ctl, code = rec; st = UE_TAG.get(tag)
-        if not st or uepak.FREQ.get(fr) != st: red(f'{label}: shader {i} has tag {tag} but frequency {fr}')
+        if len(s) != size: red(f'{label}: shader {i} ends early')
+        if size != raw:
+            if not decode: red(f'{label}: shader {i} is still compressed (an archive the NSP script has not decoded)')
+            s = uepak.lz4_shader(s, raw, nvn2=True) or decode(s, raw)
+        yield ue_record(label, i, fr, s)
+
+def ue_record(label, i, fr, s):
+    rec = uepak.lslg(s)
+    if not rec:
+        sage = uepak.sage_record(s)
+        if not sage: red(f'{label}: shader {i} is neither an LSLG record nor an NVN2 one')
+        _, ctl, code = sage; st = nvn2_stage(ctl, code)
+        if st not in {0: ('vs',), 1: ('ms',), 2: ('ts',), 3: ('ps',), 4: ('gs',), 5: ('cs',)}.get(fr, ()): red(f'{label}: shader {i} is a {st} shader but has frequency {fr}')
         why = check(label, st, ctl, code)
         if why: red(f'{label}: shader {i} ({st}): {why}')
-        out.append((f'{label}#UE{i}', st, ctl, code))
-    return out
+        return f'{label}#UE{i}', st, bytes(ctl), bytes(code)
+    tag, ctl, code = rec; st = UE_TAG.get(tag)
+    if not st or uepak.FREQ.get(fr) != st: red(f'{label}: shader {i} has tag {tag} but frequency {fr}')
+    why = check(label, st, ctl, code)
+    if why: red(f'{label}: shader {i} ({st}): {why}')
+    return f'{label}#UE{i}', st, ctl, code
+
+def shared_shaders(romfs, main, files, ued, prefix, uniq):
+    """Prepare's per-root archive view. Libraries override main in name order, and the last
+    archive index wins within a library, even when two groups interleave in the shader table."""
+    keys, taken = uepak.Keys([main]), set()
+    paths = [p for p, _ in files if p.endswith('.pak')]
+    toc_paths = [p for p, _ in files if p.endswith('.utoc')]
+    if paths or toc_paths: stage('checking Unreal shader archives')
+    tocs = uepak.read_tocs(toc_paths, strict=True)
+    sources = uepak.mounted_libraries(romfs, tocs, paths, keys, taken, strict=True)
+    suppliers = set()
+    for t in tocs:
+        shader_chunks = t.of_type(uepak.IO_SHADER_CODE) + t.of_type(uepak.IO_SHADER_LIBRARY)
+        if shader_chunks:
+            suppliers.update([t.path, *t.ucas_paths()])
+            if len(shader_chunks) == len(t.ids): taken.update([t.path, *t.ucas_paths()])
+    if ued and (sources or not prefix) and os.path.isdir(ued):
+        copies = [n for n in os.listdir(ued) if n.lower().endswith('.ushaderbytecode') and not n.startswith('._')]
+        stamps = {}
+        managed = os.path.isfile(os.path.join(ued, 'stamp')) or os.path.isfile(os.path.join(ued, 'sources.json'))
+        if sources and copies:
+            try:
+                with open(os.path.join(ued, 'sources.json')) as f: stamps = json.load(f)
+            except (FileNotFoundError, ValueError): pass
+        for name in (sources.keys() & copies if sources or managed else copies):
+            path = os.path.join(ued, name)
+            if name in sources:
+                stamp = stamps.get(name) if isinstance(stamps, dict) else None
+                if not isinstance(stamp, dict) or not isinstance(stamp.get('groups'), list): continue
+                try: current = uepak.source_digest(romfs, sources[name], stamp['groups'])
+                except (TypeError, ValueError): continue
+                if not current or current != stamp.get('source'): continue
+                with open(path, 'rb') as f:
+                    if hashlib.file_digest(f, 'sha256').hexdigest() != stamp.get('decoded'): continue
+            sources[name] = (path,)
+    def unlock(t):
+        if t.encrypted and not t.key:
+            path = t.path[:-5] + '.pak'
+            if os.path.isfile(path): t.key = keys(path)
+        return t
+
+    rd = os.environ.get('DM_SPLIT_RESUME')
+    if rd and sources:
+        # Include the complete mount set: a new group-only patch can change a library
+        # without touching its TOC. Virtual inputs include their enclosing package's identity.
+        inputs = suppliers.union(paths, [main], (v[0] for v in sources.values() if len(v) == 1))
+        digest = scan_digest([romfs, prefix, sorted(sources)], [(p,) for p in sorted(inputs)])
+    for name, source in sorted(sources.items()):
+        stage(f'reading {name}')
+        label = f'{prefix}/ue_shaders/{name}'
+        header, latest = None, {}
+        def merge(job, result):
+            nonlocal header
+            if job == 0:
+                header = result[1]
+                return
+            for key, (i, value) in result[1].items():
+                if key not in latest or i > latest[key][0]: latest[key] = (i, value)
+        cache = ScanCache(os.path.join(rd, 'shared', hashlib.sha256((romfs + '\0' + name).encode()).hexdigest()),
+                          digest, restore=merge) if rd else ScanCache(None)
+        def save(job, records):
+            # This is last_entries' precedence with KEEP applied before the next record.
+            batch = {}
+            for i, (where, st, ctl, code) in records:
+                key = skey(ctl, code)
+                if i >= batch.get(key, (-1,))[0]: batch[key] = i, entry(where, st, ctl, code, key)
+            result = (label, batch, set(), {})
+            merge(job, result)
+            cache.add(job, [result])
+        try:
+            if len(source) < 3:
+                if 1 not in cache.have:
+                    if len(source) == 1:
+                        with open(source[0], 'rb') as f: blob = f.read()
+                    else: blob = source[0].read(source[1], decode=oodle)
+                    save(1, enumerate(ue_records(blob, label, decode=oodle if len(source) == 2 else None)))
+                    del blob
+            else:
+                t, i, lookup = source
+                if header is None:
+                    header = unlock(t).read(i, oodle)
+                    cache.add(0, [(label, header, set(), {})])
+                _, _, _, ents, idx, groups = uepak.io_tables(t, i, header)
+                def owner(gid):
+                    pair = lookup(gid)
+                    return (unlock(pair[0]), pair[1]) if pair else None
+                seen = set()
+                for g, group in enumerate(groups):
+                    first, count = group[1][:2]
+                    indices = idx[first:first + count]
+                    if any(s >= len(ents) or (ents[s] >> 4) & 0x3fffffff != g for s in indices):
+                        red(f'{label}: invalid indices in shader group {g}')
+                    seen.update(indices)
+                    if g + 1 in cache.have: continue
+                    records = uepak.io_group(t, g, group, ents, idx, oodle, owner)
+                    save(g + 1, ((s, ue_record(label, s, fr, data)) for s, fr, data in records))
+                if len(seen) != len(ents): red(f'{label}: {len(ents) - len(seen)} shaders in no group')
+        finally:
+            cache.flush()
+        for key, (_, value) in sorted(latest.items(), key=lambda item: item[1][0]):
+            uniq[key] = value
+    return taken
 
 def mesh_facts(key, st, ctl, code, keys, mesh_pairs):
     """The translator's layout of an NVN2 task / mesh program (dmsh_xlate job "mesh", Ryujinx StructuredIr/MeshShaderInfo.cs; after azmasm/switch2mac nx2_split.py, MIT):
@@ -3371,6 +3637,7 @@ def scan_file(args):
     A file no reader can read (a format revision the reader does not know: its red line, or the exception it raised) is left out, and the split goes on: one such
     archive used to end the whole split with nothing written (PR #282: one of Mario Strikers: Battle League's 879 Next Level Games archives). main reports them"""
     try: return scan_file_in(args)
+    except DecoderServiceError: raise
     except (Exception, SystemExit) as e:   # red() is a SystemExit
         why = unreadable_why(e, args[1])
         print(f'[RED] {why} (its shaders are left out)', flush=True)
@@ -3382,6 +3649,11 @@ def scan_file_in(args):
     if ext in ('.data', '.patch', '.debug', '.nxpc') and os.path.exists(stem + '.dict'): return rel, {}, set(), {}   # read through its Next Level Games index (nlg_shaders)
     with open(path, 'rb') as f: head = f.read(16)
     found = Shaders(); trees = {}
+    if head and ext.lower() == '.ucas' and len(args) == 2:
+        # A physical partition may start with a block from any member. Keep its offsets and map its bytes.
+        from romfs import mapped_bytes
+        with open(path, 'rb') as f, mapped_bytes(f) as d:
+            return scan_buffer(d, path, rel, head, found, trees)
     if len(args) > 2 and args[2][0] == b'ARH':   # ARH1 and ARH2 share archive jobs
         arh_shaders(path, rel, args[2][1], found)
         return rel, uniq_keys(found), var_pairs(found), trees
@@ -3484,9 +3756,16 @@ def scan_file_in(args):
         if large: LARGE_LOCK.release()
 
 def scan_whole(path, rel, head, found, trees):   # scan_file_in for a file no archive reader took: read whole, decoded by its first bytes, then scanned
+    if head and path.lower().endswith('.pak') and head[:4] != ZSTD_MAGIC:
+        from romfs import mapped_bytes
+        with open(path, 'rb') as f, mapped_bytes(f) as d:
+            return scan_buffer(d, path, rel, head, found, trees)
     if head[:4] == ZSTD_MAGIC: d = unzs(path)   # by the magic: Paper Mario: The Thousand-Year Door names its zstd files .zst (8,726, its shaders among them)
     else:
         with open(path, 'rb') as f: d = f.read()
+    return scan_buffer(d, path, rel, head, found, trees)
+
+def scan_buffer(d, path, rel, head, found, trees):
     if d[:4] == b'SHN!':
         found += shn_shaders(d, '/' + rel)
         return rel, uniq_keys(found), var_pairs(found), trees
@@ -3599,7 +3878,9 @@ class ScanCache:
     split goes on without it"""
     EVERY = 2.0   # seconds between flushes: a kill loses the results finished since the last flush (about 2 s of scanning, plus the batches in progress); an interrupt flushes first
 
-    def __init__(self, d, digest=''):
+    def __init__(self, d, digest='', restore=None):
+        # Shared libraries reduce saved groups as each part loads. Keep only their job numbers.
+        self.restore = restore
         self.d, self.have, self.new, self.seq, self.last, self.checked = d, {}, {}, 0, time.monotonic(), False
         if not d: return
         try: self._open(d, digest)
@@ -3629,7 +3910,11 @@ class ScanCache:
                 _remove(os.path.join(d, f)); continue
             except Exception:   # cut by a reboot: its jobs are scanned again
                 _remove(os.path.join(d, f)); continue
-            self.have.update(part); self.seq = max(self.seq, int(stem) + 1)
+            if self.restore:
+                for k, result in part.items(): self.restore(k, result)
+                self.have.update(dict.fromkeys(part))
+            else: self.have.update(part)
+            self.seq = max(self.seq, int(stem) + 1)
 
     def _off(self, e):
         print(f'[RED] the split cannot keep its results in {self.d} ({e}): it goes on, but a stop will start it over', flush=True)
@@ -3643,7 +3928,9 @@ class ScanCache:
 
     def add(self, first, results):   # the results of jobs first, first + 1, ...
         if not self.d: return
-        for i, r in enumerate(results): self.new[first + i] = r
+        for i, r in enumerate(results):
+            # A decoder or file read can fail mid-split. Retry needs to run this job again.
+            if not (isinstance(r[3], tuple) and r[3][0] == 'unreadable'): self.new[first + i] = r
         if time.monotonic() - self.last >= self.EVERY: self.flush()
 
     def flush(self):
@@ -3655,7 +3942,8 @@ class ScanCache:
                 self.checked = True
             try: self._write(f'{self.seq}.pkl', data)
             except OSError as e: self._off(e); return
-            self.have.update(self.new); self.new, self.seq = {}, self.seq + 1
+            self.have.update(dict.fromkeys(self.new) if self.restore else self.new)
+            self.new, self.seq = {}, self.seq + 1
         self.last = time.monotonic()
 
     def cached(self, first, n):   # the results of jobs first .. first + n - 1 when all of them are kept, else None
@@ -3691,21 +3979,57 @@ def digest_sources():
     return out
 
 def scan_digest(argv, jobs, sources=None):
-    """ScanCache's digest: the split's arguments and environment (with DM_PACKER_COMMIT, the app's commit on the phone), every job (with its file's size and
-    modification time) and the content of the tools and the profile (digest_sources)"""
+    """ScanCache's digest: the split's arguments and environment (with DM_PACKER_COMMIT, the app's commit on the phone), every job with its
+    supplier identity and the content of the tools and the profile (digest_sources)"""
     h = hashlib.sha256()
     h.update(repr((argv, [os.environ.get(k) for k in ('DM_GAME', 'DM_GLSLC_CAPTURE', 'DM_UE_SHADERS', 'DM_PACKER_COMMIT', 'DM_NRO_DIR')])).encode())
-    for j in jobs:
-        try: st = os.stat(j[0]); t = (st.st_size, st.st_mtime_ns)
-        except OSError: t = None
-        h.update(repr((j, t)).encode())
+    inline_tocs = {j[0] for j in jobs if len(j) > 2 and j[2][0] == UE_IO}
+    partitions = [(p,) for toc in sorted(inline_tocs) for p in uepak.Toc(toc).ucas_paths()]
+    identities = {}
+    for j in itertools.chain(jobs, partitions):
+        path = j[0]
+        if path not in identities:
+            try: identities[path] = file_identity(path)
+            except FileNotFoundError: identities[path] = None
+        h.update(repr((j, identities[path])).encode())
     if KEEP is not None: h.update(('\0keep\0' + ','.join(sorted(KEEP))).encode())   # DM_SPLIT_SELECTED: which shaders' code the results hold
+    # Progress-only changes can retain the fingerprint of the exact source they were compared with.
+    tools = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(tools, 'split_scan_same.tsv')) as f:
+        same = {(name, bytes.fromhex(current)): bytes.fromhex(previous)
+                for name, current, previous in (line.split() for line in f if line.strip() and not line.startswith('#'))}
     for p in digest_sources() if sources is None else sources:
-        h.update(f'\0{os.path.basename(p)}\0'.encode())
-        with open(p, 'rb') as f: h.update(hashlib.sha256(f.read()).digest())
+        name = os.path.basename(p)
+        h.update(f'\0{name}\0'.encode())
+        with open(p, 'rb') as f: digest = hashlib.sha256(f.read()).digest()
+        h.update(same.get((name, digest), digest) if os.path.dirname(p) == tools else digest)
     return h.hexdigest()
 
-def pooled(ex, jobs, total, start=0, chunk=1, cache=None):
+class ArchiveProgress:
+    """Logical bytes covered in mounted Unreal members, including skipped spans and cached jobs."""
+    def __init__(self, jobs, sizes, kept):
+        self.sizes = sizes
+        paths = dict.fromkeys(j[0] for j in jobs if id(j) in sizes)
+        self.indices = {p: i for i, p in enumerate(paths, 1)}
+        self.total = sum(sizes.get(id(j), 0) for j in jobs)
+        self.done = sum(sizes.get(id(j), 0) for j in kept)
+        self.shown = float('-inf')
+
+    def begin(self, job):
+        self.name = os.path.basename(job[0]).replace('\r', ' ').replace('\n', ' ')
+        self.index = self.indices[job[0]]
+        self.end = self.done + self.sizes[id(job)]
+        self.advance(0)
+
+    def advance(self, n):
+        self.done = min(self.end, self.done + n)
+        now = time.monotonic()
+        if now - self.shown >= 0.5:
+            print(f'progress {self.done} {self.total} archives {self.index} {len(self.indices)} {self.name}', flush=True)
+            self.shown = now
+
+
+def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, after_archives=False):
     """scan_file over jobs in the pool, the results in job order, with a 'progress: <done>/<total>' line at most twice a second (the NSP script shows it as
     the stage's count). The count is of the jobs finished in any order: counted in order it would stall behind one slow archive range while the others finish.
     start is the index of the first job among all the split's jobs (the count's start and ScanCache's keys); batches the cache holds whole are not scanned again"""
@@ -3713,15 +4037,26 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None):
     batches = [(start + i, jobs[i:i + chunk]) for i in range(0, len(jobs), chunk)]
     kept = {first: r for first, b in batches if (r := cache.cached(first, len(b))) is not None}
     done, shown = start + sum(len(r) for r in kept.values()), 0.0
-    if kept: print(f'progress: {done}/{total}', flush=True); shown = time.monotonic()
     todo = [(first, b) for first, b in batches if first not in kept]
+    archive = ArchiveProgress(jobs, archive_sizes, (j for first, b in batches if first in kept for j in b)) if archive_sizes else None
+    if archive and not archive.total: archive = None
+    def show():
+        if after_archives: print(f'progress {done - start} {len(jobs)} archive-files', flush=True)
+        else: print(f'progress: {done}/{total}', flush=True)
+    if jobs and (after_archives or kept and not archive): show(); shown = time.monotonic()
+    global AT, _archive_progress
     try:
         if isinstance(ex, InProcess):
-            global AT
             for first, b in todo:
-                AT = (done, total)
+                AT = None if archive or after_archives else (done, total)
+                if archive and id(b[0]) in archive.sizes:   # the archive pass uses one job per batch
+                    _archive_progress = archive
+                    archive.begin(b[0])
                 kept[first] = r = scan_batch(b); cache.add(first, r); done += len(b)
-                if done == start + len(jobs) or time.monotonic() - shown >= 0.5: print(f'progress: {done}/{total}', flush=True); shown = time.monotonic()
+                if _archive_progress:
+                    archive.advance(archive.end - archive.done)
+                    _archive_progress = None
+                if not archive and (done == start + len(jobs) or time.monotonic() - shown >= 0.5): show(); shown = time.monotonic()
         else:
             futures = {ex.submit(scan_batch_spilled, b): first for first, b in todo}
             pending = set(futures)
@@ -3731,7 +4066,7 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None):
                     kept[futures[f]] = r = unspill(f.result()); cache.add(futures[f], r); done += len(r)
                 if not pending or time.monotonic() - shown >= 0.5: print(f'progress: {done}/{total}', flush=True); shown = time.monotonic()
     finally:
-        AT = None
+        AT = _archive_progress = None
         cache.flush()   # also on an interrupt (KeyboardInterrupt): what finished is kept
     return [r for first, _ in batches for r in kept[first]]
 
@@ -3749,7 +4084,48 @@ def path_list(arg):
     return [arg] if there else arg.split(',')
 
 
+def finish_decoder(interrupted):
+    global _OODLE
+    if sys.platform == 'android' and _OODLE:
+        (proc, log), _OODLE = _OODLE, None
+        with log:
+            try: proc.close(interrupted=interrupted)
+            except (OSError, ValueError) as e: raise DecoderServiceError(f'[RED] archive decoder service: {e}') from e
+            finally:
+                print(f'archive scan: AES {uepak.aes_bytes} bytes in {uepak.aes_seconds:.2f} s, '
+                      f'decoder {proc.requests} replies, {proc.input_bytes} bytes in, {proc.output_bytes} bytes out '
+                      f'in {proc.request_seconds:.2f} s including transfer', flush=True)
+                log.seek(0)
+                verbose = os.environ.get('DM_LOG') == 'all'
+                for line in log:
+                    if verbose or b'DM_OODLE_SERVE:' in line:
+                        print(line.decode(errors='replace').rstrip(), flush=True)
+
+class UnverifiedCheckpoints(Exception): pass
+
+def drop_decoder_checkpoints(rd):
+    # Remove the markers last. An interrupted cleanup must run again on Retry.
+    for name in ('full', 'targeted', 'shared', 'targeted.failed', 'decoder.active', 'decoder.pending'):
+        path = os.path.join(rd, name)
+        if os.path.exists(path): _remove(path)
+
 def main(require_complete=False):
+    _PAKS.clear()   # cached file descriptors belong to one mount
+    if sys.platform == 'android': refresh_mounts()
+    uepak.aes_bytes, uepak.aes_seconds = 0, 0.0
+    rd = os.environ.get('DM_SPLIT_RESUME')
+    if sys.platform == 'android' and rd and os.path.isfile(os.path.join(rd, 'decoder.pending')):
+        drop_decoder_checkpoints(rd)
+    try:
+        try: return split(require_complete)
+        except UnverifiedCheckpoints:
+            drop_decoder_checkpoints(rd)
+            return split(require_complete)
+    finally: finish_decoder(interrupted=sys.exc_info()[0] is not None)
+
+
+def split(require_complete):
+    global _PROBE_DECODER
     romfs_l, main_l, pkg, mapout, factsout = sys.argv[1:6]
     pairsout = sys.argv[6] if len(sys.argv) > 6 else None
     psopairsout = sys.argv[7] if len(sys.argv) > 7 else None   # pso_pairs.tsv: supplemental BAHS program variations and legacy Unity pass-input covers
@@ -3757,16 +4133,20 @@ def main(require_complete=False):
     # Several versions (base game + update): the RomFS and main arguments are lists (path_list: LIST_SEP, or ',' when the argument names nothing that is there) paired one to one; the output is their union (keys are content hashes, shaders shared by versions appear once).
     # The first version's source column is unchanged; later versions are prefixed with their workspace directory name (e.g. v327680): /v327680/Shader/…, main@v327680. They sort after the first version, so existing rows keep their package indices.
     romfs_v, main_v = [nup.default_romfs(r) for r in path_list(romfs_l)], path_list(main_l)
-    dump_aoc = [] if dlc_v else dump_addons(os.environ.get('DM_SPLIT_DUMP'))
+    addon_ids = {}
+    dump_aoc = [] if dlc_v else dump_addons(os.environ.get('DM_SPLIT_DUMP'), addon_ids)
     dlc_v = [nup.default_romfs(r) for r in dlc_v] + dump_aoc
     if len(romfs_v) != len(main_v): red(f'{len(romfs_v)} RomFS and {len(main_v)} main: they must pair one to one')
     files, results, common, dumps, nros = [], [], None, [], []
     for i, (romfs, mainnso) in enumerate(zip(romfs_v, main_v)):
         tag = os.path.basename(os.path.dirname(os.path.abspath(romfs))) if i else ''
         stage('listing the game\'s files')
-        files += sorted(((os.path.join(dp, f), (tag + '/' if tag else '') + posix_rel(os.path.join(dp, f), romfs)) for dp, _, fs in os.walk(romfs) for f in fs), key=lambda t: t[1])   # by the '/' path: the same order on every system
+        root_files = sorted(((os.path.join(dp, f), (tag + '/' if tag else '') + posix_rel(os.path.join(dp, f), romfs)) for dp, _, fs in os.walk(romfs) for f in fs), key=lambda t: t[1])   # by the '/' path: the same order on every system
         stage('reading the game\'s program')
         img = nso_image(mainnso)
+        if not i and sys.platform == 'android':
+            has_packages = dlc_v or len(romfs_v) > 1 or any(p.endswith(('.pak', '.utoc')) for p, _ in root_files)
+            _PROBE_DECODER = bool(has_packages) and possible_decoder(img)
         stage('looking for shaders in the game\'s program')
         if not i:
             import unityfs
@@ -3793,29 +4173,51 @@ def main(require_complete=False):
         dumps += nvn_dumps(os.environ.get('DM_NVN_SHDUMP_DIR') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'nvn_shdump'))
         # Unreal Engine shader code archives decoded on the Mac (uepak.py): <version dir>/ue_shaders, or DM_UE_SHADERS; needed when the RomFS has Unreal paks
         ued = os.environ.get('DM_UE_SHADERS') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'ue_shaders')
-        names = sorted(f for f in os.listdir(ued) if f.endswith('.ushaderbytecode') and not f.startswith('._')) if os.path.isdir(ued) else []   # AppleDouble metadata, not decoded shader archives
-        if not names and uepak.unreal_paks(romfs, inline=False, mains=[mainnso]): red(f'the RomFS has Unreal paks, but there are no decoded shader code archives in {ued} (the NSP script writes them)')
-        for nm in names: found += ue_shaders(open(os.path.join(ued, nm), 'rb').read(), f'/ue_shaders/{nm}')
-        results.append(('main', last_entries(found), var_pairs(found), {}))
+        if sys.platform == 'android':
+            uniq, pairs = last_entries(found), var_pairs(found)
+            del found
+            taken = shared_shaders(romfs, mainnso, root_files, ued, '', uniq)
+            files.extend((p, r) for p, r in root_files if p not in taken)
+            results.append(('main', uniq, pairs, {}))
+        else:
+            names = sorted(f for f in os.listdir(ued) if f.endswith('.ushaderbytecode') and not f.startswith('._')) if os.path.isdir(ued) else []
+            if not names and uepak.unreal_paks(romfs, inline=False, mains=[mainnso]): red(f'the RomFS has Unreal paks, but there are no decoded shader code archives in {ued} (the NSP script writes them)')
+            for nm in names: found.extend(ue_shaders(open(os.path.join(ued, nm), 'rb').read(), f'/ue_shaders/{nm}'))
+            results.append(('main', last_entries(found), var_pairs(found), {}))
+            files.extend(root_files)
     for romfs in dlc_v:
         name = os.path.basename(os.path.normpath(romfs))
         tag = 'aoc/' + (name.removesuffix('.img') if is_image(romfs) else name)
-        files += sorted(((os.path.join(dp, f), tag + '/' + posix_rel(os.path.join(dp, f), romfs)) for dp, _, fs in os.walk(romfs) for f in fs), key=lambda t: t[1])   # by the '/' path: the same order on every system
+        root_files = sorted(((os.path.join(dp, f), tag + '/' + posix_rel(os.path.join(dp, f), romfs)) for dp, _, fs in os.walk(romfs) for f in fs), key=lambda t: t[1])   # by the '/' path: the same order on every system
+        taken = set()
+        if sys.platform == 'android':
+            uniq = {}
+            parent = os.path.dirname(os.path.abspath(romfs))
+            # A sibling ue_shaders directory belongs to this mount only when it has its own version folder.
+            own_folder = all(r == romfs or os.path.dirname(os.path.abspath(r)) != parent for r in romfs_v + dlc_v)
+            ued = os.path.join(parent, 'ue_shaders') if own_folder else None
+            # Explicit dump-layout roots have the same basename, including patched program subfolders.
+            match = re.search(r'(?:(?:^|/)(?:dlc|addons)/|:addon/)([0-9a-fA-F]{16})(?:/|$)', romfs)
+            identity = addon_ids.get(romfs) or (match[1].upper() if match and name.lower() in ('romfs', 'romfs.img') else None)
+            taken = shared_shaders(romfs, main_v[0], root_files, ued, '/aoc/' + identity if identity else '/' + tag, uniq)
+            results.append((tag, uniq, set(), {}))
+        files.extend((p, r) for p, r in root_files if p not in taken)
     zdicts = {k: v for r in romfs_v + dlc_v for k, v in zs_dicts(r).items()}   # Tears of the Kingdom's zstd dictionaries (zs_dicts)
     J = int(os.environ.get('J', '8'))
     rd = os.environ.get('DM_SPLIT_RESUME')   # the phone's split (PackService): kept results from a stopped run
     inputs = sys.argv[1:3] + sys.argv[8:] + dump_aoc   # the inputs only (RomFS, main and DLC; not the output paths), and main's size and time with the jobs: main gives Unity's common strings to every scan
     mains = [(m, 'main') for m in main_v]
     targeted = os.environ.get('DM_SPLIT_TARGETED') == '1'
+    archive_sizes = {} if sys.platform == 'android' and J == 1 else None
     out = None
     if targeted:
         want, why = profile_files(files, main_v)
         if rd:   # the targeted and the full scan keep their results apart, so a full scan the targeted one fell back to resumes as the full scan
             os.makedirs(rd, exist_ok=True)
             for f in os.listdir(rd):
-                if f not in ('targeted', 'full', 'targeted.failed'): _remove(os.path.join(rd, f))   # an older split's results, kept in the folder itself
+                if f not in ('targeted', 'full', 'targeted.failed', 'shared', 'decoder.active'): _remove(os.path.join(rd, f))   # an older split's results, kept in the folder itself
         if want is not None:
-            big, todo = scan_jobs(files, want, main_v, nros)
+            big, todo = scan_jobs(files, want, main_v, nros, archive_sizes)
             dg = scan_digest(inputs, big + todo + mains)
             failed = os.path.join(rd, 'targeted.failed') if rd else None
             if failed and os.path.isfile(failed) and open(failed).read().strip() == dg: why = 'an earlier run on these inputs found the targeted scan\'s tables differ from the profile\'s'
@@ -3823,7 +4225,8 @@ def main(require_complete=False):
                 print(f'targeted split: {len(want):,} of {len(files):,} RomFS files hold the shaders of the profile\'s shader_map.tsv (main build {", ".join(build_id(m) for m in main_v)}); only these are scanned', flush=True)
                 stage(f'reading the {len(want):,} files that hold shaders')
                 try:
-                    out = split_tables(list(results), big, todo, dumps, J, common, zdicts, ScanCache(os.path.join(rd, 'targeted'), dg) if rd else None, targeted=True)
+                    out = split_tables(list(results), big, todo, dumps, J, common, zdicts, ScanCache(os.path.join(rd, 'targeted'), dg) if rd else None,
+                                       targeted=True, archive_sizes=archive_sizes)
                     stage('comparing the shaders found with the app\'s list')
                     why = profile_differs(out, pairsout, psopairsout)
                 except Fallback as e: why = str(e)
@@ -3836,16 +4239,28 @@ def main(require_complete=False):
     if out is None:
         print(f'split: looking for archives among {len(files):,} RomFS files', flush=True)   # each file is opened (zip_jobs): a minute or more on a large RomFS, before the first progress line
         stage(f'looking for archives among {len(files):,} files')
-        big, todo = scan_jobs(files, mains=main_v, nros=nros)
+        if archive_sizes is not None: archive_sizes.clear()
+        big, todo = scan_jobs(files, mains=main_v, nros=nros, archive_sizes=archive_sizes)
         stage(f'reading every file of the game ({len(files):,})')
-        cd = (os.path.join(rd, 'full') if targeted else rd) if rd else None
-        out = split_tables(list(results), big, todo, dumps, J, common, zdicts, ScanCache(cd, scan_digest(inputs, big + todo + mains)) if cd else None)
+        cd = (os.path.join(rd, 'full') if targeted or sys.platform == 'android' else rd) if rd else None
+        out = split_tables(list(results), big, todo, dumps, J, common, zdicts, ScanCache(cd, scan_digest(inputs, big + todo + mains)) if cd else None,
+                           archive_sizes=archive_sizes)
     if require_complete and out['bad']:
         red(f'cannot publish a complete shader survey: {len(out["bad"])} unreadable file(s), first: {out["bad"][0]}')
+    pending = os.path.join(rd, 'decoder.pending') if rd and sys.platform == 'android' and _OODLE else None
+    if rd and sys.platform == 'android':
+        active = os.path.join(rd, 'decoder.active')
+        if pending: os.replace(active, pending)
+        elif os.path.isfile(active):
+            # Killed after the last checkpoint but before the handshake. A partial resume
+            # with more decoder work can finish normally. A wholly cached session cannot.
+            raise UnverifiedCheckpoints()
+    finish_decoder(interrupted=False)
+    if pending: os.unlink(pending)
     stage('writing the shaders found')
     write_outputs(out, pkg, mapout, factsout, pairsout, psopairsout)
 
-def dump_addons(dump):
+def dump_addons(dump, identities=None):
     """DM_SPLIT_DUMP (the phone's split step, PackService): the dump folder or .nup the RomFS argument is of → the add-on RomFS roots its program's split reads,
     as pack_android.py passes them (scripts/pack_dump.py split_addons: a program n > 0, a Switch 2 Edition's program 1, keeps its shaders in its application's
     add-ons; none for program 0). [] when unset"""
@@ -3855,6 +4270,8 @@ def dump_addons(dump):
     try: app, _, dlc = pack_dump.scan(pack_dump.Path(dump))
     except pack_dump.Error as e: red(f'DM_SPLIT_DUMP: {e}')
     roots = [str(r) for r in pack_dump.split_addons(app, dlc)]
+    if identities is not None:
+        identities.update({str(root): f'{tid:016X}' for tid, root in dlc.items()})
     if roots: print(f'split: program {app:016X} keeps shaders in its application\'s add-ons: {", ".join(roots)}', flush=True)
     return roots
 
@@ -3964,13 +4381,13 @@ def absent_tables(name, text, absent):
         elif not absent.intersection(c): out.append(ln)
     return ''.join(out)
 
-def scan_jobs(files, want=None, mains=(), nros=()):
+def scan_jobs(files, want=None, mains=(), nros=(), archive_sizes=None):
     """The scan's jobs: (archive ranges, the other files). Each archive kind's index sees every file (a PAK's newest copy of a path, an index beside its data); with
     want, only the jobs of those files are kept, in the full scan's order. nros: the game's runtime NROs (runtime_nros), where Camelot's archive keeps its file table"""
     big = [j for p, r in files for j in (linkdata_jobs(p, r) or [])]   # Three Houses' 6.9 GB DATA1.bin: one job per range of entries, not one read of the whole file
     pak_jobs, paks = kpka_jobs(files)   # Monster Hunter Rise's PAKs: the newest copy of each path, in ranges of entries
     tr_jobs, trp = trpfs_jobs(files)   # Pokémon Legends: Z-A's Trinity packs (data.trpfs and its index data.trpfd), decoded by the game's own Oodle in the Mac host
-    ue_jobs, uep = ue_legacy_jobs(files, mains=mains)   # Unreal paks with inline shaders: DRAGON QUEST XI S's legacy ones (the game's own LZ5 in the Mac host), OCTOPATH TRAVELER II's (Zlib)
+    ue_jobs, uep = ue_legacy_jobs(files, mains=mains, sizes=archive_sizes)   # Unreal paks with inline shaders
     bd_jobs, bdts = bdt_jobs(files)   # Dark Souls Remastered's dvdbnd archives: the entries of each .bdt by its .bhd5 index, in ranges
     arc_jobs, arcs = smash_arc_jobs(files)   # Super Smash Bros. Ultimate's data.arc: its current files, in ranges
     pz_jobs, pkzs = pkz_jobs(files)   # Bayonetta 3's PKZ archives, Oodle Kraken decoded by the game's own decoder in the Mac host
@@ -3989,14 +4406,16 @@ def scan_jobs(files, want=None, mains=(), nros=()):
     if want is not None: big, files = [j for j in big if j[1] in want], [f for f in files if f[1] in want]
     return big, files
 
-def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=False):
+def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=False, archive_sizes=None):
     """Scans the jobs (results: main's, which come first) → the split's outputs, the tables as text: {'keys', 'order', 'rows', 'map', 'facts', 'pairs', 'pso', 'files', 'npairs', 'bad', 'summary'}.
     targeted: Fallback when a Unity serialized file wants a type tree, which a bundle the scan left out may lend"""
     keys = {}
     # First pass: every file; Unity bundles carry type trees, and the Shader trees are collected on the way. Second pass: Unity serialized files without type trees are scanned again with the borrowed trees
     with pool(J, common, {}, zdicts) as ex:
         n = len(big) + len(files)
-        results += pooled(ex, big, n, cache=cache) + pooled(ex, files, n, len(big), chunk=16, cache=cache)
+        has_archives = archive_sizes and any(archive_sizes.get(id(j), 0) for j in big)
+        results += pooled(ex, big, n, cache=cache, archive_sizes=archive_sizes)
+        results += pooled(ex, files, n, len(big), chunk=16, cache=cache, after_archives=has_archives)
     stage('sorting the shaders found')
     trees, defer = {}, []
     for rel, uniq, pr, extra in results:
@@ -4052,10 +4471,8 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         rows.append((name, recs[name], STAGE_NAME[st], key, where)); recs[name] += 1; stat[st] += 1
         if st == 'cs':
             # NVN2: the thread group at +0x58 (32 1 1 in Donkey Kong Bananza's effects); shared memory taken from +0x64, not yet seen nonzero (unverified)
-            at = (0x58, 0x64) if nvn2_ctl(ctl) else (0x748, 0x754)
-            x, y, z = struct.unpack_from('<3I', ctl, at[0]); sh = struct.unpack_from('<I', ctl, at[1])[0]
-            if not x * y * z: red(f'compute shader {key}: control +{at[0]:#x} thread group is 0 ({where})')
-            facts[key] = {'local': [x, y, z], 'shared': (sh + 15) // 16 * 16}
+            facts[key] = compute_facts(ctl)
+            if not all(facts[key]['local']): red(f'compute shader {key}: control +{0x58 if nvn2_ctl(ctl) else 0x748:#x} thread group is 0 ({where})')
         if st in ('ts', 'ms'): facts[key] = mesh_facts(key, st, ctl, code, keys, mesh_pairs)
     kinds = ' / '.join(k for k, hit in (('BNSH / BAHS', any('#BNSH@' in r[4] or '#BAHS@' in r[4] for r in rows)), ('Unity Shader', any('#var' in r[4] and '#PMAP@' not in r[4] and '#BNSH@' not in r[4] and '#MSHD#' not in r[4] and '#SDF#' not in r[4] and '#GLSLC@' not in r[4] and '#SNVN@' not in r[4] for r in rows)),
                                         ('Retro Studios SNVN', any('#SNVN@' in r[4] for r in rows)),

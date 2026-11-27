@@ -30,8 +30,8 @@ final class AdvancedSettings {
                 cache = AdvancedTable.parse(new String(Streams.readAll(in), StandardCharsets.UTF_8));
             } catch (IOException | IllegalArgumentException e) { cache = new ArrayList<>(); }
         }
-        if (titleId == null || !Prefs.limited(titleId)) return cache;
-        // Games with a host limiter already use this same control in Game settings.
+        if (titleId == null || !Prefs.limited(titleId) && !Prefs.ownRateCaps(c, titleId)) return cache;
+        // Games with a host limiter, or a game that picks its own rate (Prefs.ownRateCaps), already use this same control as their frame rate cap.
         List<AdvancedTable.Row> rows = new ArrayList<>(cache);
         rows.removeIf(row -> row.name.equals("DM_FPS_LIMIT"));
         return rows;

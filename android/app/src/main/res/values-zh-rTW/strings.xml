@@ -82,12 +82,10 @@
     <string name="common_use_fast_cores">使用高性能核心</string>
     <string name="common_users">使用者</string>
     <string name="home_a_command_from_another_app">已忽略來自其他應用程式的命令（設定 › ADB 控制已關閉）</string>
-    <string name="home_a_dump_folder_copied_into">傾印資料夾（複製到應用程式中：資料夾需要“所有檔案”存取權限才能在原位置讀取）</string>
     <string name="home_a_shortcut_that_starts_this">啟動此遊戲的快捷方式</string>
     <string name="home_a_zip_or_a_pack">一個 .zip 或遊戲包資料夾</string>
     <string name="home_a_zip_or_a_save">一個 .zip 或存檔資料夾</string>
     <string name="home_add_game">新增遊戲</string>
-    <string name="home_add_game_your_dump_is">新增遊戲：你的傾印是…</string>
     <string name="home_add_to_home_screen">新增到主螢幕</string>
     <string name="home_allow">允許</string>
     <string name="home_allow_file_access">允許檔案存取</string>
@@ -95,6 +93,8 @@
     <string name="home_banana_native">Banana Native</string>
     <string name="home_continue_preparing">繼續準備</string>
     <string name="home_copy_into_the_app">複製到應用程式中</string>
+    <string name="home_copy_its_dump_folder">複製其傾印資料夾</string>
+    <string name="home_dump_file_needs_access">%1$s 不是 .nup 或 .nsp 檔案。要加入它所在的傾印資料夾，應用程式需要“所有檔案”存取權限。開啟後返回，遊戲就會加入。</string>
     <string name="home_delete">刪除</string>
     <string name="home_delete_the_copy">刪除副本</string>
     <string name="home_delete_the_copy_2">刪除副本？</string>
@@ -121,7 +121,7 @@
     <string name="home_pick_pack_folder">選擇遊戲包資料夾</string>
     <string name="home_pick_the_pack_folder_android">選擇遊戲包資料夾（android-pack，包含 pack.tsv）</string>
     <string name="home_pick_your_dump_folder_with">選擇你的傾印資料夾（包含 base/，如有 updates/ 也一並包含）</string>
-    <string name="home_pick_your_game_s_nup">選擇遊戲的 .nup 或 .nsp 檔案</string>
+    <string name="home_pick_your_game_s_nup">選擇遊戲的 .nup 或 .nsp 檔案。傾印資料夾：選擇其中任一檔案</string>
     <string name="home_play_anyway">仍然遊玩</string>
     <string name="home_ported_from_eden_gpl_3">移植自 Eden（GPL-3.0-or-later）。Lossless.dll 由你自己提供，絕不屬於本應用程式。</string>
     <string name="home_reading_the_game_files">正在讀取遊戲檔案…</string>
@@ -165,7 +165,7 @@
     <string name="settings_frame_generation">插影格</string>
     <string name="settings_games_start_with_this_user">遊戲預設使用此使用者啟動</string>
     <string name="settings_graphics_self_test">圖形自檢</string>
-    <string name="settings_guides_what_every_setting_does">指南、各項設定的說明以及每個遊戲的頁面（在瀏覽器中開啟）</string>
+    <string name="settings_project_page_note">版本發佈、更新內容與安裝方式（開啟瀏覽器）</string>
     <string name="settings_hidden_a_game_with_resolution">隱藏：有解析度選項的遊戲只顯示這些選項</string>
     <string name="settings_installs_from_this_app_are">不允許從本應用程式安裝：更新未安裝</string>
     <string name="settings_keep_the_screen_on_while">準備期間保持螢幕常亮</string>
@@ -205,7 +205,7 @@
     <string name="settings_update_backup_failed_message">這些存檔無法備份。你的存檔沒有變動。</string>
     <string name="settings_update_anyway">仍要更新</string>
     <string name="settings_up_to_date_on_stable">你在 Stable 上已是最新版本 (v%1$s)。一個小修正 v%2$s 已在 Hotfix 頻道發布。</string>
-    <string name="settings_player_wiki">玩家 Wiki</string>
+    <string name="settings_project_page">GitHub 上的 Asterwake</string>
     <string name="settings_remove_leftovers_and_old_files">清除殘留和舊檔案；絕不會刪除存檔</string>
     <string name="settings_sample_games">示例遊戲</string>
     <string name="settings_select_a_user">選擇使用者</string>
@@ -222,7 +222,7 @@
     <string name="settings_theme">主題</string>
     <string name="settings_this_launcher_cannot_pin_shortcuts">此啟動器無法固定快捷方式。</string>
     <string name="settings_this_release_has_no_notes">此版本沒有更新說明。</string>
-    <string name="settings_to_install_the_update_allow">要安裝更新，請允許 Banana Native 安裝應用程式（“安裝未知應用程式”），然後返回。</string>
+    <string name="settings_to_install_the_update_allow">要安裝更新，請允許 Asterwake 安裝應用程式（“安裝未知應用程式”），然後返回。</string>
     <string name="settings_ui_sounds">界面聲音</string>
     <string name="settings_update">更新</string>
     <string name="settings_updates">更新</string>
@@ -309,6 +309,8 @@
     <string name="settings_building_shaders_label_note">邊玩邊構建所缺著色器的遊戲,會在螢幕頂部顯示一個小的半透明數字。等待手機降溫或電量充足的構建總會提示。隱藏標籤不會停止構建。</string>
     <string name="settings_startup_log">Show startup log</string>
     <string name="settings_startup_log_note">Show the boot log over the black screen until the game draws its first frame. Crashes still show, and the log is always saved to disk.</string>
+    <string name="settings_debug_logs">除錯日誌</string>
+    <string name="settings_debug_logs_note">將所有日誌群組寫入遊戲日誌（DM_LOG=all），與測試執行相同。負擔較重：用於測試，不用於遊戲。下次啟動遊戲時生效。</string>
     <string-array name="arr_layer_label">
         <item>關閉</item>
         <item>僅數字</item>
@@ -451,9 +453,6 @@
     <string name="home_updates">更新</string>
     <string name="settings_pick_another_sound">選擇其他聲音</string>
     <string name="settings_use_the_built_in_sounds">使用內建聲音</string>
-    <string name="home_a_folder_with_base_and">資料夾（包含 base/，如有 updates/ 也一並包含）</string>
-    <string name="home_a_nup_file_or_an">一個 .nup 檔案，或 NSP Box 的 .nsp 檔案</string>
-    <string name="home_a_nup_or_nsp_file">一個 .nup 或 .nsp 檔案（在原位置使用）</string>
     <string name="home_allow_all_files_access">允許“所有檔案”存取權限</string>
     <string name="prepare_a_zip_file_made_by">一個 .zip 檔案（由“匯出遊戲包…”生成）</string>
     <string name="prepare_a_pack_folder_with_pack">遊戲包資料夾（包含 pack.tsv 和 shaders/）</string>
@@ -531,7 +530,7 @@
     <string name="prepare_delete_the_prepared_pack">刪除已準備的遊戲包？</string>
     <string name="prepare_delete_working_files_2">刪除工作檔案？</string>
     <string name="prepare_delete">刪除</string>
-    <string name="settings_about_games">此應用程式中的遊戲：%1$s\n\n基於 seedds 的 nxnative。LSFG 來自 Eden（GPL-3.0）。</string>
+    <string name="settings_about_games">此應用程式中的遊戲：%1$s\n\n衍生自 moceure 的 Banana Native，Banana Native 基於 seedds 的 nxnative。LSFG 來自 Eden（GPL-3.0）。</string>
     <string name="home_the_save_at">存檔：%1$s</string>
     <string name="home_copied_into_the_app">已複製到應用程式中：%1$s</string>
     <string name="home_game_now_uses">%1$s 現在使用 %2$s。</string>
@@ -554,7 +553,7 @@
     <string name="err_save_busy">%1$s 的存檔備份或恢復仍在進行：“開始遊戲”將等待其完成。</string>
     <string name="err_pack_busy">%1$s 的遊戲包匯出或匯入仍在進行：“開始遊戲”將等待其完成。</string>
     <string name="err_no_app_can_open">沒有應用程式可以開啟 %1$s</string>
-    <string name="settings_adb_control_warning">開啟後，adb 以及這部手機上的任何其他應用程式都可以透過 Banana Native 的啟動器新增遊戲、開始準備、安裝或選擇 GPU 驅動，而無需詢問你。GPU 驅動是在遊戲內部執行的程式碼。請僅在使用 adb 時開啟，用完後再關閉。</string>
+    <string name="settings_adb_control_warning">開啟後，adb 以及這部手機上的任何其他應用程式都可以透過 Asterwake 的啟動器新增遊戲、開始準備、安裝或選擇 GPU 驅動，而無需詢問你。GPU 驅動是在遊戲內部執行的程式碼。請僅在使用 adb 時開啟，用完後再關閉。</string>
     <string name="home_pick_dump_folder_again">重新選擇 %1$s 的傾印資料夾</string>
     <string name="err_no_game_in_folder">%1$s 中沒有 main.npdm（base/exefs/、updates/&lt;version&gt;/exefs/ 或 exefs/）、沒有 .nup 檔案，也沒有遊戲資料夾。請選擇遊戲自己的資料夾、其 .nup 檔案，或存放你遊戲的資料夾。</string>
     <string name="err_nup_rename">%1$s：請重命名，使其名稱以“.nup”或“.nsp”結尾（小寫）；遊戲和工具只讀取該名稱。</string>
@@ -663,7 +662,7 @@
     <string name="game_no_zip_assets">%1$s：其發佈版本中沒有 .zip 資源</string>
     <string name="game_not_installed_reason">未安裝：%1$s</string>
     <string name="game_installed_and_picked">已安裝並選用 %1$s</string>
-    <string name="settings_banana_native_version">Banana Native %1$s</string>
+    <string name="settings_banana_native_version">Asterwake %1$s</string>
     <string name="settings_version_is_available">版本 %1$s 可用</string>
     <string name="settings_you_have_install_over">你當前的版本是 %1$s。直接覆蓋安裝：存檔、遊戲包和設定都會保留。</string>
     <string name="settings_apk_size_from">%1$s · %2$s · 來自 %3$s</string>
@@ -1118,11 +1117,30 @@
     <string name="prepare_simulated">（模擬）</string>
     <string name="prepare_starting">正在開始…</string>
     <string name="prepare_name_is_ready_title">%1$s 已可遊玩</string>
-    <string name="prepare_open_and_tap_play">開啟 Banana Native 並點按“開始遊戲”。</string>
+    <string name="prepare_open_and_tap_play">開啟 Asterwake 並點按“開始遊戲”。</string>
     <string name="prepare_waiting_name">等待中：%1$s</string>
     <string name="prepare_could_not_prepare_name">無法準備 %1$s</string>
     <string name="prepare_paused_name">已暫停：%1$s</string>
     <string name="prepare_step_n_of_m_pct">第 %1$d / %2$d 步 · %3$d %%</string>
+    <string name="prepare_progress_step">第 %1$d / %2$d 步</string>
+    <string name="prepare_progress_archive">%1$s（第 %2$s 個，共 %3$s 個封存檔）</string>
+    <string name="prepare_progress_gb">%1$s / %2$s GB</string>
+    <string name="prepare_progress_mb">%1$s / %2$s MB</string>
+    <string name="prepare_progress_files">%1$s / %2$s 個檔案</string>
+    <string name="prepare_progress_tasks">%1$s / %2$s 項工作</string>
+    <string name="prepare_progress_percent">%1$d%%</string>
+    <string name="prepare_progress_copy_library">正在複製著色器程式庫</string>
+    <string name="prepare_progress_seconds">%1$s 秒</string>
+    <string name="prepare_progress_minutes">%1$s 分鐘</string>
+    <string name="prepare_progress_hours">%1$s 小時 %2$s 分鐘</string>
+    <string name="prepare_progress_time_left">大約還剩 %1$s</string>
+    <string name="prepare_rewrite_load">正在載入程式碼</string>
+    <string name="prepare_rewrite_registers">正在調整暫存器用法</string>
+    <string name="prepare_rewrite_scan">正在掃描指令</string>
+    <string name="prepare_rewrite_functions">正在分析函式</string>
+    <string name="prepare_rewrite_sites">正在尋找需要修改的位置</string>
+    <string name="prepare_rewrite_spin">正在檢查等待迴圈</string>
+    <string name="prepare_rewrite_write">正在寫入修改後的程式碼</string>
     <string name="prepare_no_shaders_yet">此遊戲還沒有適用於此應用程式版本的著色器。它現在就會啟動，並在你遊玩時生成所需的著色器，所以某個場景首次出現時可能顯示不完整。</string>
     <string name="prepare_build_all_makes_set">遊戲頁面上的“全部生成”會現在生成整套著色器。</string>
     <string name="prepare_import_library_makes_set">遊戲頁面上的“匯入庫”可匯入在電腦上生成的庫。</string>
@@ -1135,7 +1153,7 @@
     <string name="prepare_copying_progress">正在複製 %1$s：%2$s / %3$s GiB（%4$d %%）\n%5$s\n\n請保持應用程式開啟。複製到應用程式自己的儲存空間，因此不需要“所有檔案”存取權限。</string>
     <string name="game_turnip_slow_note">Turnip 驅動執行此遊戲較慢（性能低）。Qualcomm 驅動（如 891.14）或“系統”更快。</string>
     <string name="game_aspect_native_laid_out">（原生：鏡頭和選單按 %1$s 佈局）</string>
-    <string name="game_hold60_text">關：遊戲無法維持 60 時降到 30 fps，與主機相同。開：遊戲始終執行其 60 fps 模式，Banana Native 不會停影格，因此不會降到 30；影格率不夠均勻，且低於 60 時遊戲會稍慢一些。僅在使用 60 fps 上限時</string>
+    <string name="game_hold60_text">關：遊戲無法維持 60 時降到 30 fps，與主機相同。開：遊戲始終執行其 60 fps 模式，Asterwake 不會停影格，因此不會降到 30；影格率不夠均勻，且低於 60 時遊戲會稍慢一些。僅在使用 60 fps 上限時</string>
     <string name="game_present_only_note">此遊戲為實驗性：上限只限制畫面顯示的頻率，不限制遊戲本身。可能出現問題（例如遊戲變慢或變快）。</string>
     <string name="prepare_save_default_earlier">（預設：你早期版本的存檔，位於遊戲旁邊。遊戲下次啟動時會把它複製到應用程式儲存 %1$s 中，並從那裡遊玩；此資料夾不會被更改）</string>
     <string name="prepare_save_default_in_app_copied">（預設：在應用程式儲存中；從 %1$s 複製而來，原資料夾保持不變）。</string>
@@ -1410,7 +1428,6 @@
     <string name="building_pipelines">建置管線 · %1$s</string>
     <string name="building_libraries">建置著色器庫 · %1$s</string>
     <string name="compiling_shaders">編譯著色器 · %1$s</string>
-    <string name="prepare_generated_ready">準備完成 · 相容性未經驗證</string>
     <string name="prepare_generated_split_missing">此版本需要完整掃描著色器。請使用已匯入的傾印準備此版本。</string>
     <string name="err_imported_pack_mismatch">此遊戲包與匯入的版本及其模組不符。請重新準備此傾印。</string>
     <string name="prepare_imported_changed">匯入的建置版本已變更。請重新加入此傾印。</string>

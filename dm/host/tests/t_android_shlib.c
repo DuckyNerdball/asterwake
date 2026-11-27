@@ -213,6 +213,36 @@ static void test_mixed_bindings(void) {
     memset(g_mem, 0, sizeof g_mem);
 }
 
+// A library can describe OpTypeSampledImage around DimBuffer as combined. The layout
+// and the walker must use a uniform texel buffer while keeping the NVN handle source.
+static void test_sampled_buffers(void) {
+    dmsh_vk_bind b[] = {
+        {.kind=DMSH_VK_KIND_TEX, .desc=1, .dim=5, .binding=269, .reg=3, .skind=DMSH_VK_KIND_SAMP_TEX, .sreg=3},
+        {.kind=DMSH_VK_KIND_TEX_UBO, .desc=1, .dim=5 | DMSH_VK_DIM_UINT, .binding=270, .count=2, .reg=0, .off=16, .skind=DMSH_VK_KIND_SAMP_UBO},
+        {.kind=DMSH_VK_KIND_TEX, .desc=1, .dim=1, .binding=271, .reg=3, .skind=DMSH_VK_KIND_SAMP_TEX, .sreg=3},
+        {.kind=DMSH_VK_KIND_TBUF, .desc=4, .dim=5, .binding=272, .reg=3},
+    };
+    dmsh_vk_bind image = b[2];
+    vka_bstate state = {.tex_base=100}; vka_res r[5];
+    dmsh_vk_entry e = {.bind_count=4};
+    uint32_t handles[] = {21, 0, 22, 0};
+    memcpy(g_mem + 16, handles, sizeof handles);
+    CHECK(vka_texel_bindings(b, 4, NULL) && !vka_texel_bindings(&image, 1, NULL), "copy only a shader with wrapped buffer bindings");
+    CHECK(vka_texel_bindings(b, 4, b) == 2 && !vka_texel_bindings(b, 4, NULL), "fix both buffer records once");
+    CHECK(b[0].desc == 4 && b[1].desc == 4 && !memcmp(&image, &b[2], sizeof image), "layout of wrapped buffer and ordinary image");
+    for (int st = 0; st < VKA_NSTAGE; st++) {
+        e.stage = vka_vk_stage(st);
+        state.tex[st][3] = (30 + st) | (7u << 20);
+        state.ubo[st][0] = (vka_range){0x10000, 32};
+        int pool = 0;
+        int n = vka_walk(&state, st, &e, b, 0, 0, rd, NULL, r, 5, &pool, NULL, 0);
+        CHECK(n == 5 && !pool && r[0].desc == 4 && r[0].tid == 30 + st && !r[0].sid &&
+              r[1].desc == 4 && r[1].tid == 121 && r[2].desc == 4 && r[2].tid == 122 &&
+              r[3].desc == 1 && r[3].sid == 7 && r[4].what == VKA_R_TEX && r[4].desc == 4 && r[4].tid == r[0].tid, "texel buffer descriptors in stage %d", st);
+    }
+    memset(g_mem, 0, sizeof g_mem);
+}
+
 static void test_walk(void) {
     static vka_bstate s; memset(&s, 0, sizeof s);
     s.ubo[1][0] = (vka_range){0x10000, 256}; s.ubo[1][2] = (vka_range){0x10100, 64};
@@ -380,7 +410,7 @@ static void test_real(void) {
             CHECK(res[j].binding >= lo && res[j].binding < lo + DMSH_VK_STAGE_BINDINGS, "%016llx: binding %u outside stage %u's range", (unsigned long long)e->key, res[j].binding, e->stage);
             CHECK(res[j].what != VKA_R_NULL || res[j].desc == 6 /* a uniform slot past what the state binds */, "%016llx binding %u reads nothing with every slot bound (desc %u)",
                   (unsigned long long)e->key, res[j].binding, res[j].desc);
-            if (res[j].what == VKA_R_TEX) CHECK(res[j].desc == 1 || res[j].desc == 2 || res[j].desc == 0, "texture result in descriptor type %u", res[j].desc);
+            if (res[j].what == VKA_R_TEX) CHECK(res[j].desc == 1 || res[j].desc == 2 || res[j].desc == 0 || res[j].desc == 4, "texture result in descriptor type %u", res[j].desc);
             if (res[j].what == VKA_R_BUF) CHECK(res[j].desc == 6 || res[j].desc == 7, "buffer result in descriptor type %u", res[j].desc);
         }
         if (e->flags & DMSH_VK_F_NV_PASSTHROUGH) nvpass++;
@@ -493,6 +523,7 @@ static void test_gml(void) {
 
 int main(void) {
     test_mixed_bindings();
+    test_sampled_buffers();
     test_made();
     test_entry_hash(); test_extract();
     test_compat();

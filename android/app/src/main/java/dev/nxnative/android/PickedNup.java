@@ -17,6 +17,7 @@ import android.system.StructStat;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.Locale;
 
 /**
  * A .nup used where it is, without All files access: the user picks it with the system file picker (ACTION_OPEN_DOCUMENT), the app keeps the read permission
@@ -108,6 +109,12 @@ final class PickedNup implements Nup.Opener {
         }
     }
 
+    /** The picked file is not a .nup or .nsp at all (a file of a dump folder, most likely: Add game asks for All files access to add that folder) */
+    static final class NotNup extends IOException {
+        final String name;
+        NotNup(String sentence, String name) { super(sentence); this.name = name; }
+    }
+
     /** The app can no longer open a picked .nup: moved, renamed, deleted, or its permission was taken back */
     static final class Lost extends IOException {
         Lost(String name, String detail) {
@@ -144,6 +151,7 @@ final class PickedNup implements Nup.Opener {
         ContentResolver cr = c.getContentResolver();
         String name = displayName(cr, u);
         String bad = PickedPath.nameProblem(name);
+        if (bad != null && name != null && Nup.extOf(name.toLowerCase(Locale.ROOT)) == null) throw new NotNup(bad, name);
         if (bad != null) throw new IOException(bad);
         try {
             cr.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);

@@ -82,12 +82,10 @@
     <string name="common_use_fast_cores">Używaj szybkich rdzeni</string>
     <string name="common_users">Użytkownicy</string>
     <string name="home_a_command_from_another_app">Polecenie z innej aplikacji zostało zignorowane (Ustawienia › Sterowanie ADB jest wyłączone)</string>
-    <string name="home_a_dump_folder_copied_into">Folder zrzutu (kopiowany do aplikacji: aby odczytać folder tam, gdzie leży, potrzebny jest dostęp do wszystkich plików)</string>
     <string name="home_a_shortcut_that_starts_this">Skrót uruchamiający tę grę</string>
     <string name="home_a_zip_or_a_pack">Plik .zip lub folder pakietu</string>
     <string name="home_a_zip_or_a_save">Plik .zip lub folder zapisu</string>
     <string name="home_add_game">Dodaj grę</string>
-    <string name="home_add_game_your_dump_is">Dodaj grę: twój zrzut to…</string>
     <string name="home_add_to_home_screen">Dodaj do ekranu głównego</string>
     <string name="home_allow">Zezwól</string>
     <string name="home_allow_file_access">Zezwól na dostęp do plików</string>
@@ -95,6 +93,8 @@
     <string name="home_banana_native">Banana Native</string>
     <string name="home_continue_preparing">Kontynuuj przygotowywanie</string>
     <string name="home_copy_into_the_app">Kopiuj do aplikacji</string>
+    <string name="home_copy_its_dump_folder">Kopiuj folder zrzutu</string>
+    <string name="home_dump_file_needs_access">%1$s nie jest plikiem .nup ani .nsp. Aby dodać folder zrzutu, w którym się znajduje, aplikacja potrzebuje dostępu do wszystkich plików. Włącz go, wróć, a gra zostanie dodana.</string>
     <string name="home_delete">Usuń</string>
     <string name="home_delete_the_copy">Usuń kopię</string>
     <string name="home_delete_the_copy_2">Usunąć kopię?</string>
@@ -121,7 +121,7 @@
     <string name="home_pick_pack_folder">Wybierz folder pakietu</string>
     <string name="home_pick_the_pack_folder_android">Wybierz folder pakietu (android-pack, z pack.tsv)</string>
     <string name="home_pick_your_dump_folder_with">Wybierz folder zrzutu (z base/ oraz updates/, jeśli jest)</string>
-    <string name="home_pick_your_game_s_nup">Wybierz plik .nup lub .nsp swojej gry</string>
+    <string name="home_pick_your_game_s_nup">Wybierz plik .nup lub .nsp swojej gry. Folder zrzutu: wybierz dowolny plik w nim</string>
     <string name="home_play_anyway">Graj mimo to</string>
     <string name="home_ported_from_eden_gpl_3">Przeniesione z Eden (GPL-3.0-or-later). Lossless.dll jest twój; nigdy nie jest częścią aplikacji.</string>
     <string name="home_reading_the_game_files">Odczytywanie plików gry…</string>
@@ -165,7 +165,7 @@
     <string name="settings_frame_generation">Generowanie klatek</string>
     <string name="settings_games_start_with_this_user">Gry startują z tym użytkownikiem</string>
     <string name="settings_graphics_self_test">Autotest grafiki</string>
-    <string name="settings_guides_what_every_setting_does">Poradniki, opis każdego ustawienia, strona dla każdej gry (otwiera przeglądarkę)</string>
+    <string name="settings_project_page_note">Wydania, nowości i instalacja (otwiera przeglądarkę)</string>
     <string name="settings_hidden_a_game_with_resolution">Ukryte: gra z opcjami rozdzielczości pokazuje tylko je</string>
     <string name="settings_installs_from_this_app_are">Instalacje z tej aplikacji są niedozwolone: aktualizacja nie została zainstalowana</string>
     <string name="settings_keep_the_screen_on_while">Nie wygaszaj ekranu podczas przygotowywania</string>
@@ -208,7 +208,7 @@
     <string name="settings_update_backup_failed_message">Nie udało się skopiować tych zapisów. Twoje zapisy są bez zmian.</string>
     <string name="settings_update_anyway">Aktualizuj mimo to</string>
     <string name="settings_up_to_date_on_stable">Masz aktualną wersję na Stable (v%1$s). Mała poprawka, v%2$s, jest na kanale Hotfix.</string>
-    <string name="settings_player_wiki">Wiki dla graczy</string>
+    <string name="settings_project_page">Asterwake na GitHubie</string>
     <string name="settings_remove_leftovers_and_old_files">Usuwa pozostałości i stare pliki; nigdy zapisów</string>
     <string name="settings_sample_games">Przykładowe gry</string>
     <string name="settings_select_a_user">Wybierz użytkownika</string>
@@ -225,7 +225,7 @@
     <string name="settings_theme">Motyw</string>
     <string name="settings_this_launcher_cannot_pin_shortcuts">Ten launcher nie potrafi przypinać skrótów.</string>
     <string name="settings_this_release_has_no_notes">To wydanie nie ma notatek.</string>
-    <string name="settings_to_install_the_update_allow">Aby zainstalować aktualizację, zezwól Banana Native na instalowanie aplikacji („Instaluj nieznane aplikacje”), a potem wróć.</string>
+    <string name="settings_to_install_the_update_allow">Aby zainstalować aktualizację, zezwól Asterwake na instalowanie aplikacji („Instaluj nieznane aplikacje”), a potem wróć.</string>
     <string name="settings_ui_sounds">Dźwięki interfejsu</string>
     <string name="settings_update">Aktualizuj</string>
     <string name="settings_updates">Aktualizacje</string>
@@ -312,6 +312,8 @@
     <string name="settings_building_shaders_label_note">Gra, która w trakcie grania buduje brakujące shadery, pokazuje u góry ekranu mały, półprzezroczysty licznik. Budowanie czekające na chłodniejszy telefon lub więcej baterii jest zawsze zgłaszane. Ukrycie etykiety nie zatrzymuje budowania.</string>
     <string name="settings_startup_log">Pokaż log uruchamiania</string>
     <string name="settings_startup_log_note">Pokazuje log uruchamiania na czarnym ekranie, dopóki gra nie narysuje pierwszej klatki. Awarie nadal są wyświetlane, a log jest zawsze zapisywany na dysku.</string>
+    <string name="settings_debug_logs">Logi debugowania</string>
+    <string name="settings_debug_logs_note">Zapisuje wszystkie grupy logów w logu gry (DM_LOG=all), jak w testach. Cięższe: do testów, nie do gry. Działa od następnego uruchomienia gry.</string>
     <string-array name="arr_layer_label">
         <item>Wyłączona</item>
         <item>Tylko liczba</item>
@@ -454,9 +456,6 @@
     <string name="home_updates">Aktualizacje</string>
     <string name="settings_pick_another_sound">Wybierz inny dźwięk</string>
     <string name="settings_use_the_built_in_sounds">Użyj wbudowanych dźwięków</string>
-    <string name="home_a_folder_with_base_and">Folder (z base/ oraz updates/, jeśli jest)</string>
-    <string name="home_a_nup_file_or_an">Plik .nup lub plik .nsp z NSP Box</string>
-    <string name="home_a_nup_or_nsp_file">Plik .nup lub .nsp (używany tam, gdzie leży)</string>
     <string name="home_allow_all_files_access">Zezwól na dostęp do wszystkich plików</string>
     <string name="prepare_a_zip_file_made_by">Plik .zip (utworzony przez Eksportuj pakiet…)</string>
     <string name="prepare_a_pack_folder_with_pack">Folder pakietu (z pack.tsv i shaders/)</string>
@@ -534,7 +533,7 @@
     <string name="prepare_delete_the_prepared_pack">Usunąć przygotowany pakiet?</string>
     <string name="prepare_delete_working_files_2">Usunąć pliki robocze?</string>
     <string name="prepare_delete">Usuń</string>
-    <string name="settings_about_games">Gry w tej aplikacji:%1$s\n\nOparte na nxnative autorstwa seedds. LSFG z Eden (GPL-3.0).</string>
+    <string name="settings_about_games">Gry w tej aplikacji:%1$s\n\nFork Banana Native autorstwa moceure, opartego na nxnative autorstwa seedds. LSFG z Eden (GPL-3.0).</string>
     <string name="home_the_save_at">Zapis: %1$s</string>
     <string name="home_copied_into_the_app">Skopiowano do aplikacji: %1$s</string>
     <string name="home_game_now_uses">%1$s teraz używa: %2$s.</string>
@@ -560,7 +559,7 @@
     <string name="err_save_busy">Kopia lub przywracanie zapisu %1$s nadal trwa: Graj na nie czeka.</string>
     <string name="err_pack_busy">Eksport lub import pakietu %1$s nadal trwa: Graj na niego czeka.</string>
     <string name="err_no_app_can_open">Żadna aplikacja nie może otworzyć: %1$s</string>
-    <string name="settings_adb_control_warning">Gdy jest włączone, adb i każda inna aplikacja na tym telefonie mogą dodawać gry, uruchamiać Przygotuj oraz instalować lub wybierać sterownik GPU przez launcher Banana Native, nie pytając cię. Sterownik GPU to kod działający wewnątrz gry. Włączaj tylko na czas używania adb, potem wyłącz.</string>
+    <string name="settings_adb_control_warning">Gdy jest włączone, adb i każda inna aplikacja na tym telefonie mogą dodawać gry, uruchamiać Przygotuj oraz instalować lub wybierać sterownik GPU przez launcher Asterwake, nie pytając cię. Sterownik GPU to kod działający wewnątrz gry. Włączaj tylko na czas używania adb, potem wyłącz.</string>
     <string name="home_pick_dump_folder_again">Wybierz ponownie folder zrzutu: %1$s</string>
     <string name="err_no_game_in_folder">W %1$s nie ma main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ ani exefs/), pliku .nup ani folderu gry. Wybierz własny folder gry, jej plik .nup albo folder z twoimi grami.</string>
     <string name="err_nup_rename">%1$s: zmień nazwę tak, by kończyła się na „.nup” lub „.nsp” (małymi literami); gra i narzędzia odczytują tylko taką nazwę.</string>
@@ -675,7 +674,7 @@
     <string name="game_no_zip_assets">%1$s: brak plików .zip w jego wydaniach</string>
     <string name="game_not_installed_reason">Nie zainstalowano: %1$s</string>
     <string name="game_installed_and_picked">Zainstalowano i wybrano: %1$s</string>
-    <string name="settings_banana_native_version">Banana Native %1$s</string>
+    <string name="settings_banana_native_version">Asterwake %1$s</string>
     <string name="settings_version_is_available">Dostępna wersja %1$s</string>
     <string name="settings_you_have_install_over">Masz: %1$s. Zainstaluj na wierzchu: zapisy, pakiety i ustawienia zostają.</string>
     <string name="settings_apk_size_from">%1$s · %2$s · z %3$s</string>
@@ -1144,11 +1143,30 @@
     <string name="prepare_simulated">" (symulacja)"</string>
     <string name="prepare_starting">Uruchamianie…</string>
     <string name="prepare_name_is_ready_title">%1$s jest gotowa do gry</string>
-    <string name="prepare_open_and_tap_play">Otwórz Banana Native i dotknij Graj.</string>
+    <string name="prepare_open_and_tap_play">Otwórz Asterwake i dotknij Graj.</string>
     <string name="prepare_waiting_name">Oczekiwanie: %1$s</string>
     <string name="prepare_could_not_prepare_name">Nie udało się przygotować: %1$s</string>
     <string name="prepare_paused_name">Wstrzymano: %1$s</string>
     <string name="prepare_step_n_of_m_pct">Krok %1$d z %2$d · %3$d %%</string>
+    <string name="prepare_progress_step">krok %1$d z %2$d</string>
+    <string name="prepare_progress_archive">%1$s (%2$s z %3$s archiwów)</string>
+    <string name="prepare_progress_gb">%1$s z %2$s GB</string>
+    <string name="prepare_progress_mb">%1$s z %2$s MB</string>
+    <string name="prepare_progress_files">%1$s z %2$s plików</string>
+    <string name="prepare_progress_tasks">%1$s z %2$s zadań</string>
+    <string name="prepare_progress_percent">%1$d%%</string>
+    <string name="prepare_progress_copy_library">Kopiowanie biblioteki shaderów</string>
+    <string name="prepare_progress_seconds">%1$s s</string>
+    <string name="prepare_progress_minutes">%1$s min</string>
+    <string name="prepare_progress_hours">%1$s godz. %2$s min</string>
+    <string name="prepare_progress_time_left">pozostało około %1$s</string>
+    <string name="prepare_rewrite_load">Wczytywanie kodu</string>
+    <string name="prepare_rewrite_registers">Dostosowywanie użycia rejestrów</string>
+    <string name="prepare_rewrite_scan">Sprawdzanie instrukcji</string>
+    <string name="prepare_rewrite_functions">Analizowanie funkcji</string>
+    <string name="prepare_rewrite_sites">Wyszukiwanie miejsc do zmiany</string>
+    <string name="prepare_rewrite_spin">Sprawdzanie pętli oczekiwania</string>
+    <string name="prepare_rewrite_write">Zapisywanie zmienionego kodu</string>
     <string name="prepare_no_shaders_yet">Ta gra nie ma jeszcze shaderów dla tej wersji aplikacji. Uruchamia się teraz i buduje potrzebne w trakcie gry, więc scena może wyglądać na niekompletną przy pierwszym pokazaniu.</string>
     <string name="prepare_build_all_makes_set">Zbuduj wszystko na stronie gry tworzy teraz cały zestaw.</string>
     <string name="prepare_import_library_makes_set">Importuj bibliotekę na stronie gry przyjmuje bibliotekę zbudowaną na komputerze.</string>
@@ -1161,7 +1179,7 @@
     <string name="prepare_copying_progress">Kopiowanie %1$s: %2$s z %3$s GiB (%4$d %%)\n%5$s\n\nPozostaw aplikację otwartą. Kopia trafia do własnej pamięci aplikacji, więc nie potrzeba dostępu do wszystkich plików.</string>
     <string name="game_turnip_slow_note">Sterowniki Turnip uruchamiają tę grę wolno (niska wydajność). Sterownik Qualcomm, np. 891.14, lub System działa szybciej.</string>
     <string name="game_aspect_native_laid_out">" (natywny: kamery i menu ułożone dla %1$s)"</string>
-    <string name="game_hold60_text">Wyłączone: gra spada do 30 fps, gdy nie utrzyma 60, jak na konsoli. Włączone: gra zawsze działa w trybie 60 fps, a Banana Native nie wstrzymuje klatek, więc nigdy nie spada do 30; liczba klatek jest mniej równa, a gra działa trochę wolniej poniżej 60. Tylko z limitem 60 fps</string>
+    <string name="game_hold60_text">Wyłączone: gra spada do 30 fps, gdy nie utrzyma 60, jak na konsoli. Włączone: gra zawsze działa w trybie 60 fps, a Asterwake nie wstrzymuje klatek, więc nigdy nie spada do 30; liczba klatek jest mniej równa, a gra działa trochę wolniej poniżej 60. Tylko z limitem 60 fps</string>
     <string name="game_present_only_note">Eksperymentalne dla tej gry: limit ogranicza tylko, jak często pokazywany jest obraz, a nie samą grę. Spodziewaj się błędów (np. gra działa wolniej lub szybciej).</string>
     <string name="prepare_save_default_earlier">" (domyślnie: twój zapis z wcześniejszej wersji, obok gry. Następne uruchomienie gry kopiuje go do pamięci aplikacji, %1$s, i gra z niej; ten folder nigdy nie jest zmieniany)"</string>
     <string name="prepare_save_default_in_app_copied">" (domyślnie: w pamięci aplikacji; skopiowany z %1$s, który zostaje bez zmian)."</string>
@@ -1430,7 +1448,6 @@
     <string name="building_pipelines">Tworzenie potoków · %1$s</string>
     <string name="building_libraries">Tworzenie bibliotek shaderów · %1$s</string>
     <string name="compiling_shaders">Kompilowanie shaderów · %1$s</string>
-    <string name="prepare_generated_ready">Przygotowano · zgodność niesprawdzona</string>
     <string name="prepare_generated_split_missing">Ta wersja wymaga pełnego skanowania shaderów. Przygotuj ją z zaimportowanego zrzutu.</string>
     <string name="prepare_gpu">Przygotowywanie GPU</string>
     <string name="prepare_gpu_handoff">Uruchamianie gry · oczekiwanie na zwolnienie pamięci podręcznej GPU</string>

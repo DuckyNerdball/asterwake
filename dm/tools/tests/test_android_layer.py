@@ -234,6 +234,14 @@ class Pending(unittest.TestCase):
         self.assertEqual(self.java('due', 40, 'false', 'false', '-', 'false', 3000, 0, 5000), 'false')
         for st in (2, 3, 4, 5): self.assertIn('- | ', self.java('pace', st, 1.2, 80, 'false', 40, 0))   # no pause under any heat
 
+    def test_killed_run_is_not_empty(self):   # lmkd kills the packer during a game's boot: the retry stays at RETRY_MS and the give-up counts kills on their own
+        self.assertEqual(self.java('runcounts', 0, 0, 'true', 'false', 0, -1), '0 0')   # the first run
+        self.assertEqual(self.java('runcounts', 0, 0, 'false', 'false', 5, 5), '1 0')   # ended, settled none: an empty run
+        self.assertEqual(self.java('runcounts', 0, 0, 'false', 'true', 5, 5), '0 1')    # killed: not empty
+        self.assertEqual(self.java('runcounts', 2, 3, 'false', 'true', 5, 5), '2 4')    # killed again: the empty count kept, the kills go on
+        self.assertEqual(self.java('runcounts', 2, 3, 'false', 'false', 5, 5), '3 0')   # an empty run ends the kills in a row
+        self.assertEqual(self.java('runcounts', 2, 3, 'false', 'true', 9, 5), '0 0')    # settled some: both cleared
+
     def test_label_wired(self):   # the watcher builds independently of its top-right HUD line
         main = J / 'main/java/dev/nxnative/android'
         lw, ga = (main / 'LayerWatch.java').read_text(encoding='utf-8'), (main / 'GameActivity.java').read_text(encoding='utf-8')

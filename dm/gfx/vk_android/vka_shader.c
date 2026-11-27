@@ -475,10 +475,37 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
     if (e->flags & DMSH_VK_F_SUBGROUP) single_lane(key, e->stage, w, nb);
     gs_fill(key, e->stage, w, nb);
 }
+// Profile fs_nan_zero: pixel shaders whose float colour outputs are written as 0 where they are NaN or infinite (vka_spv_fout_finite), on every driver. For a shader that
+// divides by a sum that can be 0 and blends the result with alpha 0: Ocarina of Time's ground mist, whose NaN colour Adreno keeps and the later passes spread into a white
+// cloud (docs/reference/shaders.md "A pixel shader that writes NaN with alpha 0 left a white cloud"). DM_VK_FS_NAN_ZERO (restart; read once): 0 = the profile's keys off;
+// <key>[,<key>...] = those keys too
+static uint64_t g_fnz_env[16]; static int g_fnz_nenv, g_fnz_off;
+static void fs_nan_zero_env(void) {
+    const char *q = getenv("DM_VK_FS_NAN_ZERO");
+    if (q && !strcmp(q, "0")) g_fnz_off = 1;
+    else for (; q && *q && g_fnz_nenv < 16;) { char *e; uint64_t v = strtoull(q, &e, 16); if (e == q) break; if (v) g_fnz_env[g_fnz_nenv++] = v; q = *e ? e + 1 : e; }
+    if (DM_GAME_NFS_NAN_ZERO || g_fnz_nenv) VLOG("profile fs_nan_zero (%d shader key%s): %s%s", DM_GAME_NFS_NAN_ZERO, DM_GAME_NFS_NAN_ZERO == 1 ? "" : "s",
+                                                 g_fnz_off ? "off (DM_VK_FS_NAN_ZERO=0)" : "on (DM_VK_FS_NAN_ZERO=0: off)", g_fnz_nenv ? ", plus DM_VK_FS_NAN_ZERO's keys" : "");
+}
+static int fs_nan_zero_key(uint64_t key) {
+    static const uint64_t prof[] = DM_GAME_FS_NAN_ZERO; static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, fs_nan_zero_env);
+    for (int i = 0; i < g_fnz_nenv; i++) if (g_fnz_env[i] == key) return 1;
+    if (!g_fnz_off) for (int i = 0; i < DM_GAME_NFS_NAN_ZERO; i++) if (prof[i] == key) return 1;
+    return 0;
+}
+static void fs_nan_zero(uint64_t key, uint32_t **w, size_t *nb) {
+    size_t on = 0; int sites = 0; char e[256] = ""; uint32_t *o = vka_spv_fout_finite(*w, *nb / 4, &on, &sites, e, sizeof e);
+    if (!o) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: its NaN / infinite colour outputs are not written as 0 (profile fs_nan_zero): %s", (unsigned long long)key, e[0] ? e : "no store into a float colour output"); return; }
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: NaN / infinite colour outputs written as 0 at %d stores (profile fs_nan_zero / DM_VK_FS_NAN_ZERO)", (unsigned long long)key, sites);
+    free(*w); *w = o; *nb = on * 4;
+}
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
-// vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too
+// vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too. A pixel shader the
+// profile names in fs_nan_zero has its colour outputs made finite here for the same reason (fs_nan_zero)
 static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, size_t *nb, char *err, size_t errn) {
     uint32_t *w = vka_shlib_spirv(L, m, nb, err, errn);
+    if (w && e && e->stage == DMSH_VK_STAGE_FS && fs_nan_zero_key(e->key)) fs_nan_zero(e->key, &w, nb);
     if (w && V.memu && e && e->stage == DMSH_VK_STAGE_FS && (e->flags & DMSH_VK_F_MESH_PRIM)) {
         size_t on = 0; char e2[160]; uint32_t *o = vka_memu_fs_flat(w, *nb / 4, &on, e2, sizeof e2);
         if (o) { free(w); w = o; *nb = on * 4; }
@@ -834,9 +861,10 @@ void vka_shader_unpin(vka_shader *const *sh, int n) {
 static vka_shader *make_new(const vka_shlib *L, uint64_t key) {
     const dmsh_vk_entry *e = vka_shlib_find(L, key);
     const dmsh_vk_bind *binds = e ? vka_shlib_binds(L, e) : NULL;
-    size_t copy_bytes = 0;
+    int mixed = 0;
     for (unsigned i = 0; e && i < e->bind_count; i++)
-        if (vka_mixed_candidate(&binds[i])) { copy_bytes = e->bind_count * sizeof *binds; break; }
+        if (vka_mixed_candidate(&binds[i])) { mixed = 1; break; }
+    size_t copy_bytes = e && (mixed || vka_texel_bindings(binds, e->bind_count, NULL)) ? e->bind_count * sizeof *binds : 0;
     vka_shader *s = calloc(1, sizeof *s + copy_bytes); if (!s) return NULL;
     dmsh_vk_bind *legacy = copy_bytes ? memcpy(s + 1, binds, copy_bytes) : NULL;
     s->key = key; s->lib = L;
@@ -851,7 +879,8 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key) {
         // No module yet for a task / mesh shader drawn through compute (converted at first draw, with the same binding records), nor, with modules given back after
         // their builds (rel_on), for any shader: its first pipeline build makes it (vka_shader_module), so a shader that is resolved and never built holds none
         int deferred = (V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) || rel_on();
-        if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module_(L, e, m, key, &why, err, sizeof err, e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, legacy, deferred);
+        if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module_(L, e, m, key, &why, err, sizeof err, e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, mixed ? legacy : NULL, deferred);
+        if (legacy) vka_texel_bindings(legacy, e->bind_count, legacy);  // after mixed-handle recovery, which uses the sampler metadata
         if (!why && e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_CLAIM", 1)) {   // memory writes: made once per primitive (vka_spv_gs_claim)
             char e2[256] = ""; s->gs_fx = gs_words(s, NULL, NULL, e2, sizeof e2);
             if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);
@@ -911,6 +940,8 @@ int vka_shader_variant_key(uint64_t key) {
     return ok && !vka_shlib_find(&g_lib, key) && vka_shlib_find(&g_lib, key ^ VKA_INST_KEY_XOR);
 }
 #include "vka_pwshader.inc"
+// s was made from the run-time layer: its lib is the entry's own copy (layer_make), never the game's library; a variant copies its base whole (vka_shader_remap), lib included
+int vka_shader_from_layer(const vka_shader *s) { return s && s->lib && s->lib != &g_lib; }
 
 // A decoded source program names its stages, but contains no attachment or vertex state.
 int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment) {
@@ -1076,8 +1107,8 @@ void mtl_prog_prefetch(const prog_t *p) {
     if (!p || !p->serial || !vka_pso_libs_ahead_on()) return;
     uint64_t key[6]; int n = 0;
     for (unsigned i = 0; i < p->nstage && i < 6; i++) {
-        const uint8_t *c = nvn_prog_ctl(p, i); uint8_t md[8];
-        if (c && c[0x56] >= 5 && c[0x56] <= 7) { vka_pso_libs_ahead(p->serial, NULL, 0); return; }
+        uint32_t size; const uint8_t *c = nvn_prog_ctl(p, i, &size); uint8_t md[8];
+        if (size == NVN2_CAPTURE_SIZE && c[0x56] >= 5 && c[0x56] <= 7) { vka_pso_libs_ahead(p->serial, NULL, 0); return; }
         if (!nvn_prog_key_ready(p, i, md)) { vka_pso_libs_ahead(p->serial, NULL, -1); return; }   // (its code not in a pool yet: the key comes at the first draw)
         key[n++] = vka_shlib_key(md);
     }
@@ -1091,22 +1122,37 @@ static int mem_read(uint64_t addr, void *out, size_t n) {
 
 // A shader the library lacks, noted once per key: one `[shaders-missing] <key><TAB><stage>` log line (the game's log carries it, so a log attached to an issue carries the list)
 // and a row of $DM_TEMP/missing_shaders.tsv (rows key<TAB>stage, as shader_seen.tsv; kept across runs, each key once). The stage is read from the shader as shader_split.py
-// does (nvn2_stage, sph_stage; "?" when the code cannot be read): NVN2 control +0x56 says compute / task / mesh, else the code's SPH type; a Maxwell compute area has a header.
+// does (nvn2_stage, sph_stage; "?" when the code cannot be read): NVN2 control +0x56 says compute / task / mesh, else the code's SPH type; Maxwell graphics has a 0x30-byte prefix, compute may be headerless.
 // Nothing leaves the phone: the file is the player's to attach (android/SHADERS.md "Shaders the library lacks")
 static const char *miss_stage(const prog_t *p, unsigned i) {
-    const uint8_t *c = nvn_prog_ctl(p, i);   // (the guest's section is valid only inside nvnProgramSetShaders: the host's copy of an NVN2 one)
+    uint32_t size, sw;
+    const uint8_t *c = nvn_prog_ctl(p, i, &size);
     if (!c) return "?";
-    static const char *by[8] = {NULL, NULL, NULL, NULL, NULL, "compute", "task", "mesh"}; uint8_t b = c[0x56];
-    if (b < 8 && by[b]) return by[b];
-    uint8_t w[4];
-    if (!p->sd[i].data || !mem_read(p->sd[i].data, w, 4)) return "?";   // NVN2: the SPH's word 0 starts the code area
-    uint32_t sw; memcpy(&sw, w, 4);
+    if (size == NVN2_CAPTURE_SIZE) {
+        static const char *by[8] = {NULL, NULL, NULL, NULL, NULL, "compute", "task", "mesh"};
+        uint8_t b = c[0x56];
+        if (b < 8 && by[b]) return by[b];
+    }
+    uint64_t addr = p->sd[i].data;
+    uint32_t ncode = 0;
+    if (size != NVN2_CAPTURE_SIZE) {
+        memcpy(&ncode, c + 0x704, sizeof ncode);
+        if (ncode < sizeof sw) return "?";
+    }
+    if (!addr || !mem_read(addr, &sw, sizeof sw)) return "?";
+    if (size != NVN2_CAPTURE_SIZE) {
+        if (sw == 0x12345679u) return "compute";
+        if (sw != 0x12345678u) {
+            uint32_t group[3]; memcpy(group, c + 0x748, sizeof group);
+            return group[0] && group[1] && group[2] ? "compute" : "?";
+        }
+        if (ncode < 0x34 || !mem_read(addr + 0x30, &sw, sizeof sw)) return "?";
+    }
     unsigned ty = sw >> 10 & 0xf;
     if (ty == 0 && (sw & 0x1f) == 1) return "vertex";
     static const char *g[6] = {NULL, "vertex", "hull", "domain", "geometry", "pixel"};
     return ty < 6 && g[ty] ? g[ty] : "?";
 }
-#define PROG_CTL_LEN_HOST 0xd8   // (hle_nvn.c PROG_CTL_LEN)
 #define MISS_CAP 16384   // keys noted per run (open addressing, power of two, twice the keys)
 static uint64_t g_miss[2 * MISS_CAP]; static unsigned g_miss_n; static int g_miss_init; static char g_miss_path[1024];
 static unsigned miss_slot(uint64_t k) { return (unsigned)((k * 0x9E3779B97F4A7C15ull) >> 40) & (2 * MISS_CAP - 1); }
@@ -1187,7 +1233,8 @@ static void layer_request(const prog_t *p, const vka_shlib *LY) {
     uint64_t kk[6] = {0}; const char *st[6] = {0};
     pthread_mutex_lock(&g_req_mu);
     for (unsigned i = 0; i < p->nstage && i < 6; i++) {
-        const uint8_t *ctl = nvn_prog_ctl(p, i); uint8_t md[8]; uint32_t nctl = 0, ncode = 0;
+        uint32_t size, nctl, ncode; uint8_t md[8];
+        const uint8_t *ctl = nvn_prog_ctl(p, i, &size);
         if (!ctl || !prog_key(p, i, md)) continue;
         kk[i] = vka_shlib_key(md); st[i] = miss_stage(p, i);
         if ((LY && vka_shlib_find(LY, kk[i])) || vka_keyset_has(&g_req, kk[i])) continue;
@@ -1199,7 +1246,7 @@ static void layer_request(const prog_t *p, const vka_shlib *LY) {
         nvn_ctl_lens(ctl, &nctl, &ncode);
         if (!p->sd[i].data || !ncode || ncode >= (1u << 24)) continue;
         void *code = malloc(ncode); if (!code) continue;
-        if (mem_read(p->sd[i].data, code, ncode)) vka_lreq_add(r, kk[i], ctl, PROG_CTL_LEN_HOST, code, ncode);
+        if (mem_read(p->sd[i].data, code, ncode)) vka_lreq_add(r, kk[i], ctl, size, code, ncode);
         free(code);
     }
     for (unsigned a = 0; a < 6; a++) for (unsigned b = 0; b < 6; b++)   // (pairs already recorded this run: not again)
@@ -1323,7 +1370,7 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
             if (shd && p->sd[i].control) {
                 char path[1024]; FILE *f; uint32_t ncode = 0, nctl = 0;
                 nvn_ctl_lens(p->sd[i].control, &nctl, &ncode);
-                if (nctl == 0x48) nctl = 0xd8;
+                if (nctl == 0x48) nctl = NVN2_CAPTURE_SIZE;
                 snprintf(path, sizeof path, "%s/%016llx.ctl", shd, (unsigned long long)key);
                 if ((f = fopen(path, "wb"))) { fwrite(p->sd[i].control, 1, nctl, f); fclose(f); }
                 snprintf(path, sizeof path, "%s/%016llx.code", shd, (unsigned long long)key);

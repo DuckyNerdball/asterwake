@@ -124,6 +124,12 @@ render_cond	on
 # Qualcomm Vulkan: keep consecutive counted depth queries in separate render passes. Off by default since 2026-11-13: on an Adreno 840
 # (Qualcomm 0x8034a02c) it cost 88 ms instead of 36-38 ms of GPU time a frame (5 fps instead of 25); opt in with DM_VK_OQ_SPLIT_PASS=1 (README, cave geometry).
 occlusion_split_pass	off
+# The ground mist's pixel shaders (the one with the clustered lights, and its variant without): their ray march divides the summed position by the summed
+# optical depth, which is 0 where the mist's density constant is 0 (the Kokiri Forest exit), and writes a NaN colour with alpha 0. Adreno keeps the NaN in
+# the scene colour and the later passes spread it into a white cloud (Qualcomm's driver and Turnip). Their NaN / infinite colour outputs are written as 0
+# (vka_spv_fout_finite). The only 2 of the library's 42,848 entries with that ray march. Upstream Banana Native pull request #662 (2026-11-24).
+fs_nan_zero	5ad65c0eefd09c7f
+fs_nan_zero	04574e4e5bcc2948
 pool_skip_retired	on
 tex_release	2
 gpu_timestamps	segment

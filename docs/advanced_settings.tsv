@@ -138,6 +138,7 @@ DM_LSFG_FLOW	developer	Performance			text			both
 DM_LSFG_GPUTIME	developer	Diagnostics			text			both							
 DM_LSFG_MIN_FPS	advanced	Performance	Frame generation floor	generated frames look bad when the game runs slowly (raise it); 0 always generates	number	0..120 fps|0,30,45,60	30 fps	game							
 DM_LSFG_MULT	developer	Performance			text			both							
+DM_LSFG_PACE_GAME	developer	Performance			text			both							
 DM_LSFG_PCACHE	developer	Diagnostics			text			both							
 DM_LSFG_QUALITY	developer	Performance			text			both							
 DM_LSFG_SCHED	developer	Diagnostics			text			both							
@@ -554,6 +555,7 @@ DM_VK_FSR3_RESET	developer	Diagnostics			text			both
 DM_VK_FSR3_SHARP	developer	Graphics			text			both							
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both							
 DM_VK_FSR_SHARP	developer	Graphics			text			both							
+DM_VK_FS_NAN_ZERO	developer	Graphics			text			both							
 DM_VK_GATE_EVENT	developer	Graphics			text			both							
 DM_VK_GMEM_REACH	developer	Diagnostics			text			both							
 DM_VK_GPL	developer	Graphics			text			both							
@@ -709,6 +711,7 @@ DM_VK_PREPARE_SLOTS	developer	Graphics			text		4 compiles at once while the game
 DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip, 0 (off) with other drivers	both							
 DM_VK_PRESENT_NEAREST	developer	Performance			text			both							
 DM_VK_PRESENT_OWNFMT	developer	Diagnostics			text			both							
+DM_VK_PRESENT_ORDER	developer	Performance			text			both							
 DM_VK_PRESENT_PREWAIT	developer	Diagnostics			text			both							
 DM_VK_PRESENT_SCALE	developer	Performance			text			both							
 DM_VK_PRETRANSFORM	developer	Graphics			text			both							

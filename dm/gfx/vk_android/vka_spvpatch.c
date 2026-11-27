@@ -546,9 +546,9 @@ uint32_t *vka_spv_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, ui
 // and even an R32 float view may flush the bits that make a denormal or NaN. So for a pipeline that binds integer textures there, the module's UniformConstant image and
 // sampled image variables at set 0 bindings base + n (n in umask / smask) become images of uint / int sampled type, each read, fetch, sample or gather is bit-cast back to
 // the float vector the body expects and each texel written is the bit-cast of its float vector: the bits pass unchanged, as on the Switch. Taken: non-arrayed bindings of an
-// unknown-format float storage image, a float sampled image or a combined float image and sampler (not a depth image); any other use of them (a depth comparison, a sparse
+// unknown-format float storage image, a float sampled image or a combined float image and sampler (not a depth image), and fixed descriptor arrays of buffer textures of one numeric class; any other use of them (a depth comparison, a sparse
 // read, an atomic through a texel pointer, a copy, a call argument) refuses the module
-enum { OpConstantNull = 46, OpTypeImage = 25, OpTypeSampledImage = 27, OpSampledImage = 86, OpImageSampleImplicitLod = 87, OpImageSampleExplicitLod = 88,
+enum { OpConstantNull = 46, OpTypeImage = 25, OpTypeSampledImage = 27, OpTypeArray = 28, OpSampledImage = 86, OpImageSampleImplicitLod = 87, OpImageSampleExplicitLod = 88,
        OpImageSampleProjImplicitLod = 91, OpImageSampleProjExplicitLod = 92, OpImageFetch = 95, OpImageGather = 96, OpImageRead = 98, OpImage = 100,
        OpImageQuerySizeLod = 103, OpImageQuerySize = 104, OpImageQueryLod = 105, OpImageQueryLevels = 106, OpImageQuerySamples = 107, SCUniformConstant = 0 };
 static int texel_read_op(uint32_t op) {   // a read whose result is the texel vector (operand 3 the image or sampled image)
@@ -558,7 +558,7 @@ static int texel_read_op(uint32_t op) {   // a read whose result is the texel ve
 uint32_t *vka_spv_img_retype(const uint32_t *w, size_t nw, uint32_t base, uint64_t umask, uint64_t smask, size_t *out_nw, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
     uint32_t *cls = NULL, *bind = NULL, *set = NULL, *ty = NULL, *rt = NULL, *ptee = NULL, *si_of = NULL, *limg = NULL; vec_t o = {0};
-    // cls[id]: 1 uint / 2 int (bit 4: a retyped variable, else a loaded image; bit 5: a sampled image); ty[id]: components of a float scalar / vector type; rt[id]: an id's
+    // cls[id]: 1 uint / 2 int (bit 4: a retyped variable, else a loaded image; bit 5: a sampled image, bit 6: a descriptor array variable); ty[id]: components of a float scalar / vector type; rt[id]: an id's
     // result type; si_of[id]: the image type of sampled image type id
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     uint32_t bound = w[3];
@@ -592,22 +592,35 @@ uint32_t *vka_spv_img_retype(const uint32_t *w, size_t nw, uint32_t base, uint64
     // The variables to retype: set 0, binding base + n of a mask, a pointer to a float, non-arrayed, unknown-format storage image (Sampled 2), a float sampled image (Sampled 1)
     // or a sampled image type of one (a combined image and sampler)
     enum { MAXV = 64 };
-    uint32_t vid[MAXV], vimg[MAXV]; int nv = 0; uint64_t found = 0;
+    uint32_t vid[MAXV], vimg[MAXV], length[MAXV]; int nv = 0; uint64_t found = 0;
     for (size_t i = 5; i < first_fn;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
         if (op == OpVariable && len >= 4 && w[i + 3] == SCUniformConstant && w[i + 2] < bound && w[i + 1] < bound) {
             uint32_t id = w[i + 2], b = bind[id];
             if (set[id] == 0 && b >= base && b - base < 64 && ((umask | smask) >> (b - base) & 1)) {
-                uint32_t pt = ptee[w[i + 1]]; int comb = 0;
-                if (pt && pt < bound && si_of[pt]) { pt = si_of[pt]; comb = 1; }
-                int k = 0; while (k < nimg && img_id[k] != pt) k++;
-                if (k == nimg) FAIL("binding %u is not an image (or an array of them)", b);
+                uint32_t pt = ptee[w[i + 1]], count = 0;
+                int k, comb;
+                for (;;) {
+                    comb = pt < bound && si_of[pt];
+                    if (comb) pt = si_of[pt];
+                    for (k = 0; k < nimg && img_id[k] != pt; k++) {}
+                    if (k < nimg) break;
+                    if (count) FAIL("binding %u is not an array of images", b);
+                    for (size_t j = 5; j < first_fn; j += w[j] >> 16) {
+                        if (w[j] == ((4u << 16) | OpTypeArray) && w[j + 1] == pt) {
+                            pt = w[j + 2]; count = w[j + 3]; break;
+                        }
+                    }
+                    if (!count) FAIL("binding %u is not an image or a fixed descriptor array", b);
+                }
                 const uint32_t *f = img[k].f;   // sampled type, dim, depth, arrayed, ms, sampled, format
                 int storage = f[5] == 2 && f[6] == 0 && !comb, sampled = f[5] == 1 && f[2] != 1;
                 if (f[0] != t_f32 || !(storage || sampled)) FAIL("binding %u is not a float storage image of unknown format or a float texture", b);
+                if (count && f[1] != 5) FAIL("binding %u is an array of non-buffer images", b);
                 if (nv == MAXV) FAIL("too many images");
                 int c = umask >> (b - base) & 1 ? 0 : 1;
-                cls[id] = (uint32_t)(c + 1) | 16 | (comb ? 32 : 0); vid[nv] = id; vimg[nv++] = (uint32_t)k;
+                cls[id] = (uint32_t)(c + 1) | 16 | (comb ? 32 : 0) | (count ? 64 : 0);
+                limg[id] = (uint32_t)k + 1; length[nv] = count; vid[nv] = id; vimg[nv++] = (uint32_t)k;
                 found |= 1ull << (b - base);
             }
         }
@@ -651,15 +664,33 @@ uint32_t *vka_spv_img_retype(const uint32_t *w, size_t nw, uint32_t base, uint64
                 if (mk_ptwin[m][c]) { uint32_t x[4] = {4u << 16 | OpTypePointer, mk_ptwin[m][c], SCUniformConstant, twin[m][c]}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
                 if (mk_pstwin[m][c]) { uint32_t x[4] = {4u << 16 | OpTypePointer, mk_pstwin[m][c], SCUniformConstant, stwin[m][c]}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
             }
-            for (int k = 0; k < nv; k++) { int c = (cls[vid[k]] & 3) - 1; uint32_t x[4] = {4u << 16 | OpVariable, cls[vid[k]] & 32 ? pstwin[vimg[k]][c] : ptwin[vimg[k]][c], vid[k], SCUniformConstant};
-                                           if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+            for (int k = 0; k < nv; k++) {
+                uint32_t v = vid[k], m = vimg[k], c = (cls[v] & 3) - 1;
+                uint32_t ptr = cls[v] & 32 ? pstwin[m][c] : ptwin[m][c];
+                if (length[k]) {
+                    uint32_t arr = nb++; ptr = nb++;
+                    uint32_t types[] = {4u << 16 | OpTypeArray, arr, cls[v] & 32 ? stwin[m][c] : twin[m][c], length[k],
+                                        4u << 16 | OpTypePointer, ptr, SCUniformConstant, arr};
+                    if (!put_n(&o, types, 8)) FAIL("out of memory");
+                }
+                uint32_t x[] = {4u << 16 | OpVariable, ptr, v, SCUniformConstant};
+                if (!put_n(&o, x, 4)) FAIL("out of memory");
+            }
         }
         if (op == OpVariable && len >= 4 && w[i + 2] < bound && cls[w[i + 2]] && i < first_fn) { i += len; continue; }   // re-emitted above
-        if (op == OpLoad && len >= 4 && w[i + 3] < bound && (cls[w[i + 3]] & 16) && w[i + 2] < bound) {
-            uint32_t v = w[i + 3], c = (cls[v] & 3) - 1; int k = 0; while (vid[k] != v) k++;
-            cls[w[i + 2]] = (c + 1) | (cls[v] & 32); limg[w[i + 2]] = vimg[k] + 1;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len == 5 && w[i + 3] < bound && (cls[w[i + 3]] & 64) && w[i + 2] < bound) {
+            uint32_t v = w[i + 3], dst = w[i + 2], c = (cls[v] & 3) - 1, m = limg[v] - 1;
+            limg[dst] = limg[v]; cls[dst] = cls[v] & ~64u;
             if (!put_n(&o, in, len)) FAIL("out of memory");
-            o.w[o.n - len + 1] = cls[v] & 32 ? stwin[vimg[k]][c] : twin[vimg[k]][c];
+            o.w[o.n - len + 1] = cls[v] & 32 ? pstwin[m][c] : ptwin[m][c];
+            i += len; continue;
+        }
+        if (op == OpLoad && len >= 4 && w[i + 3] < bound && (cls[w[i + 3]] & 16) && w[i + 2] < bound) {
+            uint32_t v = w[i + 3], c = (cls[v] & 3) - 1, m = limg[v] - 1;
+            if (cls[v] & 64) FAIL("load of a whole descriptor array");
+            cls[w[i + 2]] = (c + 1) | (cls[v] & 32); limg[w[i + 2]] = limg[v];
+            if (!put_n(&o, in, len)) FAIL("out of memory");
+            o.w[o.n - len + 1] = cls[v] & 32 ? stwin[m][c] : twin[m][c];
             i += len; continue;
         }
         if ((op == OpSampledImage || op == OpImage) && len >= 4 && w[i + 3] < bound && cls[w[i + 3]] && w[i + 2] < bound) {   // a texture and a sampler combined, or the image of a combined one
@@ -1759,3 +1790,89 @@ fail:
 }
 #undef RE
 #undef RLI
+
+// vka_spv_fout_finite: a pixel shader's float colour outputs written as 0 where the value is NaN or infinite. Each store into an Output variable with a Location that is a
+// float or a float vector (the whole variable, or one component through a one-index access chain) stores OpSelect(OpIsNan | OpIsInf, 0, value) instead, component-wise for
+// a vector. For a shader named by the profile's fs_nan_zero: Ocarina of Time's ground mist (5ad65c0eefd09c7f) divides by a sum that is 0 where the mist's density is 0 and
+// writes a NaN colour with alpha 0, which Adreno keeps in the scene colour and the later passes spread into a white cloud (docs/reference/shaders.md "A pixel shader that
+// writes NaN with alpha 0 left a white cloud"). A malloc'd copy (*out_nw words, *sites the stores rewritten); NULL with err empty when the module has no such store,
+// NULL with the reason in err when an output is used in a way this does not rewrite (an access chain of more than one index, a pointer handed on)
+enum { OpIsNan = 156, OpIsInf = 157, OpLogicalOr = 166 };
+uint32_t *vka_spv_fout_finite(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn) {
+#define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
+    uint32_t *cls = NULL, *loc = NULL, *ty = NULL, *ptee = NULL; vec_t o = {0};   // cls[id]: the components (1..4) a store through this pointer writes; ty[type id]: a float type's components
+    if (err && errn) err[0] = 0;
+    if (sites) *sites = 0;
+    if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
+    uint32_t bound = w[3];
+    if (!(cls = calloc(bound, 4)) || !(loc = calloc(bound, 4)) || !(ty = calloc(bound, 4)) || !(ptee = calloc(bound, 4))) FAIL("out of memory");
+    for (uint32_t i = 0; i < bound; i++) loc[i] = ~0u;
+    uint32_t t_f32 = 0, t_bool = 0, t_fvec[5] = {0}, t_bvec[5] = {0};
+    size_t first_fn = nw;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
+        if (op == OpDecorate && len >= 4 && w[i + 2] == DecLocation && w[i + 1] < bound) loc[w[i + 1]] = w[i + 3];
+        else if (op == OpTypeFloat && len >= 3 && w[i + 2] == 32 && w[i + 1] < bound) { t_f32 = w[i + 1]; ty[t_f32] = 1; t_fvec[1] = t_f32; }
+        else if (op == OpTypeBool && len >= 2) t_bool = w[i + 1];
+        else if (op == OpTypeVector && len >= 4 && w[i + 3] >= 2 && w[i + 3] <= 4 && w[i + 1] < bound) {
+            if (w[i + 2] == t_f32 && t_f32) { ty[w[i + 1]] = w[i + 3]; t_fvec[w[i + 3]] = w[i + 1]; }
+            if (w[i + 2] == t_bool && t_bool) t_bvec[w[i + 3]] = w[i + 1];
+        }
+        else if (op == OpTypePointer && len >= 4 && w[i + 2] == SCOutput && w[i + 1] < bound) ptee[w[i + 1]] = w[i + 3];
+        else if (op == OpVariable && len >= 4 && w[i + 3] == SCOutput && w[i + 1] < bound && w[i + 2] < bound && first_fn == nw) {
+            uint32_t pt = ptee[w[i + 1]], n = pt < bound ? ty[pt] : 0;
+            if (n && loc[w[i + 2]] != ~0u) cls[w[i + 2]] = n | 16;   // (a built-in output such as FragDepth has no Location: left as it is)
+        }
+        else if (op == OpFunction && first_fn == nw) first_fn = i;
+        i += len;
+    }
+    // The stores to rewrite, and the uses this does not follow
+    uint32_t need = 0; int nsites = 0;   // need: bit n = a store of n components
+    for (size_t i = first_fn; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && w[i + 3] < bound && cls[w[i + 3]]) {
+            if (len != 5 || !(cls[w[i + 3]] & 16) || (cls[w[i + 3]] & 7) < 2 || w[i + 2] >= bound) FAIL("an access chain of %u indexes into a colour output", len - 4);
+            cls[w[i + 2]] = 1;   // one component: a pointer to the float
+        }
+        else if (op == OpStore && len >= 3 && w[i + 1] < bound && cls[w[i + 1]]) { need |= 1u << (cls[w[i + 1]] & 7); nsites++; }
+        else if (op == OpFunctionCall || op == OpImageTexelPointer || op == OpCopyMemory || op == OpCopyMemorySized || op == OpPtrAccessChain || op == OpInBoundsPtrAccessChain ||
+                 op == OpCopyObject || op == OpSelect || op == OpPhi || op == OpReturnValue || (op >= 227 && op <= 242))
+            for (uint32_t k = 1; k < len; k++) if (w[i + k] < bound && cls[w[i + k]]) FAIL("opcode %u hands on a colour output's pointer (id %u)", op, w[i + k]);
+        i += len;
+    }
+    if (!nsites) { free(cls); free(loc); free(ty); free(ptee); return NULL; }   // (err empty: nothing to do)
+    // New ids: the bool types the module lacks, and a null constant per float type stored
+    uint32_t nb = bound, mk_bool = 0, mk_bvec[5] = {0}, zero[5] = {0};
+    if (!t_bool) t_bool = mk_bool = nb++;
+    for (int n = 2; n <= 4; n++) if ((need >> n & 1) && !t_bvec[n]) t_bvec[n] = mk_bvec[n] = nb++;
+    t_bvec[1] = t_bool;
+    for (int n = 1; n <= 4; n++) if (need >> n & 1) { if (!t_fvec[n]) FAIL("no float type of %d components", n); zero[n] = nb++; }
+    if (!put_n(&o, w, 5)) FAIL("out of memory");
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
+        if (i == first_fn) {   // the new types and constants go right before the first function
+            if (mk_bool) { uint32_t x[2] = {2u << 16 | OpTypeBool, mk_bool}; if (!put_n(&o, x, 2)) FAIL("out of memory"); }
+            for (int n = 2; n <= 4; n++) if (mk_bvec[n]) { uint32_t x[4] = {4u << 16 | OpTypeVector, mk_bvec[n], t_bool, (uint32_t)n}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+            for (int n = 1; n <= 4; n++) if (zero[n]) { uint32_t x[3] = {3u << 16 | OpConstantNull, t_fvec[n], zero[n]}; if (!put_n(&o, x, 3)) FAIL("out of memory"); }
+        }
+        if (i >= first_fn && op == OpStore && len >= 3 && w[i + 1] < bound && cls[w[i + 1]]) {
+            uint32_t n = cls[w[i + 1]] & 7, a = nb++, b = nb++, c = nb++, d = nb++;
+            uint32_t x[19] = {4u << 16 | OpIsNan, t_bvec[n], a, w[i + 2], 4u << 16 | OpIsInf, t_bvec[n], b, w[i + 2], 5u << 16 | OpLogicalOr, t_bvec[n], c, a, b,
+                              6u << 16 | OpSelect, t_fvec[n], d, c, zero[n], w[i + 2]};
+            if (!put_n(&o, x, 19) || !put_n(&o, in, len)) FAIL("out of memory");
+            o.w[o.n - len + 2] = d;
+            i += len; continue;
+        }
+        if (!put_n(&o, in, len)) FAIL("out of memory");
+        i += len;
+    }
+    o.w[3] = nb;
+    free(cls); free(loc); free(ty); free(ptee);
+    if (sites) *sites = nsites;
+    *out_nw = o.n; return o.w;
+fail:
+    free(cls); free(loc); free(ty); free(ptee); free(o.w);
+    return NULL;
+#undef FAIL
+}

@@ -56,8 +56,12 @@ final class PadFocus {
         });
     }
 
-    /** Every focusable view under root, in focus order */
-    static ArrayList<View> focusables(View root) { return root.getFocusables(View.FOCUS_FORWARD); }
+    /** Every focusable view under root, in focus order; in touch mode too (getFocusables then lists only the views focusable by touch, none here) */
+    static ArrayList<View> focusables(View root) {
+        ArrayList<View> l = new ArrayList<>();
+        root.addFocusables(l, View.FOCUS_FORWARD, View.FOCUSABLES_ALL);
+        return l;
+    }
 
     /** The view a page opens its focus on: the selected one (a tab), else the first */
     static View first(ArrayList<View> l) {

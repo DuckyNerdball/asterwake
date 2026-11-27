@@ -77,7 +77,7 @@ int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_
                 uint64_t a = noslot ? 0 : ubo_word(s, st, reg, b->off, 8, rd, ctx);
                 if (a) { r.what = VKA_R_BUF; r.addr = a; r.size = 0; }   // the size is not known: to the end of the chunk
                 break; }
-            case DMSH_VK_KIND_TEX: case DMSH_VK_KIND_TEX_UBO: case DMSH_VK_KIND_TEX_C2A: {
+            case DMSH_VK_KIND_TEX: case DMSH_VK_KIND_TBUF: case DMSH_VK_KIND_TEX_UBO: case DMSH_VK_KIND_TEX_C2A: {
                 uint32_t word = b->kind == DMSH_VK_KIND_TEX_UBO && !noslot ? (uint32_t)ubo_word(s, st, reg, b->off + ubo_elem(b, k), 4, rd, ctx) : 0;
                 int tid = b->kind == DMSH_VK_KIND_TEX_UBO ? ubo_tex_id(s, word)
                         : b->kind == DMSH_VK_KIND_TEX_C2A ? (int)(vka_c2_handle(s, st, b->off + 8u * k) & 0xfffff)
@@ -90,10 +90,6 @@ int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_
                     sid = ubo_samp_id(s, word | (local << 20));
                 }
                 if (tid) { r.what = VKA_R_TEX; r.tid = tid; r.sid = sid; }
-                break; }
-            case DMSH_VK_KIND_TBUF: {
-                int tid = noslot ? 0 : (int)(vka_tex_slot(s, st, (unsigned)reg) & 0xfffff);
-                if (tid) { r.what = VKA_R_TBUF; r.tid = tid; }
                 break; }
             case DMSH_VK_KIND_IMG: {
                 int tid = noslot || reg >= 32 ? 0 : (int)(s->img[st][reg] & 0xfffff);

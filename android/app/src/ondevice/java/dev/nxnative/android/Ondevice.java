@@ -949,7 +949,7 @@ final class Ondevice {
             boolean measuring = optionalGpu && compute == null;
             bar.setIndeterminate(measuring);
             bar.setProgress(pct);
-            String progress = compute != null ? compute.detail() : job.gpuPhase() ? job.stepText() : job.detailText();
+            String progress = compute != null ? compute.detail() : job.gpuPhase() ? job.stepText() : job.detailText(alive);
             bar.setStateDescription(progress);
             detail.setText(progress);
             bar.setVisibility(notIncluded != null ? View.GONE : View.VISIBLE);
@@ -1061,7 +1061,7 @@ final class Ondevice {
             a.refresh();
             long[] miss = j.shadersMissing();   // Try anyway on a game version the profile was not made from: say briefly what it lacks and which version has it all
             Profile prof = Profile.of(j.titleId());
-            android.widget.Toast.makeText(a, (prof != null && prof.generated ? Tx.s(R.string.prepare_generated_ready) : Tx.s(R.string.prepare_name_is_ready, g.name)) + (!j.codeOnly() ? "" : ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId())) ? Tx.s(R.string.prepare_it_builds_shaders_while_you) : Tx.s(R.string.prepare_it_plays_on_its_older_shaders)) + (miss[0] > 0 && prof != null ? " " + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort()) : ""),
+            android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, g.name) + (!j.codeOnly() ? "" : ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId())) ? Tx.s(R.string.prepare_it_builds_shaders_while_you) : Tx.s(R.string.prepare_it_plays_on_its_older_shaders)) + (miss[0] > 0 && prof != null ? " " + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort()) : ""),
                     android.widget.Toast.LENGTH_LONG).show();
         }
 
@@ -1320,7 +1320,7 @@ final class Ondevice {
                 Game.put(a, g);   // one card per game (GameList)
                 a.refresh();
                 show();
-                new PadFocus.Builder(a).setTitle(Tx.s(r.buildKey != null ? R.string.prepare_generated_ready : R.string.prepare_ready_to_play)).setMessage(Tx.s(R.string.prepare_pack_fits, packDir.toString())).setPositiveButton(android.R.string.ok, null).show();
+                new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_ready_to_play)).setMessage(Tx.s(R.string.prepare_pack_fits, packDir.toString())).setPositiveButton(android.R.string.ok, null).show();
             } catch (Exception e) {
                 a.error(Tx.s(R.string.err_cannot_use_pack, packDir.toString(), e.getMessage()));
             }

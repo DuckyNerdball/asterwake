@@ -48,7 +48,7 @@ final class Profile {
     boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
     static boolean switch2(String id) { return id != null && id.startsWith("0400"); }
     boolean prepareOnImport(long version) {
-        return generated || switch2(titleId) && buildMap().containsKey(version);
+        return generated || buildMap().containsKey(version);
     }
     String cameraAspects = "";   // game.tsv aspect rows (build.gradle aspectsOf): "21:9,4:3", ',' between them; picture shapes the host's own 3D camera patch follows, with no module variant (Game settings › Aspect ratio)
     String variants = "";   // game.tsv variant rows (build.gradle variantsOf): "<name>=<label>", ',' between them; a native 4:3 mod is "43=4:3" (Game settings › Aspect ratio)
@@ -562,7 +562,7 @@ final class Profile {
     }
 
     static boolean canGenerate(String id) {
-        return registry != null && id != null && id.matches("0400[0-9A-F]{12}");
+        return registry != null && id != null && id.matches("0[14]00[0-9A-F]{12}");
     }
 
     /** A stable path component for this version and its exact module set. Pack manifests store the first 16 bytes of each NSO ID. */
@@ -673,7 +673,7 @@ final class Profile {
     static Profile first() { return all().get(0); }
 
     /**
-     * Why the launcher cannot select a host for this title. Add game registers a validated unlisted Switch 2 build before calling this method.
+     * Why the launcher cannot select a host for this title. Add game registers a validated unlisted build before calling this method.
      */
     static String missing(String titleId, String name) {
         if (of(titleId) != null) return null;

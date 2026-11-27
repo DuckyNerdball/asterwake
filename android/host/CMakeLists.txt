@@ -23,6 +23,13 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 # Source paths in the libraries (__FILE__ in log lines, debug info) relative to the repository, not the build machine's folders
 add_compile_options(-ffile-prefix-map=${ROOT}/=)
+set(SCAN_SOURCE ${ROOT}/dm/tools/rewrite_scan.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SCAN_SOURCE}")
+file(SHA256 "${SCAN_SOURCE}" SCAN_SHA256)
+add_library(rewrite_scan SHARED ${SCAN_SOURCE})
+target_compile_definitions(rewrite_scan PRIVATE REWRITE_SOURCE_SHA256="${SCAN_SHA256}")
+target_compile_options(rewrite_scan PRIVATE -O3 -Wall -Wextra)
+
 set(HOST ${ROOT}/dm/host)
 set(GFX ${ROOT}/dm/gfx)
 set(TP ${ROOT}/dm/third_party)

@@ -95,6 +95,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private volatile AudioDeviceCallback route;
     private boolean routeReady;
 
+    static boolean hostPacedRun;   // this process's game started host-paced (Prefs.hostCapped): the in-game panel's 60 fps is then the host's limit of 60, not none. Static: a screen recreated after the start (the Thor's displays) runs no start() of its own
     private boolean movedToTop;   // this instance only handed its start to the top screen (ThorLowerScreen.moveToTop): nothing of its own to release
 
     @Override protected void onCreate(Bundle saved) {
@@ -662,7 +663,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
         int cap = Prefs.fpsCap(this, id);   // the game's own frame rate cap (its in-game panel, its Game settings), else the main screen's (unset: the profile's fps_target)
-        if (Prefs.paced(id)) {   // speed follows the measured rate: presents on the host's own tick at the display's refresh rate, no interval locking, and a frame limit (Prefs.PACE_CAPS)
+        hostPacedRun = Prefs.hostCapped(this, id);
+        if (Prefs.paced(id) || hostPacedRun) {   // speed follows the measured rate: presents on the host's own tick at the display's refresh rate, no interval locking, and a frame limit (Prefs.PACE_CAPS)
             int pace = Prefs.paceCap(this, id);
             env.add("DM_PRESENT_INTERVAL=display"); env.add("DM_PRESENT_HZ=" + displayHz()); env.add("DM_FPS_TARGET=0"); env.add("DM_FPS_LIMIT=" + (pace > 0 ? pace : 60));
             if (!Prefs.decouple(this, id)) env.add("DM_FPS_DECOUPLE=0");   // Full game speed at low frame rates off (the in-game panel changes it live)
@@ -960,7 +962,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     "DM_CTL=" + new File(files, "ctl.txt"), "NX_EXIT_RECORD=" + ExitWatch.record(this)));   // live control lines (android/TESTING.md "Live control", android/tools/nxctl.sh); DM_CTL= in env.txt turns it off
             // The shader layer lives in the pack (shaders/layer, kept between runs: LayerDir); a pack folder that cannot take it leaves the host's own place, DM_TEMP/shader_layer
             layerRoot = LayerDir.resolve(packDir, temp);
-            runLayer = ShaderLibs.layerCovers(id, Prefs.layerEnv(this, id));   // the switch as the host gets it (DM_VK_LAYER=0 while Shaders while playing is off or in the player's lines; a Switch 2 title only)
+            runLayer = ShaderLibs.layerCovers(id, Prefs.layerEnv(this, id));   // the switch as the host gets it (DM_VK_LAYER=0 while Shaders while playing is off or in the player's lines)
             if (LayerDir.inPack(layerRoot, temp)) env.add("DM_VK_LAYER_DIR=" + layerRoot);
             LayerPending.selfPackage = getPackageName();   // a build marker of this app whose process is gone (force-stop) is no build: removed, so the first run starts at once and the tidy below sees a stopped build
             if (LayerPending.clearStale(layerRoot, System.currentTimeMillis())) unknownNotes.add("[nxlaunch] shader layer: the marker of a stopped build is removed");
@@ -1017,6 +1019,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             layerStart();
             // DM_TEST_CRASH (a test crash, ExitWatch): the test app only
             if (!testApp() && user.removeIf(kv -> kv.startsWith("DM_TEST_CRASH="))) unknownNotes.add("[nxlaunch] DM_TEST_CRASH not taken: the test app only");
+            if (Prefs.debugLogs(this)) env.add("DM_LOG=all");   // Debug logs (Settings); a DM_LOG line of the player's (user, next) wins: the last line wins
             env.addAll(user);
             for (String k : Readiness.unknownSwitches(user, KNOWN_SWITCHES)) unknownNotes.add(Readiness.unknownLine(k, switchFrom(k, files, id), KNOWN_SWITCHES));
             boolean stretch = false;
@@ -1108,7 +1111,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     static double envNum(String v) { try { return Double.parseDouble(v.trim()); } catch (NumberFormatException e) { return 0; } }
 
     /**
-     * The in-game panel's Shaders section (SidePanel › General), only for a game the layer covers (a Switch 2 title): the switch's value and the status line, which is the label's own state
+     * The in-game panel's Shaders section (SidePanel › General), only for a game the layer covers: the switch's value and the status line, which is the label's own state
      * (LayerWatch) in words (LayerStatus.panelLine). The switch is Prefs.layerBuild, which the host reads at its start only
      */
     boolean layerShown() { return ShaderLibs.layerCovers(titleId(), null); }
@@ -1226,7 +1229,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     void end() {
         ExitWatch.stopped();   // first, as before: the launcher never takes this end for an unexpected one
-        backToFrontend();
+        // The Thor's lower-screen cover goes now: onStop (which releases it) may not come before endProcess kills the process, and Android then started the
+        // process again just to restore the cover's still-open task (an empty game process left running, a splash on the lower screen)
+        ThorLowerScreen.release(this);
         backToHome();
         finishAndRemoveTask();   // the game's own task (taskAffinity <application ID>.game) leaves Recents with it
         endProcess();   // now, not at onDestroy: Android may hold a finishing screen's destroy until the next one is idle
@@ -1252,11 +1257,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         new Handler(Looper.getMainLooper()).postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
     }
 
-    /** A game a frontend started (FrontendLaunch): the app's task goes behind the frontend, so its stop shows the frontend, not Home */
-    void backToFrontend() { if (getIntent().getBooleanExtra("frontend", false)) moveTaskToBack(true); }
-
     /**
-     * A game Home started ends on Home's screen, started here by name before the game's task goes: the order of the tasks does not say so on a device whose second
+     * Every game ends on Home's screen, a frontend's too (the user's choice, 2026-11-27: a frontend's game used to end on the frontend, which on the Thor's
+     * own launcher looked as if the app had closed), started here by name before the game's task goes: the order of the tasks does not say so on a device whose second
      * screen takes the focus when the game starts. The Thor's ThorLowerScreen then brings the game's task forward the way Recents does (AppTask.moveToFront), which
      * puts the phone's home screen between the game's task and Home's, and Android trims Home's task (left out of Recents while the game shows,
      * GameReturn.homeInRecents) as one behind the home screen: 0.3.51-aw39 to aw41 ended a game on the phone's home screen. ActivityManager.moveTaskToFront moves no
@@ -1264,7 +1267,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * call stays as it is. Home's screen is made again if its task went
      */
     void backToHome() {
-        if (getIntent().getBooleanExtra("frontend", false)) return;
         try { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (RuntimeException e) { android.util.Log.w("nxnative", "Home after the game: " + e); }
     }
@@ -1614,7 +1616,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) immersive();   // the bars come back after a dialog, the keyboard or the notification shade
-        else combo.reset();   // a dialog or the background: the combination's keys may come up elsewhere
+        else {   // a dialog, the Thor's lower screen, the shade or the background: the combination's keys, and the game's, may come up elsewhere
+            combo.reset();
+            releaseGameInput();   // Android cancels held keys for the old window but never axes: a trigger let go there stayed ZL / ZR in the game (STAR WARS: The Force Unleashed's right stick then left the camera)
+        }
         // Gamepad sticks, triggers and a DualShock's d-pad (hat axes) come as joystick motion events, which Android batches by default and hands over at the window's next
         // frame (Choreographer): up to one display refresh late (16.7 ms at 60 Hz), later when the main thread is busy then. Unbuffered, each reaches onGenericMotionEvent
         // and the host (Native.axes) as it arrives; the game reads it at its next input read. Button presses (key events) were never batched. Asked of the window's root

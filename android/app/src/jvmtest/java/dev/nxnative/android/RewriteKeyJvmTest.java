@@ -15,7 +15,8 @@ import java.util.stream.Stream;
  * <pre>
  * &lt;tree&gt; &lt;module file&gt; &lt;game dir in the tree, ending in /&gt; &lt;module name&gt; &lt;REWRITER files...&gt;  → one key a line, the current rewriter's first
  * </pre>
- * The tree stands for the APK's tools.zip: every file under it by its relative path. With -Dpack.game=&lt;file&gt;, that file is the pack's copy of game.tsv.
+ * The tree stands for the APK's tools.zip: every file under it by its relative path. With -Dpack.game=&lt;file&gt;, that file is the pack's copy of game.tsv. With
+ * -Dprofile.dir=&lt;folder&gt;, that folder is a generated profile's (RewriteKey.withProfile, as PackCheck.code for an imported build).
  */
 public final class RewriteKeyJvmTest {
     public static void main(String[] a) throws IOException {
@@ -27,6 +28,8 @@ public final class RewriteKeyJvmTest {
         String[] rewriter = java.util.Arrays.copyOfRange(a, 4, a.length);
         String pg = System.getProperty("pack.game");
         byte[] packGame = pg == null ? null : Files.readAllBytes(Paths.get(pg));
+        String pd = System.getProperty("profile.dir");
+        if (pd != null) tools = RewriteKey.withProfile(tools, a[2], new java.io.File(pd));
         List<String> keys = RewriteKey.keys(tools, rewriter, a[2], a[3], h -> {
             try (InputStream in = Files.newInputStream(mod)) {
                 byte[] b = new byte[1 << 12]; int k;

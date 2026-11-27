@@ -70,6 +70,9 @@ def main():
     if (android_profile.pack_dump.program_id(exe / 'main.npdm') != g.title_id or
             g.values('source_build') != [[f'{m}={i}'] for m, i in observed.items()]):
         raise ValueError('the selected ExeFS changed after the profile survey; prepare this build again')
+    if sys.platform == 'android' and os.environ.get('DM_OODLE_SOCKET'):
+        mods = g.words('modules')
+        os.environ['NX_OODLE_BUILD'] = '\t'.join(['v' + os.environ['NX_PACK_VERSION'], *[f'{m}={observed[m]}' for m in mods]])
     api = g.get('graphics')
     if api == 'ambiguous': raise ValueError(f'{g.id} imports multiple guest graphics APIs; the required renderer is ambiguous')
     if api in ('vulkan', 'gl'):

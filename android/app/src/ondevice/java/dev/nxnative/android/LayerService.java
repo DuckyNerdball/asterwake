@@ -39,6 +39,8 @@ public final class LayerService extends Service {
     static final String EXTRA_IDLE = "verify_idle";
     /** How often the background verify looks whether a game runs (it stops at once then: the game has the phone, and its own watcher verifies) */
     private static final long GAME_LOOK_MS = 2000;
+    /** New shaders an ordinary run builds at most while the game plays (shader_layer.py --batch; its own default is max(64, half the layer)): about 20 s on two small cores */
+    private static final int LIVE_BATCH = 24;
     /** A file in the check's work folder that says why the service did not run a check it was asked for: "busy" (a Prepare job or another build holds the packer), "calm" (the battery is low), else "other". The launcher reads it: a refusal is no try ({@link SampleQueue}) */
     static final String REFUSED = "refused.txt";
     private static final String TAG = "nxlayer";
@@ -116,6 +118,10 @@ public final class LayerService extends Service {
                     try { verifyIdle(game, dir, keptDir, wl); } finally { if (wl != null && wl.isHeld()) wl.release(); }
                     return;
                 }
+                // A game plays: this thread, and the translator's worker threads it starts (they inherit it), at background priority (nice 10). The process is in Android's background
+                // group already, the three small cores the game pins nothing to (Native.pinThreads: its threads on the middle and top cores), but the game's unplaced threads (the
+                // driver's, audio, the pipeline threads) run there too and now win every contended slice
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
                 if (seedDump != null) { try { seed(game, dir, new File(seedDump), seedVersion, procs); } catch (java.io.IOException | RuntimeException e) { Log.w(TAG, "starter set not seeded", e); } }   // (the build below goes on without it)
                 build(game, dir, maxBytes, procs, keptDir, verify, false);
             } catch (RuntimeException | java.io.IOException e) { Log.e(TAG, "layer build failed", e); }
@@ -335,6 +341,10 @@ public final class LayerService extends Service {
         java.util.List<String> argv = new java.util.ArrayList<>(java.util.Arrays.asList("--game", game, "--root", root.getPath(), "--build", "--max-bytes", Long.toString(maxBytes)));
         if (keptDir != null) { argv.add("--kept"); argv.add(keptDir); if (verify) argv.add("--verify"); }   // (a kept library: its verification runs apart from the missing shaders' builds)
         if (idle) argv.addAll(java.util.Arrays.asList("--verify-batch", Integer.toString(LayerGuard.VERIFY_BATCH_IDLE), "--xlate-batch", Integer.toString(LayerGuard.VERIFY_XLATE_IDLE)));
+        // the missing shaders of a game that plays: the library is published after every few shaders (shader_layer.py --live), so a program draws seconds after its shaders are
+        // translated instead of at the run's end (Water Temple, 2026-11-27: 46 shaders in one 84 s run, none drawn before its end), and a run takes at most LIVE_BATCH new ones,
+        // so the shaders of a room entered meanwhile wait one short run, not a long one
+        if (!idle && !verify) argv.addAll(java.util.Arrays.asList("--live", "--batch", Integer.toString(LIVE_BATCH)));
         if (idle && sampleStop) return -1;   // (stopped between the count and here)
         if (idle) sampleEngine = engine;   // the launcher's stop and the game look interrupt it
         int code;

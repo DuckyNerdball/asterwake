@@ -397,7 +397,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.java('samplecand', pack, GAME, cur, abi, inp, 'DM_SHADER_SAMPLE=25\nDM_VK_LAYER=1'), 'v-222222222222')
         self.assertEqual(self.java('samplecand', pack, GAME, cur, abi, inp, 'DM_VK_LAYER=0'), 'none', 'no layer: nothing would verify what is played')
         self.assertEqual(self.java('samplecand', pack, GAME, cur, abi, 'bbbbbbbbbbbb'), 'none', 'other inputs')
-        self.assertEqual(self.java('samplecand', pack, '0100000000001000', cur, abi, inp), 'none', 'a Maxwell title')
+        self.assertEqual(self.java('samplecand', pack, '0100000000001000', cur, abi, inp), 'none', 'another game\'s library')
         self.assertEqual((self.java('samplesize'), self.java('samplesize', 'DM_SHADER_SAMPLE=25'), self.java('samplesize', 'X=1;DM_SHADER_SAMPLE=0')), ('300', '25', '0'))
         self.assertEqual((self.java('samplefirst'), self.java('samplefirst', 'DM_SHADER_SAMPLE_FIRST=50'), self.java('samplesize', 'DM_SHADER_SAMPLE_FIRST=50'),
                           self.java('samplefirst', 'DM_SHADER_SAMPLE=25')), ('200', '50', '300', '200'))
@@ -414,7 +414,7 @@ class Launcher(unittest.TestCase):
 
     def test_optional_update(self):
         """An older library makes the update optional only when the host plays it as it was made (this APK's own ABI, not an older ABI's), from the profile's own inputs, and
-        the shader layer covers what it lacks (a Switch 2 title, DM_VK_LAYER not 0 in the player's lines)"""
+        the shader layer covers what it lacks (a Switch title, DM_VK_LAYER not 0 in the player's lines)"""
         pack = self.tmp / 'pack_optional'; abi = delta.abi_digest(); cur = '76b097613f15'; inp = '5dd843bed8d1'
         sh = [('00000000000000aa', [spirv(10, 1)], b'')]
         self.assertEqual(self.java('optional', pack, GAME, cur, abi, inp), 'none', 'no library at all: required')
@@ -428,7 +428,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.java('optional', pack, GAME, cur, abi, inp, 'DM_FOO=1\nDM_VK_LAYER=1'), 'v-222222222222')
         self.assertEqual(self.java('optional', pack, GAME, cur, abi, inp, 'DM_FOO=1\nDM_VK_LAYER=0'), 'none', 'the player switched the layer off: required')
         self.assertEqual(self.java('optional', pack, GAME, cur, abi, inp, 'DM_VK_LAYER=00'), 'v-222222222222', 'only the value 0 switches it off')
-        self.assertEqual(self.java('optional', pack, '0100000000001000', cur, abi, inp), 'none', 'another game\'s library, and a Maxwell title: required')
+        self.assertEqual(self.java('optional', pack, '0100000000001000', cur, abi, inp), 'none', 'another game\'s library')
         os.utime(pack / 'shaders/v-111111111111/dmsh_vk.lib', (time.time() + 200, time.time() + 200))
         self.assertEqual(self.java('optional', pack, GAME, cur, abi, inp), 'none', 'the host takes the newest library of its ABI: this one has other tables')
         self.assertEqual(self.java('optional', pack, GAME, cur, 'unknown', inp), 'none')
@@ -436,7 +436,7 @@ class Launcher(unittest.TestCase):
 
     def test_on_demand(self):
         """A pack with no library this app can play on starts anyway when the shader layer covers the game (the launcher's "Ready"): no library at
-        all, or only one of an ABI the host cannot play; an older library the host plays, one from before the ABI field, this version's own library, a Maxwell title and a layer
+        all, or only one of an ABI the host cannot play; an older library the host plays, one from before the ABI field, this version's own library and a layer
         switched off keep their usual states"""
         pack = self.tmp / 'pack_ondemand'; abi = delta.abi_digest(); cur = '76b097613f15'
         sh = [('00000000000000aa', [spirv(10, 1)], b'')]
@@ -445,7 +445,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.java('ondemand', pack, GAME, cur, abi), 'true', 'only a library of an ABI the host cannot play')
         self.assertEqual(self.java('ondemand', pack, GAME, cur, abi, '0123456789ab'), 'false', 'that ABI is one the host follows: it plays on it')
         self.assertEqual(self.java('ondemand', pack, GAME, cur, abi, '-', 'DM_VK_LAYER=0'), 'false', 'layer switched off: Shaders needed')
-        self.assertEqual(self.java('ondemand', pack, '0100000000001000', cur, abi), 'false', 'a Maxwell title: no layer')
+        self.assertEqual(self.java('ondemand', pack, '0100000000001000', cur, abi), 'true', 'the layer covers a Maxwell title')
         write_lib(pack / 'shaders/v-444444444444/dmsh_vk.lib', '444444444444', abi='', shaders=sh)   # before the ABI field: the host plays it as a last resort
         self.assertEqual(self.java('ondemand', pack, GAME, cur, abi), 'false', 'a legacy library plays')
         shutil.rmtree(pack / 'shaders/v-444444444444')
@@ -457,7 +457,10 @@ class Launcher(unittest.TestCase):
 
     def test_layer_covers(self):
         self.assertEqual(self.java('layer', GAME), 'true')
-        self.assertEqual(self.java('layer', '0100000000010000'), 'false', 'a Switch 1 title has a Maxwell control section: the host copies none, no layer')
+        self.assertEqual(self.java('layer', '0100000000010000'), 'true', 'the host captures Maxwell controls')
+        self.assertEqual(self.java('layer', '0100000000010000', 'DM_VK_LAYER=0'), 'false')
+        self.assertEqual(self.java('layer', '0200000000010000'), 'false')
+        self.assertEqual(self.java('layer', '01'), 'false')
         self.assertEqual(self.java('layer', GAME, 'DM_VK_LAYER = 0'), 'false')
         self.assertEqual(self.java('layer', GAME, 'DM_VK_LAYER=0;DM_X=1'), 'false')
         self.assertEqual(self.java('layer', GAME, 'XDM_VK_LAYER=0'), 'true')

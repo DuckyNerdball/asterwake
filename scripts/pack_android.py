@@ -27,7 +27,7 @@
 # For an unlisted Switch 2 title, the launcher sets DM_GAMES_DIR to a private build-specific directory. The rewrite step discovers its profile from its own files.
 # The full split (split_android.py) installs verified shader tables there before translation and the final pack.
 # --in-process (the phone's packer, android/ONDEVICE.md: an app may not start programs, and its process must not fork): the rewriter runs in this Python, one module after the other
-# (runpy, with DM_REWRITE_J=1), and the shader library is not built here (it must be current in the cache, or --no-shaders).
+# (runpy, with native scan threads), and the shader library is not built here (it must be current in the cache, or --no-shaders).
 # Each module is rewritten into <out>/.rewrite-<module>/ and moved into the pack when complete, its <module>.android.key last (a module without its key is
 # unfinished: the launcher refuses it, the next run rewrites it). Libraries of other versions in the pack's shaders/ are kept.
 # --no-shaders makes a pack without a library, a valid one (no pack.tsv shaders row); --optional-shaders takes a current library from the cache when there is one and packs without
@@ -38,6 +38,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'scripts')); sys.path.insert(0, str(REPO / 'dm/games'))
 import pack_dump
+from rewriter_source import canonical
 import game
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 import dmsh_chain
@@ -170,30 +171,21 @@ def rewrite_key(src, g):
     return rewrite_keys(src, g)[0]
 
 
-# Earlier bytes of a REWRITER file whose rewrite output is the same as the current file's: dm/tools/rewriter_equiv/<file>.<commit> (that commit's version of the
-# file). A file goes there ONLY when the rewrite output with it was verified byte-identical to the current one (each game's modules); a pack whose key was made
-# with it then counts as up to date (rewrite_keys, the launcher's PackCheck.rewriteKeys), so a change that only saves memory or time does not redo every pack.
+# A 64-hex suffix maps an audited replacement to its canonical source bytes.
+# <file>.<canonical SHA-256>.<commit> is an older equivalent of exactly that reference.
 EQUIV = REPO / 'dm/tools/rewriter_equiv'
-
-
-def equiv_files():
-    """{REWRITER file: [earlier bytes, ...]} from EQUIV"""
-    out = {}
-    for p in sorted(EQUIV.glob('*.*')) if EQUIV.is_dir() else []:
-        name = p.name.rsplit('.', 1)[0]
-        if name in REWRITER: out.setdefault(name, []).append(p.read_bytes())
-    return out
 
 
 def rewrite_keys(src, g, pack=None):
     """Every key that counts as the current rewriter's, rewrite_key's first: for the current REWRITER files and each with earlier equivalent bytes (EQUIV) in
     their place, the current key (ROWS), then the v1 key with the profile's game.tsv, then the v1 key with pack/game.tsv when pack names a pack folder that has
     one whose build rows are the profile's (the same rule as the launcher's RewriteKey.keys)"""
-    eq = equiv_files()
     variants = [[]]
     for f in REWRITER:
-        cur = (REPO / 'dm/tools' / f).read_bytes()
-        variants = [v + [(f, b)] for v in variants for b in [cur] + eq.get(f, [])]
+        cur = canonical(REPO / 'dm/tools' / f, EQUIV)
+        aliases = sorted(EQUIV.glob(f'{f}.{hashlib.sha256(cur).hexdigest()}.*'))
+        choices = [cur] + [p.read_bytes() for p in aliases]
+        variants = [v + [(f, b)] for v in variants for b in choices]
     hs = []
     for v in variants:
         h = hashlib.sha256()
@@ -495,10 +487,11 @@ def rewriter_src(src, out, m):
     return f
 
 
-def rewrite_module_in_process(local, out, name, game_id, shared_only, progress):
+def rewrite_module_in_process(local, out, name, game_id, shared_only, progress, variant=None):
     script = REPO / 'dm/tools/patch_nso.py'
     args = [str(local), staging(out, name), name, '--target', 'android']
-    env = {'DM_GAME': game_id, 'DM_REWRITE_J': '1', 'DM_SHARED_PATCHES_ONLY': shared_only, 'DM_REWRITE_EMBEDDED': '1'}
+    env = {'DM_GAME': game_id, 'DM_SHARED_PATCHES_ONLY': shared_only, 'DM_REWRITE_EMBEDDED': '1'}
+    if variant: env['DM_PATCH_VARIANT'] = variant
     log = out / f'rewrite_{name}.log'
     rc = run_in_process(script, args, env, log, progress)
     if rc < 0:   # patch_nso.py measured the required front patch area, as for its execve second pass on the desktop
@@ -508,11 +501,15 @@ def rewrite_module_in_process(local, out, name, game_id, shared_only, progress):
     return rc
 
 
+def shared_patches_only(g):
+    return '1' if g.get('provisional', '') == '1' else '0'
+
+
 def rewrite(py, srcs, out, jobs, g, in_process=False):
     """patch_nso.py --target android on each module into out (each its own <module>.* files); a module whose key file matches is kept. Each module is
     rewritten into a staging folder and swapped in when it is complete (swap_in), so a run stopped part way never leaves new code with old tables.
-    in_process: each in this process (run_in_process) with one worker, one module after the other"""
-    shared_only = '1' if g.get('provisional', '') == '1' else '0'
+    in_process: one module after the other in this process (run_in_process), with native scan threads"""
+    shared_only = shared_patches_only(g)
     env = child_env(DM_GAME=g.id, DM_SHARED_PATCHES_ONLY=shared_only, DM_REWRITE_J=str(max(1, (os.cpu_count() or 4) // max(1, len(srcs)))))
     todo = {}
     for m, src in srcs.items():
@@ -587,6 +584,7 @@ def rewrite_variants(py, srcs, out, g, in_process=False):
     keyed '<the module's rewrite_key> variant=<name>' (the launcher's PackCheck checks it the same way); a module whose key matches is kept. Both versions
     stay in the pack, so the launcher's Game settings › Aspect ratio switches between them without another Prepare: the host loads a module from
     out/<name>/ when DM_PATCH_VARIANT=<name> (loader.c)"""
+    shared_only = shared_patches_only(g)
     for v, mods in variants(g):
         if not v.isalnum(): raise Error(f'{g.id}: variant name {v!r} is not a plain folder name')
         vout = out / v; vout.mkdir(exist_ok=True)
@@ -599,10 +597,10 @@ def rewrite_variants(py, srcs, out, g, in_process=False):
             print(f'  {m} ({v}): rewriting', flush=True)
             t0, src, log = time.monotonic(), rewriter_src(srcs[m], out, m), vout / f'rewrite_{m}.log'
             args = [str(src), str(staging(vout, m)), m, '--target', 'android']
-            if in_process: rc = run_in_process(REPO / 'dm/tools/patch_nso.py', args, {'DM_GAME': g.id, 'DM_REWRITE_J': '1', 'DM_PATCH_VARIANT': v}, log)
+            if in_process: rc = rewrite_module_in_process(src, vout, m, g.id, shared_only, None, v)
             else:
                 with open(log, 'w') as f:
-                    rc = subprocess.call([py, str(REPO / 'dm/tools/patch_nso.py'), *args], env=child_env(DM_GAME=g.id, DM_PATCH_VARIANT=v), stdout=f, stderr=subprocess.STDOUT)
+                    rc = subprocess.call([py, str(REPO / 'dm/tools/patch_nso.py'), *args], env=child_env(DM_GAME=g.id, DM_PATCH_VARIANT=v, DM_SHARED_PATCHES_ONLY=shared_only), stdout=f, stderr=subprocess.STDOUT)
             if rc:
                 tail = log.read_text(errors='replace').splitlines()[-20:]
                 raise Error(f'patch_nso.py exit code {rc} on {m} (variant {v}):\n' + '\n'.join(tail))

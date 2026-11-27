@@ -70,7 +70,6 @@ public final class PackService extends Service {
     private static final int MAX_STARTS = 2;
     /** How often the service looks whether one of this app's games runs (PackPolicy "play") */
     private static final long PLAY_POLL_MS = 5_000;
-    private static final Pattern PROGRESS = Pattern.compile("^progress:? (\\d+)(?: |/)(\\d+)(?: (\\S+))?");
     /** A tool's "stage: <what it is doing now>" line (Job.stepNote) */
     private static final Pattern STAGE = Pattern.compile("^stage: (.+)$");
 
@@ -91,6 +90,21 @@ public final class PackService extends Service {
     static boolean busy() { PackService s = live; return s != null && s.worker != null && s.worker.isAlive(); }
     private volatile String stopReason;   // user, timeout: the job pauses and the service stops
     private volatile String autoReason;   // battery, play: the job waits and goes on by itself
+    private volatile OodleService.Session decoder;
+
+    // Called by embedded Python on the split worker's first decoder request.
+    static String openOodle(String modules, String build, int logFd) {
+        PackService service = live;
+        OodleService.Session session = service == null ? null : service.decoder;
+        if (session == null || service.autoReason != null || service.stopReason != null) return "split is no longer active";
+        return session.open(modules, build, logFd);
+    }
+
+    private void stopDecoder() {
+        OodleService.Session session = decoder;
+        if (session != null) session.stop("split interrupted");
+    }
+
     private volatile boolean inTool;
     private PrepareText.Failure failure;   // what the last step that failed said for the card (step() sets it with its reason; the worker thread only)
     private volatile boolean heatOverride;   // Go on anyway: the heat pause is lifted while this service runs the job
@@ -125,6 +139,7 @@ public final class PackService extends Service {
 
     @Override public void onDestroy() {
         if (live == this) live = null;
+        stopDecoder();
         main.removeCallbacks(playPoll);
         unregisterReceiver(batteryReceiver);
         pm.removeThermalStatusListener(thermalListener);
@@ -293,6 +308,7 @@ public final class PackService extends Service {
 
     private void requestStop(String reason) {
         stopReason = reason;
+        stopDecoder();
         if (inTool) engine.interrupt();
         synchronized (lock) { lock.notifyAll(); }
         Thread w = worker;
@@ -345,6 +361,7 @@ public final class PackService extends Service {
                     : r.equals("play") ? "a game of this app runs, so it has the memory; the job goes on when it ends" : "thermal status " + PackPolicy.thermalName(thermal);
             if (working) stepLog(j, "pausing: " + r + ": " + why + "; " + readings());
             else Log.i(TAG, "pausing: " + r + " (no job running): " + readings());
+            stopDecoder();
             if (inTool) engine.interrupt();
         }
         if (r == null && was != null) {
@@ -776,9 +793,10 @@ public final class PackService extends Service {
             for (ShaderResults.Failed f : again) b.append("[retry] translating again, it failed before: ").append(f).append('\n');
             if (b.length() > 0) Files.write(log.toPath(), b.toString().getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
         }
-        int workers = PackPolicy.workers(Runtime.getRuntime().availableProcessors() - 2, thermal);   // heat: one worker, never a pause (PackPolicy)
+        int cores = Runtime.getRuntime().availableProcessors();
+        int workers = PackPolicy.workers(cores - 2, thermal);   // heat: one worker, never a pause (PackPolicy)
         PackEngine.setenv("DM_GAME", j.titleId());
-        PackEngine.setenv("DM_REWRITE_J", "1");
+        PackEngine.setenv("DM_REWRITE_J", String.valueOf(PackPolicy.workers(Math.min(4, cores), thermal)));   // native scan threads, one on a hot start
         PackEngine.setenv("NX_PACK_JOBS", String.valueOf(workers));
         PackEngine.setenv("J", s.equals("split") ? "1" : String.valueOf(workers));   // the split's J is its process pool: 1 = in this process
         PackEngine.setenv("DM_SPLIT_RESUME", splitScan.getPath());   // the split's kept scan results (only shader_split.py reads it)
@@ -841,13 +859,26 @@ public final class PackService extends Service {
         Tail tail = new Tail(j, s, log);
         tail.start();
         int code;
+        OodleService.Session session = s.equals("split") && !engine.simulated()
+                ? new OodleService.Session(this, j.titleId(), pack, profileDir) : null;
         inTool = true;
         try {
+            decoder = session;
+            if (session != null) {
+                PackEngine.setenv("J", "1");   // one Python worker owns the decoder session and stream
+                PackEngine.setenv("DM_OODLE_SOCKET", session.socket);
+            }
             if (autoReason != null || stopReason != null) return "interrupted";
             code = engine.run(tool, argv, log.getPath());
         } finally {
+            decoder = null;
             inTool = false;
-            tail.finish();
+            try {
+                if (session != null) {
+                    PackEngine.setenv("DM_OODLE_SOCKET", "");
+                    session.finish();
+                }
+            } finally { tail.finish(); }
         }
         Log.i(TAG, s + ": exit " + code);
         if (code == PackEngine.INTERRUPTED) return "interrupted";
@@ -980,6 +1011,7 @@ public final class PackService extends Service {
         private final File log;
         private volatile boolean done;
         private long pos;
+        private String rewriteModule;
         private final StringBuilder partial = new StringBuilder();
         private final PrepareText.StopReason stop = new PrepareText.StopReason();
 
@@ -1022,22 +1054,45 @@ public final class PackService extends Service {
             }
             int nl;
             boolean changed = false;
+            boolean rewriteProgress = false;
             while ((nl = partial.indexOf("\n")) >= 0) {
                 String line = partial.substring(0, nl).trim();
                 partial.delete(0, nl + 1);
-                Matcher m = PROGRESS.matcher(line), st = STAGE.matcher(line);
-                if (m.find()) {
-                    j.stepProgress(step, Long.parseLong(m.group(1)), Long.parseLong(m.group(2)), m.group(3));
+                PrepareProgress.Line progress = PrepareProgress.parse(line);
+                Matcher st = STAGE.matcher(line);
+                if (progress != null) {
+                    j.stepProgress(step, progress);
+                    rewriteProgress |= rewriteModule != null && progress.kind.equals("code");
                     changed = true;
                 } else if (st.find()) {
-                    j.stepNote(step, st.group(1).trim());
+                    String text = st.group(1).trim();
+                    if (step.equals("rewrite")) {
+                        rewriteModule = PrepareProgress.module(text);
+                        rewriteProgress = false;
+                    }
+                    j.stepNote(step, text);
                     changed = true;
                 } else if (stop.line(line)) {
                     long[] miss = PrepareText.missingShaders(line);   // Try anyway: shaders this game version lacks, said once the game is ready (Ondevice.addGame)
                     if (miss != null) { j.shadersMissing(miss[0], miss[1]); changed = true; }
                 }
             }
+            if (rewriteProgress) readRewritePhase();
             if (changed) save(j, false);
+        }
+
+        /** The packer forwards a weighted count and keeps the phase in the module log.
+         * Read only after a count for this module, when its log has been opened for this attempt. */
+        private void readRewritePhase() {
+            File moduleLog = new File(j.pack(), "rewrite_" + rewriteModule + ".log");
+            try (RandomAccessFile f = new RandomAccessFile(moduleLog, "r")) {
+                long length = f.length();
+                byte[] end = new byte[(int) Math.min(length, 16_384)];
+                f.seek(length - end.length);
+                f.readFully(end);
+                String phase = PrepareProgress.rewritePhase(new String(end, StandardCharsets.UTF_8));
+                if (!phase.isEmpty()) j.rewritePhase(phase);
+            } catch (IOException ignored) { /* The packer can reopen the log to repeat a module. */ }
         }
 
         /** Why the step stopped, read once the tool is done (finish): null when its log gave no reason */
@@ -1134,9 +1189,12 @@ public final class PackService extends Service {
         }
         if (running) {
             long d = j.stepDone(i), t = j.stepTotal(i);
-            if (t > 1) b.setProgress((int) Math.min(t, Integer.MAX_VALUE), (int) Math.min(d, t), false);
+            if (t > Integer.MAX_VALUE) b.setProgress(1000, (int) Math.round(1000.0 * Math.min(d, t) / t), false);
+            else if (t > 1) b.setProgress((int) t, (int) Math.min(d, t), false);
             else b.setProgress(100, pct, false);
-            b.setContentText(j.stepText() + j.quietText()).setSubText(Tx.s(R.string.prepare_step_n_of_m_pct, i + 1, Job.STEPS.length, pct)).setOngoing(true).addAction(pauseAction);
+            String eta = Job.etaText(j.shadersEta());
+            b.setContentText(j.stepText() + (eta.isEmpty() ? "" : " · " + eta) + j.quietText())
+                    .setSubText(Tx.s(R.string.prepare_step_n_of_m_pct, i + 1, Job.STEPS.length, pct)).setOngoing(true).addAction(pauseAction);
         } else {
             String why = state.equals("failed") ? j.error() : Job.reasonText(j.reason());
             b.setContentText(j.stepText() + " · " + pct + " %").setStyle(new Notification.BigTextStyle().bigText(j.stepText() + " · " + pct + " %\n" + why)).setOngoing(false);

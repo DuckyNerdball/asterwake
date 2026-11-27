@@ -50,6 +50,16 @@ final class LayerStatus {
         return n > 0 && !gaveUp && !full && paused == null && !busy && now - lastStart >= wait;
     }
 
+    /**
+     * The watcher's {empty runs, killed runs in a row} when the next run is due, from how the last one ended. A run that settled some: both 0. A run whose process was killed (its
+     * build marker left behind: lmkd during a game's boot) is not an empty run: its results are kept for the next one, but built.tsv is written only at a run's end, so it would look
+     * like a run that settled none and bring the slow retry (RETRY_SLOW_MS) and the give-up; kills in a row have a cap of their own (LayerWatch.MAX_KILLED_RUNS)
+     */
+    static int[] runCounts(int empty, int killedInRow, boolean first, boolean killed, int settled, int lastSettled) {
+        if (first || settled > lastSettled) return new int[] {0, 0};
+        return killed ? new int[] {empty, killedInRow + 1} : new int[] {empty + 1, 0};
+    }
+
     /** The label of a build that runs at full pace */
     static String label(int pending, String paused, boolean started) { return label(pending, paused, started, started, 0, null); }
 

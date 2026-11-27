@@ -82,12 +82,10 @@
     <string name="common_use_fast_cores">Utiliser les cœurs rapides</string>
     <string name="common_users">Utilisateurs</string>
     <string name="home_a_command_from_another_app">Une commande d\'une autre app a été ignorée (Paramètres › Contrôle ADB est désactivé)</string>
-    <string name="home_a_dump_folder_copied_into">Un dossier de dump (copié dans l\'app : un dossier demande l\'accès à Tous les fichiers pour être lu sur place)</string>
     <string name="home_a_shortcut_that_starts_this">Un raccourci qui lance ce jeu</string>
     <string name="home_a_zip_or_a_pack">Un .zip ou un dossier de pack</string>
     <string name="home_a_zip_or_a_save">Un .zip ou un dossier de sauvegarde de jeu</string>
     <string name="home_add_game">Ajouter un jeu</string>
-    <string name="home_add_game_your_dump_is">Ajouter un jeu : votre dump est…</string>
     <string name="home_add_to_home_screen">Ajouter à l\'écran d\'accueil</string>
     <string name="home_allow">Autoriser</string>
     <string name="home_allow_file_access">Autoriser l\'accès aux fichiers</string>
@@ -95,6 +93,8 @@
     <string name="home_banana_native">Banana Native</string>
     <string name="home_continue_preparing">Poursuivre la préparation</string>
     <string name="home_copy_into_the_app">Copier dans l\'app</string>
+    <string name="home_copy_its_dump_folder">Copier son dossier de dump</string>
+    <string name="home_dump_file_needs_access">%1$s n\'est pas un fichier .nup ou .nsp. Pour ajouter le dossier de dump qui le contient, l\'app a besoin de l\'accès à Tous les fichiers. Activez-le, revenez, et le jeu est ajouté.</string>
     <string name="home_delete">Supprimer</string>
     <string name="home_delete_the_copy">Supprimer la copie</string>
     <string name="home_delete_the_copy_2">Supprimer la copie ?</string>
@@ -121,7 +121,7 @@
     <string name="home_pick_pack_folder">Choisir le dossier du pack</string>
     <string name="home_pick_the_pack_folder_android">Choisissez le dossier du pack (android-pack, avec pack.tsv)</string>
     <string name="home_pick_your_dump_folder_with">Choisissez votre dossier de dump (avec base/, et updates/ s\'il y en a)</string>
-    <string name="home_pick_your_game_s_nup">Choisissez le fichier .nup ou .nsp de votre jeu</string>
+    <string name="home_pick_your_game_s_nup">Choisissez le fichier .nup ou .nsp de votre jeu. Un dossier de dump : choisissez n\'importe quel fichier dedans</string>
     <string name="home_play_anyway">Jouer quand même</string>
     <string name="home_ported_from_eden_gpl_3">Porté depuis Eden (GPL-3.0-or-later). Lossless.dll est à vous ; il ne fait jamais partie de l\'app.</string>
     <string name="home_reading_the_game_files">Lecture des fichiers du jeu…</string>
@@ -165,7 +165,7 @@
     <string name="settings_frame_generation">Génération d\'images</string>
     <string name="settings_games_start_with_this_user">Les jeux démarrent avec cet utilisateur</string>
     <string name="settings_graphics_self_test">Auto-test graphique</string>
-    <string name="settings_guides_what_every_setting_does">Guides, rôle de chaque paramètre, une page par jeu (ouvre le navigateur)</string>
+    <string name="settings_project_page_note">Versions, nouveautés et installation (ouvre le navigateur)</string>
     <string name="settings_hidden_a_game_with_resolution">Masqué : un jeu avec des choix de Résolution n\'affiche que ceux-ci</string>
     <string name="settings_installs_from_this_app_are">Les installations depuis cette app ne sont pas autorisées : la mise à jour n\'a pas été installée</string>
     <string name="settings_keep_the_screen_on_while">Garder l\'écran allumé pendant la préparation</string>
@@ -207,7 +207,7 @@
     <string name="settings_update_backup_failed_message">Ces sauvegardes n\'ont pas pu être copiées. Vos sauvegardes n\'ont pas changé.</string>
     <string name="settings_update_anyway">Mettre à jour quand même</string>
     <string name="settings_up_to_date_on_stable">Tu es à jour sur Stable (v%1$s). Un petit correctif, v%2$s, est sorti sur le canal Hotfix.</string>
-    <string name="settings_player_wiki">Wiki des joueurs</string>
+    <string name="settings_project_page">Asterwake sur GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Retire les restes et les anciens fichiers ; jamais les sauvegardes de jeu</string>
     <string name="settings_sample_games">Jeux d\'exemple</string>
     <string name="settings_select_a_user">Sélectionnez un utilisateur</string>
@@ -224,7 +224,7 @@
     <string name="settings_theme">Thème</string>
     <string name="settings_this_launcher_cannot_pin_shortcuts">Ce lanceur ne peut pas épingler de raccourcis.</string>
     <string name="settings_this_release_has_no_notes">Cette version n\'a pas de notes.</string>
-    <string name="settings_to_install_the_update_allow">Pour installer la mise à jour, autorisez Banana Native à installer des apps (« Installer des apps inconnues »), puis revenez.</string>
+    <string name="settings_to_install_the_update_allow">Pour installer la mise à jour, autorisez Asterwake à installer des apps (« Installer des apps inconnues »), puis revenez.</string>
     <string name="settings_ui_sounds">Sons de l\'interface</string>
     <string name="settings_update">Mettre à jour</string>
     <string name="settings_updates">Mises à jour</string>
@@ -311,6 +311,8 @@
     <string name="settings_building_shaders_label_note">Un jeu qui construit pendant que vous jouez les shaders qui lui manquent affiche un petit compteur translucide en haut de l\'écran. Une construction en attente d\'un téléphone plus frais ou de plus de batterie est toujours signalée. Masquer l\'étiquette n\'arrête pas la construction.</string>
     <string name="settings_startup_log">Afficher le journal de démarrage</string>
     <string name="settings_startup_log_note">Affiche le journal de démarrage sur l\'écran noir jusqu\'à ce que le jeu dessine sa première image. Les plantages restent affichés et le journal est toujours enregistré sur le disque.</string>
+    <string name="settings_debug_logs">Journaux de débogage</string>
+    <string name="settings_debug_logs_note">Écrit tous les groupes de journal dans le journal du jeu (DM_LOG=all), comme les tests. Plus lourd : pour les tests, pas pour jouer. S’applique au prochain lancement du jeu.</string>
     <string-array name="arr_layer_label">
         <item>Désactivée</item>
         <item>Nombre seul</item>
@@ -453,9 +455,6 @@
     <string name="home_updates">Mises à jour</string>
     <string name="settings_pick_another_sound">Choisir un autre son</string>
     <string name="settings_use_the_built_in_sounds">Utiliser les sons intégrés</string>
-    <string name="home_a_folder_with_base_and">Un dossier (avec base/, et updates/ s\'il y en a)</string>
-    <string name="home_a_nup_file_or_an">Un fichier .nup, ou un fichier .nsp de NSP Box</string>
-    <string name="home_a_nup_or_nsp_file">Un fichier .nup ou .nsp (utilisé sur place)</string>
     <string name="home_allow_all_files_access">Autoriser l\'accès à Tous les fichiers</string>
     <string name="prepare_a_zip_file_made_by">Un fichier .zip (fait par Exporter le pack…)</string>
     <string name="prepare_a_pack_folder_with_pack">Un dossier de pack (avec pack.tsv et shaders/)</string>
@@ -533,7 +532,7 @@
     <string name="prepare_delete_the_prepared_pack">Supprimer le pack préparé ?</string>
     <string name="prepare_delete_working_files_2">Supprimer les fichiers de travail ?</string>
     <string name="prepare_delete">Supprimer</string>
-    <string name="settings_about_games">Jeux dans cette app :%1$s\n\nBasé sur nxnative de seedds. LSFG d\'Eden (GPL-3.0).</string>
+    <string name="settings_about_games">Jeux dans cette app :%1$s\n\nUn fork de Banana Native de moceure, lui-même basé sur nxnative de seedds. LSFG d\'Eden (GPL-3.0).</string>
     <string name="home_the_save_at">La sauvegarde de jeu : %1$s</string>
     <string name="home_copied_into_the_app">Copié dans l\'app : %1$s</string>
     <string name="home_game_now_uses">%1$s utilise maintenant %2$s.</string>
@@ -558,7 +557,7 @@
     <string name="err_save_busy">Une sauvegarde ou une restauration des parties de %1$s est encore en cours : Jouer attend.</string>
     <string name="err_pack_busy">Une exportation ou une importation du pack de %1$s est encore en cours : Jouer attend.</string>
     <string name="err_no_app_can_open">Aucune app ne peut ouvrir %1$s</string>
-    <string name="settings_adb_control_warning">Tant qu\'il est activé, adb, et toute autre app de ce téléphone, peut ajouter des jeux, lancer Préparer et installer ou choisir un pilote GPU via le lanceur de Banana Native, sans vous demander. Un pilote GPU est du code qui s\'exécute dans le jeu. Activez-le seulement pendant que vous utilisez adb, puis désactivez-le.</string>
+    <string name="settings_adb_control_warning">Tant qu\'il est activé, adb, et toute autre app de ce téléphone, peut ajouter des jeux, lancer Préparer et installer ou choisir un pilote GPU via le lanceur de Asterwake, sans vous demander. Un pilote GPU est du code qui s\'exécute dans le jeu. Activez-le seulement pendant que vous utilisez adb, puis désactivez-le.</string>
     <string name="home_pick_dump_folder_again">Choisissez à nouveau le dossier de dump de %1$s</string>
     <string name="err_no_game_in_folder">%1$s ne contient ni main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ ou exefs/), ni fichier .nup, ni dossier de jeu. Choisissez le dossier du jeu lui-même, son fichier .nup, ou le dossier qui contient vos jeux.</string>
     <string name="err_nup_rename">%1$s : renommez-le pour que son nom se termine par « .nup » ou « .nsp » (en minuscules) ; le jeu et les outils ne lisent que ce nom.</string>
@@ -671,7 +670,7 @@
     <string name="game_no_zip_assets">%1$s : aucun fichier .zip dans ses versions</string>
     <string name="game_not_installed_reason">Non installé : %1$s</string>
     <string name="game_installed_and_picked">%1$s installé et choisi</string>
-    <string name="settings_banana_native_version">Banana Native %1$s</string>
+    <string name="settings_banana_native_version">Asterwake %1$s</string>
     <string name="settings_version_is_available">La version %1$s est disponible</string>
     <string name="settings_you_have_install_over">Vous avez %1$s. Installez par-dessus : les sauvegardes de jeu, packs et paramètres sont conservés.</string>
     <string name="settings_apk_size_from">%1$s · %2$s · depuis %3$s</string>
@@ -1136,11 +1135,30 @@
     <string name="prepare_simulated">" (simulé)"</string>
     <string name="prepare_starting">Démarrage…</string>
     <string name="prepare_name_is_ready_title">%1$s est prêt à jouer</string>
-    <string name="prepare_open_and_tap_play">Ouvrez Banana Native et touchez Jouer.</string>
+    <string name="prepare_open_and_tap_play">Ouvrez Asterwake et touchez Jouer.</string>
     <string name="prepare_waiting_name">En attente : %1$s</string>
     <string name="prepare_could_not_prepare_name">Impossible de préparer %1$s</string>
     <string name="prepare_paused_name">En pause : %1$s</string>
     <string name="prepare_step_n_of_m_pct">Étape %1$d sur %2$d · %3$d %%</string>
+    <string name="prepare_progress_step">étape %1$d sur %2$d</string>
+    <string name="prepare_progress_archive">%1$s (%2$s archives sur %3$s)</string>
+    <string name="prepare_progress_gb">%1$s sur %2$s Go</string>
+    <string name="prepare_progress_mb">%1$s sur %2$s Mo</string>
+    <string name="prepare_progress_files">%1$s fichiers sur %2$s</string>
+    <string name="prepare_progress_tasks">%1$s tâches sur %2$s</string>
+    <string name="prepare_progress_percent">%1$d %%</string>
+    <string name="prepare_progress_copy_library">Copie de la bibliothèque de shaders</string>
+    <string name="prepare_progress_seconds">%1$s s</string>
+    <string name="prepare_progress_minutes">%1$s min</string>
+    <string name="prepare_progress_hours">%1$s h %2$s min</string>
+    <string name="prepare_progress_time_left">encore environ %1$s</string>
+    <string name="prepare_rewrite_load">Chargement du code</string>
+    <string name="prepare_rewrite_registers">Ajustement de l’utilisation des registres</string>
+    <string name="prepare_rewrite_scan">Examen des instructions</string>
+    <string name="prepare_rewrite_functions">Analyse des fonctions</string>
+    <string name="prepare_rewrite_sites">Repérage des modifications à appliquer</string>
+    <string name="prepare_rewrite_spin">Vérification des boucles d’attente</string>
+    <string name="prepare_rewrite_write">Écriture du code modifié</string>
     <string name="prepare_no_shaders_yet">Ce jeu n\'a pas encore de shaders pour cette version de l\'app. Il démarre maintenant et crée ceux dont il a besoin pendant que vous jouez, une scène peut donc sembler incomplète la première fois qu\'elle apparaît.</string>
     <string name="prepare_build_all_makes_set">Tout créer sur la page du jeu fait tout l\'ensemble maintenant.</string>
     <string name="prepare_import_library_makes_set">Importer une bibliothèque sur la page du jeu prend une bibliothèque créée sur un ordinateur.</string>
@@ -1153,7 +1171,7 @@
     <string name="prepare_copying_progress">Copie de %1$s : %2$s sur %3$s GiB (%4$d %%)\n%5$s\n\nGardez l\'app ouverte. La copie va dans le stockage propre de l\'app, elle n\'a donc pas besoin de l\'accès à tous les fichiers.</string>
     <string name="game_turnip_slow_note">Les pilotes Turnip font tourner ce jeu lentement (faibles performances). Un pilote Qualcomm, comme 891.14, ou Système est plus rapide.</string>
     <string name="game_aspect_native_laid_out">" (natif : caméras et menus disposés pour %1$s)"</string>
-    <string name="game_hold60_text">Désactivé : le jeu descend à 30 ips quand il ne peut pas tenir 60, comme sur la console. Activé : le jeu tourne toujours en mode 60 ips et Banana Native ne retient pas d\'images, il ne descend donc jamais à 30 ; la cadence est moins régulière et le jeu va un peu plus lentement sous 60. Seulement avec la limite de 60 ips</string>
+    <string name="game_hold60_text">Désactivé : le jeu descend à 30 ips quand il ne peut pas tenir 60, comme sur la console. Activé : le jeu tourne toujours en mode 60 ips et Asterwake ne retient pas d\'images, il ne descend donc jamais à 30 ; la cadence est moins régulière et le jeu va un peu plus lentement sous 60. Seulement avec la limite de 60 ips</string>
     <string name="game_present_only_note">Expérimental pour ce jeu : la limite ne restreint que la fréquence d\'affichage de l\'image, pas le jeu lui-même. Attendez-vous à des bugs (par exemple le jeu plus lent ou plus rapide).</string>
     <string name="prepare_save_default_earlier">" (par défaut : votre sauvegarde de jeu d'une version antérieure, à côté du jeu. Le prochain démarrage du jeu la copie dans le stockage de l'app, %1$s, et la joue à partir de là ; ce dossier n'est jamais modifié)"</string>
     <string name="prepare_save_default_in_app_copied">" (par défaut : dans le stockage de l'app ; copiée depuis %1$s, qui reste telle quelle)."</string>
@@ -1422,7 +1440,6 @@
     <string name="building_pipelines">Création des pipelines · %1$s</string>
     <string name="building_libraries">Création des bibliothèques de shaders · %1$s</string>
     <string name="compiling_shaders">Compilation des shaders · %1$s</string>
-    <string name="prepare_generated_ready">Préparé · compatibilité non vérifiée</string>
     <string name="prepare_generated_split_missing">Cette version nécessite une analyse complète des shaders. Préparez-la à partir du dump importé.</string>
     <string name="prepare_gpu">Préparation du GPU</string>
     <string name="prepare_gpu_handoff">Démarrage du jeu · en attente de la libération du cache du GPU</string>

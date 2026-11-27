@@ -41,7 +41,7 @@
 #        uepak.py job <RomFS> <main NSO> <work dir> [<Mac host> <rewritten modules>]   the shader code archives of every pak, and an Oodle job of their Oodle-compressed shaders (LZ4 ones
 #                                                                       decoded at once); IoStore shader libraries (UE 5.6) decoded at once through the game's Oodle in the host (OodleHost)
 #        uepak.py finish <work dir> <out dir>                           after the host has run the job: the archives with every shader decoded
-import ctypes, json, os, re, struct, sys
+import collections, ctypes, hashlib, json, os, posixpath, re, struct, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from romfs import os, open
 
@@ -50,10 +50,18 @@ JOB_MAGIC, OUT_MAGIC = 0x4a4f4d44, 0x524f4d44   # "DMOJ", "DMOR" (hle_oodle.c)
 FREQ = {0: 'vs', 1: 'hs', 2: 'ds', 3: 'ps', 4: 'gs', 5: 'cs'}   # EShaderFrequency (the archive's frequency census: 0 vertex, 3 pixel, 5 compute)
 
 _cc = None
+aes_bytes, aes_seconds = 0, 0.0
+
 def aes_decrypt(key, data):
     """AES-256 ECB decryption (data a multiple of 16 bytes) with what the system has, no Python package needed: CommonCrypto on the Mac, CNG (bcrypt.dll) on Windows,
     elsewhere (the Linux packer) the pure-Python cipher below, fast enough for an index and the key search but not for gigabytes of encrypted entries"""
-    global _cc
+    global _cc, aes_bytes, aes_seconds
+    if sys.platform == 'android':
+        start = time.monotonic()
+        result = aes_decrypt_py(key, data)
+        aes_seconds += time.monotonic() - start
+        aes_bytes += len(data)
+        return result
     if sys.platform == 'win32': return _cng_decrypt(key, data)
     if sys.platform != 'darwin': return aes_decrypt_py(key, data)
     if _cc is None:
@@ -234,6 +242,8 @@ LEGACY = (4, 8)   # legacy pak versions read (the per-file index); 11 has the en
 #   compression method as an index (from 1) into the footer's method names, and version 11's footer: key GUID, encrypted flag, magic 0xcc from the end, five 32-byte names after the SHA-1
 LEGACY_METHODS = {1: 'Zlib', 2: 'Gzip', 3: 'LZ5', 4: 'Custom'}   # compression flags of a legacy pak (3: DRAGON QUEST XI S's engine, see the header)
 
+class NotContainer(ValueError): pass   # format probe missed the magic
+
 def magic_back(f):
     """(how far from the end the footer's magic is, the pak version): a legacy footer is the last 0x2d bytes (magic 0x2c from the end); version 11's magic is 0xc8 from the end in
     Octopath Traveler 0 (UE5) and 0xcc in Unreal Engine 4.27 (DRAGON QUEST VII Reimagined: five whole 32-byte compression method names after the SHA-1)"""
@@ -242,7 +252,7 @@ def magic_back(f):
         if size < foot: continue   # shorter than this footer
         f.seek(-back, 2); m, ver = struct.unpack('<II', f.read(8))
         if m == PAK_MAGIC: return back, ver
-    raise ValueError('no pak footer')
+    raise NotContainer('no pak footer')
 
 def pak_version(f):
     return magic_back(f)[1]
@@ -313,18 +323,33 @@ class Keys:
     trying each main in turn; ValueError when none opens it. Each main is loaded once, at the first encrypted pak, and a key found is tried first on the next pak, so a game's
     second pak or version does not search main again (the shader code archives, job; the paks with the shaders inline, shader_split.py ue_legacy_jobs)"""
     def __init__(self, mains):
-        self.mains, self.imgs, self.found = list(mains), {}, []
+        self.mains, self.imgs, self.found, self.by_guid = list(mains), {}, [], {}
     def __call__(self, pak):
-        with open(pak, 'rb') as f: enc = footer(f)[0]
-        if not enc: return None
+        with open(pak, 'rb') as f:
+            enc, _, _, _, ver = footer(f)
+            if not enc: return None
+            guid = None
+            if ver in (8, 11):
+                back, _ = magic_back(f)
+                f.seek(-back - 17, 2)
+                guid = f.read(16)
         for m in self.mains:
             if m not in self.imgs: self.imgs[m] = nso_image(m)
             img, lo, hi = self.imgs[m]
             k = find_key(img, lo, hi, pak, first=self.found)
             if k:
                 if k not in self.found: self.found.append(k)
+                if guid is not None: self.by_guid.setdefault(guid, set()).add(k)
                 return k
-        raise ValueError(f'{pak}: the index is encrypted and no key in main (a 32-byte window or two 16-byte literals its code stores together) decrypts it')
+        toc = os.path.splitext(pak)[0] + '.utoc'
+        where = f'{pak} (companion to {toc})' if os.path.isfile(toc) else pak
+        raise ValueError(f'{where}: the index is encrypted and no key in main (a 32-byte window or two 16-byte literals its code stores together) decrypts it')
+
+def directory_count(reader):
+    count = reader.take('<i')
+    if count < 0: raise ValueError(f'{reader.what}: negative directory count')
+    return count
+
 
 class Pak:
     def __init__(self, path, key=None):
@@ -333,6 +358,7 @@ class Pak:
         if enc and not key: raise ValueError(f'{path}: the index is encrypted and no key was given')
         r = R(self.read_at(ioff, isz, enc), what=f'{path}: the index')
         self.mount = r.fstr(); self.count = r.take('<i')
+        if self.count < 0: raise ValueError(f'{path}: negative pak entry count')
         if self.version in LEGACY:   # one FPakEntry per file, kept as parsed
             self.files = {}
             for _ in range(self.count):
@@ -341,24 +367,43 @@ class Pak:
                 e, bsz = r.take('<BI'); head = 53 + (4 + 16 * len(blocks) if meth else 0)
                 if self.version < 5: blocks = [(s - off, t - s) for s, t in blocks]
                 else: blocks = [(s, t - s) for s, t in blocks]
-                self.files[name] = dict(off=off, raw=raw, size=size, method=(LEGACY_METHODS.get(meth, f'flags {meth}') if self.version < 8 else self.methods[meth - 1] if 0 < meth <= len(self.methods) else f'method {meth}') if meth else '', encrypted=e, block_size=bsz, blocks=blocks or [(head, size)])
+                self.files[name] = dict(off=off, raw=raw, size=size, method=(LEGACY_METHODS.get(meth, f'flags {meth}') if self.version < 8 else self.methods[meth - 1] if 0 < meth <= len(self.methods) else f'method {meth}') if meth else '', encrypted=e, block_size=bsz, blocks=blocks if meth else [(head, size)])
             return
         r.take('<Q')
         if r.take('<i'): r.take('<QQ'); r.raw(20)   # path hash index (not needed with the full directory index)
-        if not r.take('<i'): raise ValueError(f'{path}: no full directory index')
-        doff, dsz = r.take('<QQ'); r.raw(20)
+        has_directory = r.take('<i')
+        if has_directory: doff, dsz = r.take('<QQ'); r.raw(20)
         self.enc = r.raw(r.take('<i'))
         if r.take('<i'): raise ValueError(f'{path}: unencoded entries are not read')
-        d = R(self.read_at(doff, dsz, enc), what=f'{path}: the directory index'); self.files = {}
-        for _ in range(d.take('<i')):
+        self.files = {}
+        if not has_directory:
+            if self.count or self.enc: raise ValueError(f'{path}: no full directory index')
+            return
+        d = R(self.read_at(doff, dsz, enc), what=f'{path}: the directory index')
+        for _ in range(directory_count(d)):
             dn = d.fstr()
-            for _ in range(d.take('<i')): fn = d.fstr(); self.files[(dn + fn).lstrip('/')] = d.take('<i')
+            for _ in range(directory_count(d)):
+                name = (dn + d.fstr()).lstrip('/')
+                if name in self.files: raise ValueError(f'{path}: duplicate full directory entry {name}')
+                self.files[name] = d.take('<i')
+        # Encrypted indexes can include AES block padding in the serialized size.
+        tail = d.b[d.o:]
+        padding = enc and len(tail) == -d.o % 16 and (tail == bytes(len(tail)) or tail == d.b[:len(tail)])
+        if (tail and not padding) or len(self.files) != self.count or len(set(self.files.values())) != self.count:
+            raise ValueError(f'{path}: incomplete full directory index ({len(self.files)} of {self.count} entries, {len(tail)} trailing bytes)')
+        offset = 0
+        for name in sorted(self.files, key=self.files.get):
+            if self.files[name] != offset: raise ValueError(f'{path}: directory does not cover the encoded entries')
+            _, offset = self._encoded_entry(name)
+        if offset != len(self.enc): raise ValueError(f'{path}: unconsumed encoded pak entries')
     def read_at(self, off, n, enc):
         if enc and not self.key: raise ValueError(f'{self.path}: {n:#x} encrypted bytes at {off:#x} and no key was given')
         b = read_range(self.f, off, (n + 15) & ~15 if enc else n, self.path)
         return aes_decrypt(self.key, b)[:n] if enc else b
     def entry(self, path):
         if self.version in LEGACY: return self.files[path]
+        return self._encoded_entry(path)[0]
+    def _encoded_entry(self, path):
         r = R(self.enc, self.files[path], what=f'{self.path}: the entry of {path}'); v = r.take('<I')
         bsz = (v & 0x3f) << 11
         if v & 0x3f == 0x3f: bsz = r.take('<I')
@@ -371,24 +416,32 @@ class Pak:
         else:
             for _ in range(nblk): s = r.take('<I'); blocks.append((cur, s)); cur += (s + 15) & ~15 if enc else s
         if meth > len(self.methods) or meth and not self.methods[meth - 1]: raise ValueError(f'{self.path}: {path} names compression method {meth}, which the footer does not')
-        return dict(off=off, raw=raw, size=size, method=self.methods[meth - 1] if meth else '', encrypted=enc, block_size=bsz, blocks=blocks)
-    def read(self, path, decode=None):
+        return dict(off=off, raw=raw, size=size, method=self.methods[meth - 1] if meth else '', encrypted=enc, block_size=bsz, blocks=blocks), r.o
+    def read(self, path, decode=None, *, progress=None):
         """A file's bytes, block by block (each block holds block_size raw bytes, the last one the rest). Zlib and LZ4 blocks are decoded here (OCTOPATH TRAVELER II: Zlib); any other
         method needs decode(block bytes, raw length) → bytes: the game's own decoder in the Mac host (shader_split.py oodle); Octopath Traveler 0's archives go through the Oodle job instead"""
         e = self.entry(path)
-        if not e['method']: return self.read_at(e['off'] + 53, e['size'], e['encrypted'])
+        if not e['method']:
+            data = self.read_at(e['off'] + 53, e['size'], e['encrypted'])
+            if progress: progress(len(data))
+            return data
         import zlib
         bad = (zlib.error,)   # a block its decoder refuses
         if e['method'] == 'Zlib': decode = zlib_block
         elif e['method'] == 'LZ4': import lz4.block; decode = lambda b, k: lz4.block.decompress(b, uncompressed_size=lz4_raw(b, k, path)); bad = (lz4.block.LZ4BlockError,)
         elif not decode: raise ValueError(f'{path} is {e["method"]}-compressed in the pak')
         out, left = [], e['raw']
+        if not left and not e['size'] and not e['blocks']: return b''
+        block = e['block_size']
+        if block <= 0 or left < 0 or len(e['blocks']) != (left + block - 1) // block:
+            raise ValueError(f'{self.path}: {path}: compressed blocks do not cover the declared member')
         for i, (s, n) in enumerate(e['blocks']):
-            k = min(left, e['block_size'])
+            k = min(left, block)
             try: b = decode(self.read_at(e['off'] + s, n, e['encrypted']), k)
             except bad as x: raise ValueError(f'{self.path}: {path} block {i} does not decode ({x})') from None
             if len(b) != k: raise ValueError(f'{self.path}: {path} block {i} decodes to {len(b):#x} bytes, not {k:#x}')
             out.append(b); left -= k
+            if progress: progress(k)
         return b''.join(out)
 
 def zlib_block(b, k):
@@ -427,18 +480,24 @@ def lz4_raw(b, k, where):
     if k > LZ4_RATIO * len(b): raise ValueError(f'{where}: an LZ4 block of {len(b):#x} bytes cannot hold {k:#x}')
     return k
 
+def lz4_shader(data, raw, *, nvn2):
+    """A size-checked block holding a supported Unreal shader record."""
+    import lz4.block
+    if raw > LZ4_RATIO * len(data): return None
+    try: record = lz4.block.decompress(data, uncompressed_size=raw)
+    except (lz4.block.LZ4BlockError, OverflowError): return None
+    if len(record) == raw and (record.startswith(b'LSLG') or nvn2 and sage_record(record)): return record
+    return None
+
 def lz4_shaders(b, a):
     """Every shader of an archive decoded as an LZ4 block (Unreal Engine 4.26 and later compress shaders with LZ4 unless the project picks another format: DRAGON QUEST VII Reimagined's
     64,949), or None when one of the compressed ones is no LZ4 block that decodes to its raw size as an LSLG record (Octopath Traveler 0's Oodle: the game's own decoder is needed)"""
-    import lz4.block
     out = []
     for off, size, raw, _ in a['shaders']:
         c = b[a['code'] + off:a['code'] + off + size]
         if size == raw: out.append(c); continue
-        if raw > LZ4_RATIO * len(c): return None   # more than an LZ4 block of this size can hold
-        try: d = lz4.block.decompress(c, uncompressed_size=raw)
-        except Exception: return None
-        if len(d) != raw or d[:4] != b'LSLG': return None
+        d = lz4_shader(c, raw, nvn2=False)   # preserve the desktop job's codec selection
+        if d is None: return None
         out.append(d)
     return out
 
@@ -454,14 +513,17 @@ class Toc:
     (5 + 5 bytes, big-endian), the perfect hash seeds and overflow list (u32 each), the blocks (5-byte offset, 3-byte stored size, 3-byte raw size, u8 method; little-endian), the method names"""
     def __init__(self, path, key=None):
         b = open(path, 'rb').read()
-        if b[:16] != TOC_MAGIC: raise ValueError(f'{path}: not an IoStore TOC')
+        if b[:16] != TOC_MAGIC: raise NotContainer(f'{path}: not an IoStore TOC')
         self.path, self.key, self.version = path, key, b[16]
         hsz, n, nblk, bsz, nmeth, mlen, self.block_size, dsz, nparts = struct.unpack_from('<9I', b, 20)
         if bsz != 12: raise ValueError(f'{path}: compression block entries of {bsz} bytes')
-        self.encrypted, self.parts = b[80] >> 1 & 1, nparts
+        self.encrypted, self.parts, self.guid = b[80] >> 1 & 1, nparts, b[64:80]
         nseeds = struct.unpack_from('<I', b, 84)[0] if self.version >= 4 else 0
         self.part_size = struct.unpack_from('<Q', b, 88)[0] if self.version >= 3 and nparts > 1 else 1 << 64
         nover = struct.unpack_from('<I', b, 96)[0] if self.version >= 5 else 0
+        end = hsz + 22 * n + 4 * (nseeds + nover) + 12 * nblk + nmeth * mlen
+        if hsz < 100 or end > len(b) or (dsz and not b[80] & 4 and end + dsz > len(b)):
+            raise ValueError(f'{path}: truncated IoStore tables')
         o = hsz; self.ids = [b[o + 12 * i:o + 12 * i + 12] for i in range(n)]; o += 12 * n
         self.ranges = [(int.from_bytes(b[o + 10 * i:o + 10 * i + 5], 'big'), int.from_bytes(b[o + 10 * i + 5:o + 10 * i + 10], 'big')) for i in range(n)]; o += 10 * n + 4 * nseeds + 4 * nover
         self.blocks = []
@@ -475,6 +537,7 @@ class Toc:
         d = b[o:o + dsz] if b[80] & 8 and not b[80] & 4 else b''
         self.dir_index = (aes_decrypt(key, d + bytes(-len(d) % 16))[:len(d)] if key else b'') if d and self.encrypted else d
         self.index = {c: i for i, c in enumerate(self.ids)}; self.files = {}
+        self.last_block = (None, None)   # adjacent inline exports can share a physical block
     def of_type(self, t):
         """Indices of the chunks of one EIoChunkType (Unreal Engine 5 numbering: TOC version 4 and later)"""
         return [i for i, c in enumerate(self.ids) if c[11] == t] if self.version >= 4 else []
@@ -503,25 +566,96 @@ class Toc:
     def ucas(self, part):
         if part not in self.files: self.files[part] = open(self.path[:-5] + ('.ucas' if not part else f'_s{part}.ucas'), 'rb')
         return self.files[part]
-    def read(self, i, decode=None):
-        """Chunk i's bytes; Oodle blocks need decode(block bytes, raw length) → bytes (the game's own decoder, OodleHost)"""
-        # TOC metadata is unencrypted. Check the selected chunk here: a patch can replace an encrypted library or refer to an encrypted group-only container.
+    def stored_block(self, k):
+        at, size, _, _ = self.blocks[k]
+        f = self.ucas(at // self.part_size)
+        f.seek(at % self.part_size)
+        physical = (size + 15) & ~15 if self.encrypted else size
+        data = f.read(physical)
+        if len(data) != physical: raise ValueError(f'{self.path}: short stored block {k} ({len(data)} of {physical} bytes)')
+        return data
+
+    def chunk_blocks(self, i):
+        off, size = self.ranges[i]
+        if not size: return range(0)
+        return range(off // self.block_size, (off + size - 1) // self.block_size + 1)
+
+    def read_range(self, i, start, length, decode, *, reuse=False, progress=None):
+        off, size = self.ranges[i]
+        if not 0 <= start <= start + length <= size: raise ValueError(f'{self.path}: invalid range in chunk {i}')
         if self.encrypted and not self.key: raise ValueError(f'{self.path}: the container is encrypted and no key was given')
-        off, ln = self.ranges[i]; first = off // self.block_size; out = []
-        for k in range(first, (off + ln - 1) // self.block_size + 1 if ln else first):
-            at, size, raw, m = self.blocks[k]; f = self.ucas(at // self.part_size); f.seek(at % self.part_size)
-            d = f.read((size + 15) & ~15 if self.encrypted else size)
-            if self.encrypted: d = aes_decrypt(self.key, d)[:size]
-            meth = self.methods[m - 1] if m else ''
-            if not meth: out.append(d[:raw])
-            elif meth == 'Oodle':
-                if not decode: raise ValueError(f'{self.path}: chunk {i} is Oodle-compressed and no decoder was given')
-                out.append(decode(d, raw))
-            elif meth == 'Zlib': import zlib; out.append(zlib.decompress(d))
-            elif meth == 'LZ4': import lz4.block; out.append(lz4.block.decompress(d, uncompressed_size=raw))
-            else: raise ValueError(f'{self.path}: compression method {meth} is not read')
-        s = off - first * self.block_size
-        return b''.join(out)[s:s + ln]
+        off += start
+        out = []
+        if not length: return b''
+        for k in range(off // self.block_size, (off + length - 1) // self.block_size + 1):
+            _, stored, raw, m = self.blocks[k]
+            if reuse and k == self.last_block[0]:
+                d = self.last_block[1]
+            else:
+                d = self.stored_block(k)
+                if self.encrypted: d = aes_decrypt(self.key, d)[:stored]
+                meth = self.methods[m - 1] if m else ''
+                if meth == 'Oodle':
+                    if not decode: raise ValueError(f'{self.path}: chunk {i} is Oodle-compressed and no decoder was given')
+                    d = decode(d, raw)
+                elif meth == 'Zlib': d = zlib_block(d, raw)
+                elif meth == 'LZ4':
+                    import lz4.block
+                    d = lz4.block.decompress(d, uncompressed_size=lz4_raw(d, raw, self.path))
+                elif meth: raise ValueError(f'{self.path}: compression method {meth} is not read')
+                if reuse and len(d) == raw: self.last_block = k, d
+            a = max(0, off - k * self.block_size)
+            end = min(self.block_size, off + length - k * self.block_size)
+            if len(d) != raw or not end <= raw <= self.block_size:
+                raise ValueError(f'{self.path}: block {k} produced {len(d)} bytes, expected {raw}, chunk {i} needs {end}')
+            out.append(d[a:end])
+            if progress: progress(start + k * self.block_size + end - off)
+        return b''.join(out)
+
+    def read(self, i, decode=None):
+        return self.read_range(i, 0, self.ranges[i][1], decode)
+
+
+# FPackageObjectIndex script imports hash the lowercase UTF-16 object path,
+# with '/' as its separator. These native classes do not serialize shader maps.
+_NO_SHADER_CLASSES = frozenset((city64(('/script/engine/' + name).encode('utf-16-le')) & ((1 << 62) - 1)) | (1 << 62)
+                               for name in ('animsequence', 'animmontage', 'animcomposite', 'blendspace', 'skeleton',
+                                            'skeletalmesh', 'staticmesh', 'texture2d', 'texturecube', 'soundwave',
+                                            'soundcue', 'stringtable', 'curvefloat', 'curvelinearcolor'))
+
+def inline_exports(toc, i, decode, *, progress=None):
+    """(Package offset, payload) for shader-capable exports. In UE5.1 Zen packages,
+    serialize commands give the data order, independently of export-map order."""
+    size = toc.ranges[i][1]
+    def read(at, n): return toc.read_range(i, at, n, decode, reuse=True, progress=progress)
+    if toc.version >= 4 and size >= 44:
+        prefix = read(0, 44)
+        versioned, header = struct.unpack_from('<II', prefix)
+        hashes, imports, exports, bundles, graph = struct.unpack_from('<5I', prefix, 24)
+        if (versioned <= 1 and 44 <= hashes <= imports <= exports <= bundles <= header <= size
+                and (imports - hashes) % 8 == 0 and (exports - imports) % 8 == 0 and (bundles - exports) % 72 == 0):
+            count = (bundles - exports) // 72
+            if graph == bundles + 16 * count and graph <= header:
+                table = read(exports, graph - exports)
+                entries = [(struct.unpack_from('<Q', table, at + 8)[0], struct.unpack_from('<Q', table, at + 32)[0])
+                           for at in range(0, bundles - exports, 72)]
+                created, order = set(), []
+                for index, command in struct.iter_unpack('<II', table[bundles - exports:]):
+                    if index >= count: break
+                    if command == 0 and index not in created: created.add(index)
+                    elif command == 1 and index in created: order.append(index)
+                    else: break
+                else:
+                    if len(set(order)) == count and sum(n for n, _ in entries) == size - header:
+                        at = header
+                        for index in order:
+                            n, cls = entries[index]
+                            if n and cls not in _NO_SHADER_CLASSES: yield at, read(at, n)
+                            at += n
+                        return
+    # Unknown layout, commands or leftover bytes: any part of this chunk may contain a record.
+    yield 0, read(0, size)
+
 
 def io_library_name(toc, i, names):
     """A shader library chunk's archive name: Unreal makes its chunk ID from CityHash64 of "<library>-<format>" lowercased, in UTF-16 (FINAL FANTASY RESONANCE: global-sf_glsl_switch-sp_glsl_switch
@@ -531,14 +665,14 @@ def io_library_name(toc, i, names):
         if city64(n[len('ShaderArchive-'):].lower().encode('utf-16-le')).to_bytes(8, 'little') == h: return n
     return f'ShaderArchive-IoStore-{h.hex()}'
 
-def io_archive(toc, i, decode, chunk=None):
-    """An IoStore shader library (Unreal Engine 5: FIoStoreShaderCodeArchive) as a version 2 shader code archive with every shader decoded, the form the shader tools read.
+def io_tables(toc, i, data):
+    """The tables of an IoStore shader library (Unreal Engine 5, FIoStoreShaderCodeArchive), shared by the group reader and the desktop archive writer.
     The library chunk: u32 version (1), shader map hashes (20 bytes each), shader hashes (20 each), the shader groups' chunk IDs (12 each), shader map entries {u32 first index, u32 shader count},
     shader entries (u64: frequency in bits 0-3, group in 4-33, offset in the group's decoded bytes from bit 34), group entries {u32 first index, u32 shader count, u32 raw size, u32 stored size},
     shader indices (u32): each a u32 count and its elements. Each group is one ShaderCode chunk holding its shaders end to end, Oodle-compressed as a whole when its stored size is below its raw
     size (FINAL FANTASY RESONANCE: 5,919 groups of 74,244 shaders); a shader runs to the next shader's offset in its group, or to the group's end. chunk(chunk ID) → (container, index) looks a
     group up in every container under the RomFS: a patch container's library lists the groups it did not change from the base container's"""
-    r = R(toc.read(i, decode), what=f'{toc.path}: shader library chunk {i}')
+    r = R(data, what=f'{toc.path}: shader library chunk {i}')
     if r.take('<I') != 1: raise ValueError(f'{toc.path}: shader library chunk {i} is not version 1')
     maph = r.raw(20 * r.take('<I')); nsh = r.take('<I'); shh = r.raw(20 * nsh)
     gids = [r.raw(12) for _ in range(r.take('<I'))]
@@ -547,17 +681,39 @@ def io_archive(toc, i, decode, chunk=None):
     groups = [r.take('<IIII') for _ in range(r.take('<I'))]
     idx = r.array('I', r.take('<I'))
     if r.o != len(r.b) or n != nsh or len(gids) != len(groups): raise ValueError(f'{toc.path}: shader library chunk {i} does not parse')
+    return maph, shh, maps, ents, idx, list(zip(gids, groups))
+
+def io_group(toc, g, group, ents, idx, decode, chunk):
+    gid, (first, count, raw, stored) = group
+    owner = chunk(gid) if chunk else (toc, toc.index.get(gid))
+    if not owner or owner[1] is None: raise ValueError(f'{toc.path}: shader group {g} ({gid.hex()}) is in no container under the RomFS')
+    data = owner[0].read(owner[1], decode)
+    if len(data) != stored: raise ValueError(f'{toc.path}: shader group {g} is {len(data)} bytes, its entry says {stored}')
+    if first + count > len(idx): raise ValueError(f'{toc.path}: invalid shader group {g}')
+    offsets = sorted((ents[s] >> 34, s) for s in idx[first:first + count])
+    ranges = [(at, end, s) for (at, s), (end, _) in zip(offsets, offsets[1:] + [(raw, None)])]
+    for at, end, s in ranges:
+        if (ents[s] >> 4) & 0x3fffffff != g or not at < end <= raw:
+            raise ValueError(f'{toc.path}: shader {s} has an invalid range or group')
+    if stored < raw:
+        import lz4.block
+        candidate = None
+        if raw <= min(LZ4_RATIO * stored, 1 << 28):
+            try: candidate = lz4.block.decompress(data, uncompressed_size=raw)
+            except lz4.block.LZ4BlockError: pass
+        if candidate is not None and len(candidate) == raw and ranges and ranges[0][0] == 0 and all(
+                lslg(record) or sage_record(record) for at, end, _ in ranges for record in [candidate[at:end]]):
+            data = candidate
+        else: data = decode(data, raw)
+    if len(data) != raw: raise ValueError(f'{toc.path}: invalid shader group {g} size')
+    for at, end, s in ranges: yield s, ents[s] & 15, data[at:end]
+
+def io_archive(toc, i, decode, chunk=None):
+    maph, shh, maps, ents, idx, groups = io_tables(toc, i, toc.read(i, decode))
+    n = len(ents)
     code = [None] * n
-    for g, (gid, (first, cnt, raw, stored)) in enumerate(zip(gids, groups)):
-        owner = chunk(gid) if chunk else (toc, toc.index.get(gid))
-        if not owner or owner[1] is None: raise ValueError(f'{toc.path}: shader group {g} ({gid.hex()}) is in no container under the RomFS')
-        d = owner[0].read(owner[1], decode)
-        if len(d) != stored: raise ValueError(f'{toc.path}: shader group {g} is {len(d)} bytes, its entry says {stored}')
-        if stored < raw: d = decode(d, raw)
-        mine = sorted(((ents[s] >> 34, s) for s in idx[first:first + cnt]))
-        for (at, s), (nxt, _) in zip(mine, mine[1:] + [(raw, None)]):
-            if (ents[s] >> 4) & 0x3FFFFFFF != g: raise ValueError(f'{toc.path}: shader {s} is listed in group {g} but names another')
-            code[s] = d[at:nxt]
+    for g, group in enumerate(groups):
+        for s, _, record in io_group(toc, g, group, ents, idx, decode, chunk): code[s] = record
     if any(c is None for c in code): raise ValueError(f'{toc.path}: {sum(c is None for c in code)} shaders in no group')
     out, off = bytearray(struct.pack('<II', ARCHIVE_VERSION, len(maph) // 20) + maph + struct.pack('<I', n) + shh + struct.pack('<I', len(maps))), 0
     for a, c in maps: out += struct.pack('<IIII', a, c, 0, 0)
@@ -570,19 +726,22 @@ def mount_order(path):
     """A container's place in the mount stack: the game's container first, then the numbered patch chunks in order. A chunk ID that two containers both have resolves to the later container, as in
     the engine: the update's Glow-Switch_0_P.utoc (LEGO Horizon Adventures) carries the shader libraries' full tables with the base container's Glow-Switch.utoc, and lists the groups it did not
     change with that container's chunk IDs"""
-    m = re.search(r'(?:_(\d+))?_P\.utoc$', os.path.basename(path), re.IGNORECASE)
+    m = re.search(r'(?:_(\d+))?_P\.(?:utoc|pak)$', os.path.basename(path), re.IGNORECASE)
     return (1, int(m.group(1) or 0), path) if m else (0, 0, path)
 
-def io_tocs(romfs):
-    """Every IoStore container under the RomFS, in mount order (mount_order): the base game's, then its patch chunks. A shader library's groups may live in any of them. TOC metadata needs no
-    key; Toc.read refuses encrypted data when a selected library or group would have to be read"""
+def read_tocs(paths, *, strict):
+    """Mount the listed containers, distinguishing an unrelated file from an unreadable container."""
     out = []
-    for dp, _, fs in os.walk(romfs):
-        for f in fs:
-            if not f.endswith('.utoc'): continue
-            try: out.append(Toc(os.path.join(dp, f)))
-            except (OSError, ValueError, struct.error): pass
+    for path in paths:
+        try: out.append(Toc(path))
+        except NotContainer: continue
+        except (OSError, ValueError, IndexError, struct.error) as e:
+            if strict: raise ValueError(f'{path}: {e}') from e
     return sorted(out, key=lambda t: mount_order(t.path))
+
+def io_tocs(romfs):
+    paths = (os.path.join(dp, f) for dp, _, fs in os.walk(romfs) for f in fs if f.endswith('.utoc'))
+    return read_tocs(paths, strict=False)
 
 def io_shader_tocs(romfs):
     """The IoStore containers under the RomFS that hold Unreal Engine 5 shader libraries"""
@@ -619,28 +778,111 @@ def inline_shaders(path, key=None):
         enc, ioff, isz, _, ver = footer(f)
         if ver in LEGACY: return True
         if enc and not key: return False
-        def at(off, n):   # the index and the full directory index are encrypted alike (Pak.read_at)
-            b = read_range(f, off, (n + 15) & ~15 if enc else n, path)
-            return aes_decrypt(key, b)[:n] if enc else b
-        r = R(at(ioff, isz), what=f'{path}: the index'); r.fstr(); count, _ = r.take('<iQ')
-        if not count: return None
-        if r.take('<i'): r.take('<QQ'); r.raw(20)
-        if not r.take('<i'): return False
-        doff, dsz = r.take('<QQ'); d = at(doff, dsz)
-    return b'.ushaderbytecode\0' not in d and (b'.uexp\0' in d or (b'GlobalShaderCache-' in d and inline_in_containers(path)))
+    pak = Pak(path, key)
+    if not pak.files: return None
+    return (not any(name.endswith('.ushaderbytecode') for name in pak.files)
+            and (any(name.endswith('.uexp') for name in pak.files)
+                 or any('GlobalShaderCache-' in name for name in pak.files) and inline_in_containers(path)))
 
 def unreal_paks(romfs, inline=None, mains=()):
     """The paks under the RomFS that Unreal wrote (its magic in the footer; inline None = any, True = those whose shaders are inline in the cooked packages, False = those with shader code
     archives, inline_shaders; a pak that names no file is neither): the NSP script decodes the shader code archives (decode_ue_shaders); shader_split.py reads the inline ones file by file
     (ue_legacy_jobs). mains: the ExeFS mains whose key opens an encrypted index (Keys); a pak no key opens is read as inline_shaders reads one without a key"""
-    out, keys = [], Keys(mains)
-    for p in paks(romfs):
-        try: k = keys(p) if mains else None
-        except (OSError, ValueError, struct.error): k = None
-        try: inl = inline_shaders(p, k)
-        except (OSError, ValueError, struct.error): continue   # shorter than a footer, or no Unreal pak
-        if inline is None or inl == inline: out.append(p)
-    return out
+    return list(pak_paths(paks(romfs), inline, Keys(mains) if mains else None, strict=False))
+
+def pak_paths(paths, inline, keys, *, strict):
+    """Classify paks for profile discovery and the desktop predecode check."""
+    for p in paths:
+        try:
+            try: k = keys(p) if keys else None
+            except NotContainer: continue
+            except (OSError, ValueError, struct.error):
+                if strict: raise
+                k = None
+            inl = inline_shaders(p, k)
+        except NotContainer: continue
+        except (OSError, ValueError, IndexError, struct.error) as e:
+            if strict: raise ValueError(f'{p}: {e}') from e
+            continue
+        if inline is None or inl == inline: yield p
+
+def io_libraries(tocs):
+    """Winning library chunks and the lookup for their groups, including groups supplied by a different patch."""
+    if not any(t.of_type(IO_SHADER_LIBRARY) for t in tocs): return
+    # Chunk ID → (container, index), newest container first: a patch container's library lists the shader groups it did not change with the base container's chunk IDs
+    chunk = {}
+    for t in reversed(tocs):
+        for k, c in enumerate(t.ids): chunk.setdefault(c, (t, k))
+    seen = set()
+    for t in reversed(tocs):
+        for i in t.of_type(IO_SHADER_LIBRARY):
+            if t.ids[i] in seen: continue   # a library the patch container replaces: its chunk ID is the same, and its tables are the current ones
+            seen.add(t.ids[i])
+            yield t, i, chunk.get
+
+def pak_libraries(paths, keys, taken, *, strict):
+    """Resolve shared members by mounted path before either reader opens their data."""
+    winners = {}
+    for path in sorted(paths, key=mount_order):
+        try: pak = Pak(path, keys(path))
+        except NotContainer: continue
+        except (OSError, ValueError, IndexError, struct.error) as e:
+            if strict: raise ValueError(f'{path}: {e}') from e
+            continue
+        for member in pak.files:
+            if member.lower().endswith('.ushaderbytecode'):
+                winners[posixpath.normpath(pak.mount + member)] = (pak, member)
+        if pak.files and all(member.lower().endswith('.ushaderbytecode') for member in pak.files):
+            taken.add(path)   # mixed paks still need the ordinary scanner at the original physical offsets
+    # Keep the desktop job's order for distinct members.
+    return sorted(winners.values(), key=lambda v: (v[0].path, v[1]))
+
+def mounted_libraries(romfs, tocs, paths, keys, taken, *, strict):
+    names = archive_names(romfs) if tocs else []
+    entries = [(io_library_name(t, i, names) + '.ushaderbytecode', t.ids[i].hex(), (t, i, lookup))
+               for t, i, lookup in io_libraries(tocs)]
+    for pak, member in pak_libraries(paths, keys, taken, strict=strict):
+        entries.append((os.path.basename(member), posixpath.normpath(pak.mount + member), (pak, member)))
+    counts = collections.Counter(name.casefold() for name, _, _ in entries)
+    result, used = {}, set()
+    for name, identity, source in entries:
+        if counts[name.casefold()] > 1:
+            name = 'ShaderArchive-' + hashlib.sha256(identity.encode()).hexdigest() + '.ushaderbytecode'
+        if name.casefold() in used: raise ValueError(f'{romfs}: ambiguous shader archive {name}')
+        used.add(name.casefold())
+        result[name] = source
+    return result
+
+
+def source_digest(romfs, source, groups):
+    """Fingerprint the selected physical shader bytes without decrypting or decoding them."""
+    h = hashlib.sha256()
+    def field(*v): h.update(json.dumps(v, separators=(',', ':')).encode() + b'\0')
+    owner, index = source[:2]
+    if len(source) == 2:
+        e = owner.entry(index)
+        field(os.path.relpath(owner.path, romfs).replace(os.sep, '/'), posixpath.normpath(owner.mount + index), e)
+        for off, size in e['blocks'] if e['method'] else [(53, e['size'])]:
+            owner.f.seek(e['off'] + off)
+            left = (size + 15) & ~15 if e['encrypted'] else size
+            while left:
+                data = owner.f.read(min(left, 1 << 20))
+                if not data: raise ValueError(f'{owner.path}: truncated {index}')
+                h.update(data)
+                left -= len(data)
+    else:
+        def add(t, i):
+            field(os.path.relpath(t.path, romfs).replace(os.sep, '/'), t.ids[i].hex(), t.ranges[i], t.encrypted, t.guid.hex(), t.block_size, t.methods)
+            for k in t.chunk_blocks(i):
+                field(t.blocks[k])
+                h.update(t.stored_block(k))
+        add(owner, index)
+        for gid in groups:
+            pair = source[2](bytes.fromhex(gid))
+            if pair is None: return None   # a former supplier left the mount
+            add(*pair)
+    return h.hexdigest()
+
 
 def job(romfs, main_nso, work, decode=None):
     """The shader code archives of every pak under the RomFS into <work>/archives, and one Oodle job (<work>/oodle.job) of every compressed shader in them; <work>/job.json lists them.
@@ -651,31 +893,29 @@ def job(romfs, main_nso, work, decode=None):
     tocs = io_tocs(romfs)
     libs = [t for t in tocs if t.of_type(IO_SHADER_LIBRARY)]
     if libs and not decode: raise ValueError(f'{libs[0].path}: IoStore shader libraries need the game\'s decoder (decode)')
-    names = archive_names(romfs)
-    # Chunk ID → (container, index), newest container first: a patch container's library lists the shader groups it did not change with the base container's chunk IDs
-    chunk = {}
-    for t in reversed(tocs):
-        for k, c in enumerate(t.ids): chunk.setdefault(c, (t, k))
-    seen = set()
-    for t in reversed(tocs):
-        for i in t.of_type(IO_SHADER_LIBRARY):
-            if t.ids[i] in seen: continue   # a library the patch container replaces: its chunk ID is the same, and its tables are the current ones
-            seen.add(t.ids[i])
-            name = io_library_name(t, i, names) + '.ushaderbytecode'; b = io_archive(t, i, decode, chunk.get)
+    sources = mounted_libraries(romfs, tocs, paks(romfs), keys, set(), strict=True)
+    for name, source in sources.items():
+        p, path = source[:2]
+        if len(source) == 3:
+            groups = []
+            def lookup(gid):
+                groups.append(gid.hex())
+                return source[2](gid)
+            b = io_archive(p, path, decode, lookup)
             open(os.path.join(work, 'archives', name), 'wb').write(b)
-            listing.append(dict(name=name, pak=os.path.relpath(t.path, romfs), path=f'chunk {t.ids[i].hex()}', shaders=len(archive(b)['shaders']), compressed=0, compression='IoStore, decoded'))
-    for pak in unreal_paks(romfs, inline=False, mains=[main_nso]):
-        p = Pak(pak, keys(pak))
-        for path in sorted(x for x in p.files if x.endswith('.ushaderbytecode')):
-            b = p.read(path); a = archive(b, f'{pak}: {path}'); name = os.path.basename(path)
-            comp = [i for i, (_, size, raw, _) in enumerate(a['shaders']) if size != raw]
-            raws = lz4_shaders(b, a)
-            if comp and raws: b = decoded_archive(b, raws); comp, how = [], 'LZ4'   # decoded here: the Oodle job gets none of them
-            else: how = 'Oodle' if comp else ''
-            open(os.path.join(work, 'archives', name), 'wb').write(b)
-            for i in comp:
-                off, size, raw, _ = a['shaders'][i]; recs.append((name, i, b[a['code'] + off:a['code'] + off + size], raw))
-            listing.append(dict(name=name, pak=os.path.relpath(pak, romfs), path=path, shaders=len(a['shaders']), compressed=len(comp), compression=how))
+            listing.append(dict(name=name, pak=os.path.relpath(p.path, romfs), path=f'chunk {p.ids[path].hex()}', shaders=len(archive(b)['shaders']),
+                                compressed=0, compression='IoStore, decoded', groups=groups, source=source_digest(romfs, source, groups)))
+            continue
+        pak = p.path
+        b = p.read(path); a = archive(b, f'{pak}: {path}')
+        comp = [i for i, (_, size, raw, _) in enumerate(a['shaders']) if size != raw]
+        raws = lz4_shaders(b, a)
+        if comp and raws: b = decoded_archive(b, raws); comp, how = [], 'LZ4'   # decoded here: the Oodle job gets none of them
+        else: how = 'Oodle' if comp else ''
+        open(os.path.join(work, 'archives', name), 'wb').write(b)
+        for i in comp:
+            off, size, raw, _ = a['shaders'][i]; recs.append((name, i, b[a['code'] + off:a['code'] + off + size], raw))
+        listing.append(dict(name=name, pak=os.path.relpath(pak, romfs), path=path, shaders=len(a['shaders']), compressed=len(comp), compression=how, groups=[], source=source_digest(romfs, source, [])))
     with open(os.path.join(work, 'oodle.job'), 'wb') as f:
         f.write(struct.pack('<II', JOB_MAGIC, len(recs)))
         for _, _, c, raw in recs: f.write(struct.pack('<II', len(c), raw)); f.write(c)
@@ -694,10 +934,16 @@ def finish(work, out):
         if not l: raise ValueError(f'{name}: shader {i} was not decoded')
         dec[(name, i)] = b[o:o + l]; o += l
     os.makedirs(out, exist_ok=True)
+    stamps = {}
     for x in meta['archives']:
         src = open(os.path.join(work, 'archives', x['name']), 'rb').read(); a = archive(src, x['name'])
         raws = [dec.get((x['name'], i)) or src[a['code'] + off:a['code'] + off + size] for i, (off, size, _, _) in enumerate(a['shaders'])]
-        tmp = os.path.join(out, x['name'] + '.partial'); open(tmp, 'wb').write(decoded_archive(src, raws)); os.replace(tmp, os.path.join(out, x['name']))
+        data = decoded_archive(src, raws)
+        tmp = os.path.join(out, x['name'] + '.partial'); open(tmp, 'wb').write(data); os.replace(tmp, os.path.join(out, x['name']))
+        stamps[x['name']] = dict(source=x['source'], groups=x['groups'], decoded=hashlib.sha256(data).hexdigest())
+    tmp = os.path.join(out, 'sources.json.partial')
+    with open(tmp, 'w') as f: json.dump(stamps, f)
+    os.replace(tmp, os.path.join(out, 'sources.json'))
     return [x['name'] for x in meta['archives']]
 
 def lslg(s):
@@ -723,27 +969,40 @@ def sage_record(s):
     return bytes(s[:c - 4]).rstrip(b'\0').rsplit(b'\0', 1)[-1].decode('latin1'), s[k:k + nctl], s[c:c + ncode]
 
 OODLE_BLOCK = re.compile(b'\x8c[\x06\x0a\x0b\x0c]')   # the first bytes of a stream: Kraken, Mermaid, Selkie, Leviathan
-def shader_map_entries(d, proved=None):
-    """The entries of the FShaderMapResourceCode tables in a cooked package or global shader cache whose shaders Oodle compressed: a count, that many 20-byte hashes, the count again, then
-    that many {i32 length, code, i32 raw size, u8 frequency}. A table is found by a first entry's stream and held by its two counts and by the walk over all its entries, as a stream's two first bytes
-    turn up inside other data. That is no proof: an entry of a package's export list reads as a one-entry table (OCTOPATH TRAVELER II: name number 1, flags 8, then the 8 bytes of the size 0xb8c and
-    the offset 30650). So proved(first row), when given, has the last word, as a decode has for the other streams of a blind scan, and a table it refuses hides nothing that lies inside it.
-    → [(offset of the code, length, raw size, frequency)] of the tables that hold"""
-    out, end = [], 0
-    for m in OODLE_BLOCK.finditer(d):
-        i = m.start()
-        if i < end or i < 12: continue
-        count = int.from_bytes(d[i - 8:i - 4], 'little'); hashes = i - 8 - 20 * count
-        if not 1 <= count <= 1 << 20 or hashes < 4 or int.from_bytes(d[hashes - 4:hashes], 'little') != count: continue
-        rows, p = [], i - 4
+# Positive little-endian int32 up to 2**20. Search in C, including unaligned
+# counts. Jump over the code bytes once a complete table has been recognized.
+SHADER_COUNT = re.compile(rb'(?!\0{4})..[\x00-\x10]\x00', re.DOTALL)
+
+def shader_map_entries(d, proved=None, start=0, *, declared=None):
+    """FShaderMapResourceCode: two equal counts around the hashes, then
+    {length, code, raw size, frequency} rows. A rejected candidate may contain a real table."""
+    out, pos = [], start + 24
+    while match := SHADER_COUNT.search(d, pos):
+        at = match.start()
+        pos = at + 1
+        count = int.from_bytes(match[0], 'little')
+        first = at - 20 * count - 4
+        if count > 1 << 20 or first < start or d[first:first + 4] != match[0]: continue
+        rows, p = [], at + 4
         for _ in range(count):
             if p + 4 > len(d): break
             n = int.from_bytes(d[p:p + 4], 'little'); q = p + 4 + n
             if not 1 <= n or q + 5 > len(d): break
             raw, f = int.from_bytes(d[q:q + 4], 'little'), d[q + 4]
             if not n <= raw <= 1 << 28 or f > 15: break
+            # Without a zlib or Oodle header this could only be LZ4. Integer
+            # arrays can repeat both counts but imply impossible expansion ratios.
+            if raw > LZ4_RATIO * n and d[p + 4] != 0x78 and not OODLE_BLOCK.match(d, p + 4): break
             rows.append((p + 4, n, raw, f)); p = q + 5
-        if len(rows) == count and (proved is None or proved(rows[0])): out += rows; end = p
+        if len(rows) == count:
+            if proved is None or proved(rows[0]):
+                out.extend(rows)
+                pos = p
+            elif declared and any(OODLE_BLOCK.match(d, code) or d[code:code + 4] == b'LSLG' for code, _, _, _ in rows[1:]):
+                raise ValueError(f'unreadable first shader in table at {first:#x}')
+        elif declared and (first == start and declared in ('shader', 'global') or OODLE_BLOCK.match(d, at + 8) or d[at + 8:at + 12] == b'LSLG'
+                           or rows and proved and proved(rows[0])):
+            raise ValueError(f'incomplete shader table at {first:#x} ({len(rows)} of {count} rows)')
     return out
 
 if __name__ == '__main__':

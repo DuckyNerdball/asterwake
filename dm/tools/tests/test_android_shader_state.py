@@ -115,7 +115,8 @@ class Jvm(unittest.TestCase):
 
     def test_layer_off(self):
         self.assertEqual(self.java('off', GAME, 1, '-', 1), 'off NONE')
-        self.assertEqual(self.java('off', '0100000000010000', 1, '-', 1), 'off NOT_SWITCH2', 'a Maxwell title: nothing the player can change')
+        self.assertEqual(self.java('off', '0100000000010000', 1, '-', 1), 'off NONE', 'Maxwell shaders can be built while playing')
+        self.assertEqual(self.java('off', '0200000000010000', 1, '-', 1), 'off PLATFORM')
         self.assertEqual(self.java('off', GAME, 0, 'DM_VK_LAYER=0', 0), 'off SWITCH', 'the switch first: the page shows it')
         self.assertEqual(self.java('off', GAME, 1, 'DM_X=1\\nDM_VK_LAYER=0', 1), 'off ENV')
         self.assertEqual(self.java('off', GAME, 1, 'DM_VK_LAYER=1', 0), 'off UNWRITABLE')
@@ -129,9 +130,9 @@ class Jvm(unittest.TestCase):
         self.assertIn('DM_VK_LAYER=0', t); self.assertIn('Extra environment', t); self.assertIn('Import a library', t); self.assertNotIn('Prepare shaders', t)
         t = self.java('needed', 'UNWRITABLE', 0, 1, -1, 100)
         self.assertIn('can be written', t); self.assertIn('Storage › Folders', t)
-        t = self.java('needed', 'NOT_SWITCH2', 0, 1, 512, 22852)
+        t = self.java('needed', 'PLATFORM', 0, 1, 512, 22852)
         self.assertIn('translates the 512 new ones (the other 22,340 are reused', t); self.assertNotIn('Shaders while playing', t)
-        t = self.java('needed', 'NOT_SWITCH2', 0, 1, 0, 22852)
+        t = self.java('needed', 'PLATFORM', 0, 1, 0, 22852)
         self.assertIn('none needs translating again', t); self.assertNotIn('up to date', t, 'never "up to date" on a card that says Shaders needed')
         t = self.java('needed', 'SWITCH', 1, 1, -1, 10)
         self.assertIn('other shader tables', t); self.assertNotIn('Shaders while playing', t, 'the layer cannot fill a library of this version: the switch is no way forward')

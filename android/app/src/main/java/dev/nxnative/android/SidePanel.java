@@ -33,7 +33,8 @@ import android.widget.TextView;
  * Back (the phone's button or its edge swipe) and a controller (PadPanel: Home, or − and + held; Settings › Controller: in-game panel) open the menu (openMenu). A long press on
  * the on-screen controls' show / hide button and a swipe in from the right edge open the drawer on the section that showed last (open). Back and the controller's B go one level
  * up: from a section to the menu (showMenu), from the menu back to the game (close); a tap beside the drawer closes it at once. With a controller (padKey, padMotion) the D-pad
- * and the left stick move (held: repeated): in the menu up / down select a row and A (or right, on a section) picks it; in a section they move the focus, and moving never
+ * and the left stick move (held: repeated): in the menu up / down select a row and A (or right, on a section) picks it; in a section they move the focus (left with nothing
+ * more to the left goes back to the menu), and moving never
  * changes a setting: A presses (on a slider it starts adjusting: left / right change it, A keeps, B undoes: adjustEnd), L / R switch sections. A and B are the buttons that are
  * the Switch's A and B in this game (PadPanel.confirmBack, the game's Button mapping). The focused row has a yellow frame (focusMoved): the theme's own focus highlight is hard
  * to see on the panel.
@@ -489,6 +490,7 @@ final class SidePanel extends FrameLayout {
         }
         int fd = dir == PadPanel.UP ? View.FOCUS_UP : dir == PadPanel.DOWN ? View.FOCUS_DOWN : dir == PadPanel.LEFT ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
         View n = f.focusSearch(fd);
+        if (fd == View.FOCUS_LEFT && (n == null || !inside(n) || !sameLine(f, n))) { showMenu(); return; }   // nothing more to the left: back to the menu, as right came from it
         if (n != null && (fd == View.FOCUS_LEFT || fd == View.FOCUS_RIGHT) && !sameLine(f, n)) return;   // left / right stay in the line: from a slider or a lone row Android's search went off to another row
         if (n != null && inside(n)) n.requestFocus();
         else if (fd == View.FOCUS_UP || fd == View.FOCUS_DOWN) scroll.smoothScrollBy(0, (fd == View.FOCUS_UP ? -1 : 1) * scroll.getHeight() / 3);   // the notes past the last row
@@ -672,18 +674,19 @@ final class SidePanel extends FrameLayout {
 
         head(Tx.s(R.string.common_frame_rate_cap));   // the game's own frame rate; frame generation (below, its own heading) adds frames on top
         caps = new RadioGroup(act);
-        if (Prefs.limited(game())) {   // a frame limit, no locking (Prefs.PACE_CAPS)
+        if (Prefs.limited(game()) || Prefs.ownRateCaps(act, game())) {   // a frame limit, no locking (Prefs.PACE_CAPS); for a game the host found no limiter for, experimental
             int cur = Prefs.paceCap(act, game());
-            for (int i = 0; i < Prefs.PACE_CAPS.length; i++) {
+            int[] list = Prefs.paceCaps(act, game());
+            for (int i = 0; i < list.length; i++) {
                 RadioButton b = new RadioButton(act);
-                b.setId(3000 + i); b.setText(Prefs.paceLabel(Prefs.PACE_CAPS[i]));
-                if (Prefs.PACE_CAPS[i] == cur) b.setChecked(true);
+                b.setId(3000 + i); b.setText(Prefs.paceLabel(list[i]));
+                if (list[i] == cur) b.setChecked(true);
                 caps.addView(b);
             }
             caps.setOnCheckedChangeListener((g, id) -> {
-                int v = Prefs.PACE_CAPS[id - 3000];
-                Prefs.fpsCap(act, game(), v);
-                Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval)
+                int v = list[id - 3000];
+                Prefs.fpsCap(act, game(), v == 0 && Prefs.ownRateCaps(act, game()) ? null : v);   // 60 on a game that picks its own rate: back to its own (Game settings' 60 fps raises a game's own 30)
+                Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) || GameActivity.hostPacedRun ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval). Raising a game's own 30 takes a restart (Prefs.hostCapped)
                 refresh();
             });
         } else {
@@ -704,7 +707,7 @@ final class SidePanel extends FrameLayout {
             });
         }
         box.addView(caps);
-        if (Prefs.limited(game()) && Prefs.presentOnly(game())) note(Prefs.PRESENT_ONLY_NOTE());   // fps_limit_present: the limit paces the presents only
+        if (Prefs.limited(game()) && Prefs.presentOnly(game()) || Prefs.ownRateCaps(act, game())) note(Prefs.PRESENT_ONLY_NOTE());   // fps_limit_present: the limit paces the presents only
         if (Prefs.fullSpeed(game())) {   // Full game speed at low frame rates: sead's controller at the measured rate, or late frames skipped (Game settings has the same), live in the host
             android.widget.CheckBox full = new android.widget.CheckBox(act);
             full.setText(Tx.s(R.string.game_full_game_speed_at_low));
@@ -885,6 +888,7 @@ final class SidePanel extends FrameLayout {
         // Back / Home still opens this panel, where the same button brings everything back; the overlay and log settings themselves are untouched.
         final boolean allHidden = Prefs.clean(act);
         Button clean = new Button(act);
+        clean.setAllCaps(false);   // as every other label of the panel and the launcher
         clean.setText(Tx.s(allHidden ? R.string.game_show_everything : R.string.game_hide_everything_clean_picture));
         clean.setOnClickListener(v -> {
             if (act instanceof GameActivity) ((GameActivity) act).clean(!allHidden);
@@ -1199,7 +1203,7 @@ final class SidePanel extends FrameLayout {
         }
         String[] f = Native.fpsCapStatus().split(" ");
         int cap = Integer.parseInt(f[0]), rates = Integer.parseInt(f[1]), now = Integer.parseInt(f[2]);
-        if (Prefs.limited(game())) {   // the frame limiter's caps are always available
+        if (Prefs.limited(game()) || Prefs.ownRateCaps(act, game())) {   // the frame limiter's caps are always available
             // The overlay shows the frame rate, the cap is checked above; one line only when the limit holds another rate: a game whose frame step moves in whole
             // vsyncs (hle_fpslock.c dm_fps_limit_step) runs 45 and 40 at 30, at full speed
             int chosen = Prefs.paceCap(act, game()), held = f.length > 3 ? Integer.parseInt(f[3]) : 0;

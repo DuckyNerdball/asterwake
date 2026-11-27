@@ -1,8 +1,11 @@
 package dev.nxnative.android;
 
+import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 
 import java.io.File;
 
@@ -30,6 +33,22 @@ final class PathUtil {
             return null;
         }
         return idToPath(id);
+    }
+
+    /**
+     * A picked document that documentToPath cannot name (Downloads or Recent: a MediaStore number) → its path from MediaStore's DATA column, which All files access
+     * lets the app read; null when MediaStore does not know it (a cloud provider) or the picker's grant has ended
+     */
+    static String mediaPath(Context c, Uri doc) {
+        try {
+            Uri m = MediaStore.getMediaUri(c, doc);
+            if (m == null) return null;
+            try (Cursor k = c.getContentResolver().query(m, new String[] {MediaStore.MediaColumns.DATA}, null, null, null)) {
+                return k != null && k.moveToFirst() ? k.getString(0) : null;
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static String idToPath(String id) {

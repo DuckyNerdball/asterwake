@@ -766,14 +766,23 @@ int nxhost_fps_decoupled(void) {
     pthread_once(&g_found, lock_find);
     return PLAT_ANDROID && gate_obs_present(OBS_SEAD_RATE) && sead_rate_on();   // live: the in-game panel may turn it off
 }
+// The limiter's schedule: the time to wait until (0: none) and the next deadline in *next. A deadline more than one period ahead is a lower limit's (the in-game panel raised
+// it, 30 to 60): a new schedule starts. Before, that frame did not wait and each later one moved the deadline a period on while the frames came faster, so it never waited
+// again: Metroid Dread host-paced at 120 Hz ran 118 fps after 30 to 60
+static uint64_t limit_wait_until(uint64_t *next, uint64_t now, uint64_t period) {
+    uint64_t w = 0;
+    if (*next > now + period) *next = 0;
+    if (*next > now) { w = *next; now = *next; }
+    *next = (*next > now || (*next && now - *next < period / 2) ? *next : now) + period;   // keep the phase through small lateness, restart after a long frame
+    return w;
+}
 static void fps_limit_wait(void) {
     if (!PLAT_ANDROID) return;   // only the Android launcher sets a frame limit
     int lim = limit_raw();
     static uint64_t next;
     if (!lim || dm_fps_limit_step()) { next = 0; return; }   // none, or the frame step holds it (dm_fps_limit_step)
-    uint64_t now = plat_abs_time(), period = 1000000000ull / (uint64_t)lim;   // the platform's monotonic clock and sleep (plat.h): clock_nanosleep is Linux only
-    if (next > now && next - now <= period) { plat_wait_until(next); now = next; }
-    next = (next > now || (next && now - next < period / 2) ? next : now) + period;   // keep the phase through small lateness, restart after a long frame
+    uint64_t w = limit_wait_until(&next, plat_abs_time(), 1000000000ull / (uint64_t)lim);   // the platform's monotonic clock and sleep (plat.h): clock_nanosleep is Linux only
+    if (w) plat_wait_until(w);
 }
 
 // A step count row (STEPS_I32, a profile's fps_steps): the cap, and the frame limit's whole-vsync rate if lower (dm_fps_limit_step), as the framework's steps a frame. n steps of

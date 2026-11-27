@@ -37,8 +37,10 @@ final class GameCopy {
     /** Whether a copy is being written (Settings › Storage waits for it) */
     static boolean running() { return running; }
 
-    static void pickTree(MainActivity a) {
+    /** The folder picker for a dump to copy, opened in the folder that holds near (a file of the dump that Add game's file picker was given) */
+    static void pickTree(MainActivity a, Uri near) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, near);
         a.startActivityForResult(i, PICK_TREE);
     }
 

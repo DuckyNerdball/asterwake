@@ -23,6 +23,7 @@
 #   for the library form, J for the program), DMSH_VK_REQUIRE_ALL=1 writes no library unless every shader built (exit 1; a key list's build too) but
 #   those the profile's manifest of this version (vk_delta.tsv, a full Mac build) has as "-": every shader the Mac's build holds. A shader the package does not hold stops
 #   the build (another game version's split) unless DMSH_VK_REQUIRE_ALL=0 (the phone's Try anyway): then it is left out and counted in one [RED] line (open_packs)
+#   DMSH_VK_LIVE=1 publishes the layer as its requested programs finish, in groups of DMSH_VK_LIVE_GROUP new shaders (default: twice the worker count, at least 2, doubling after each group up to four times that)
 # Resumable: each shader's result (its modules, compressed, and its reflection) is one file <results>/<key>.r, written to a temporary name and renamed, stamped with
 #   the tools digest, the profile inputs digest, the validator's version and the key; a rerun skips every key with a valid result (a killed build resumes; a later build of the same version is a cache hit)
 #   and the library is written from the result files. Pixel shaders go first; the vertex shaders' padding reads their inputs from the pixel shaders' results.
@@ -34,6 +35,7 @@
 # Output: dmsh_vk.lib (the library), index.json (the same reflection as JSON, for tools), inputs.tsv (game and profile inputs, as the Apple libraries' stamp),
 #   _vk_build.json (each key's status), and a summary on stdout: counts, failure reasons, what the device must support
 import ast, collections, concurrent.futures as cf, ctypes, hashlib, json, mmap, os, re, shutil, struct, subprocess, sys, tempfile, threading, time
+START = time.monotonic()
 HERE = os.path.dirname(os.path.abspath(__file__)); GFX = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import dmsh_chain, dmsh_abi as abi, dmsh_ampere, tool_lock, vk_android_spv as spv, vk_android_delta as delta
@@ -756,7 +758,7 @@ def write_library(results):
     assert len(head) == hs and len(entries) == len(ok) * VK['ENTRY_SIZE'] and len(binds) == nb * VK['BIND_SIZE'] and len(mods) == nm * VK['MOD_SIZE']
     data = head + entries + binds + mods; data += b'\0' * (blob_off - len(data))
     path = os.path.join(out, VK['LIB_FILE']); tmp = path + '.tmp'
-    with open(tmp, 'wb') as f:
+    with open(tmp, 'wb', buffering=1 << 20) as f:   # (1 MiB: the pieces in a few large writes, not two each; the phone's shared storage takes each write as a round trip)
         f.write(data); pos = 0
         stage(f'writing the shader library: 0 of {blen >> 20:,} MB')
         for off, b in pieces:
@@ -814,7 +816,9 @@ def result_file(path):
         h = json.loads(j)
         if 12 + n + sum(m[2] for m in h['modules']) != size: return None, True
     except (OSError, ValueError, KeyError, TypeError, IndexError): return None, False
-    return (h if (h.get('vk'), h.get('inputs'), h.get('raw'), h.get('val'), h.get('key')) == (TOOLS, INPUTS, RAW, VAL_ID, os.path.basename(path)[:-2]) else None), False
+    # 'vk' is the library version (VKV), not the tools digest: tools that vk_android_same.tsv maps to a version make that version's bytes, so its results stay valid (until
+    # 2026-11-27 the digest: a same-output change such as the live layer threw away a phone's whole run-time layer, every shader translated again during play)
+    return (h if (h.get('vk'), h.get('inputs'), h.get('raw'), h.get('val'), h.get('key')) == (VKV, INPUTS, RAW, VAL_ID, os.path.basename(path)[:-2]) else None), False
 
 
 def result_head(path):
@@ -828,7 +832,7 @@ def write_result(key, st, err, r, ps_in, sync=True):
     from an older library (delta) has 'reused': that library's version in its head and its reflection. sync False: neither flushed nor renamed; → the temporary file's
     path, which the caller makes whole on storage and renames (sync_results: the delta's kept shaders, one storage flush for all of them)"""
     refl, modules = r if r else (None, [])
-    h = {'vk': TOOLS, 'inputs': INPUTS, 'raw': RAW, 'val': VAL_ID, 'key': key, 'stage': STAGE_OF[key], 'st': st, 'err': err, 'ps_inputs': sorted(ps_in) if ps_in is not None else None,
+    h = {'vk': VKV, 'inputs': INPUTS, 'raw': RAW, 'val': VAL_ID, 'key': key, 'stage': STAGE_OF[key], 'st': st, 'err': err, 'ps_inputs': sorted(ps_in) if ps_in is not None else None,
          'refl': refl, 'modules': [[variant, size, len(stored), codec] for variant, size, stored, codec, _ in modules]}
     if refl and refl.get('reused'): h['reused'] = refl['reused']
     j = json.dumps(h, separators=(',', ':')).encode()
@@ -854,9 +858,10 @@ def sync_results(done):
     for tmp, k in done: os.replace(tmp, result_path(k))
 
 
-def read_result(key):
+def read_result(key, in_memory=False):
     """→ (key, status, error, (reflection, [(variant, size, stored, codec, SPIR-V or None)]) or None), as fin() returns it. The reflection has been through JSON, as index.json
-    writes it, so a result read back and a result just made write the same library. The stored bytes stay in the file (Stored) unless DMSH_VK_LOOSE wants the SPIR-V"""
+    writes it, so a result read back and a result just made write the same library. A full build leaves the stored bytes in the file (Stored); a live layer keeps them in
+    memory for its later publishes. Only DMSH_VK_LOOSE needs the decompressed SPIR-V"""
     p = result_path(key)
     with open(p, 'rb') as f:
         d = f.read(12); n = struct.unpack_from('<I', d, 8)[0]; h = json.loads(f.read(n)); o = 12 + n
@@ -865,10 +870,13 @@ def read_result(key):
         mods, loose = [], os.environ.get('DMSH_VK_LOOSE') == '1'
         for variant, size, ln, codec in h['modules']:
             if o + ln > end: raise ResultCut(p)   # cut after this run's check (result_file): the caller translates it again
-            if loose:
+            if loose or in_memory:
                 f.seek(o); stored = f.read(ln)
-                mods.append((variant, size, stored, codec, zstd.decompress(stored) if codec == VK['CODEC_ZSTD'] else stored))
-            else: mods.append((variant, size, Stored(p, o, ln), codec, None))
+                if len(stored) != ln: raise ResultCut(p)
+            else: stored = Stored(p, o, ln)
+            data = None
+            if loose: data = zstd.decompress(stored) if codec == VK['CODEC_ZSTD'] else stored
+            mods.append((variant, size, stored, codec, data))
             o += ln
     return key, h['st'], h['err'], (h['refl'], mods)
 
@@ -1144,6 +1152,15 @@ if MANIFEST:
     else: print(f'delta: {len(REUSED)} of {len(keys)} shaders kept (' + (', '.join(f'from v-{v}: {n}' for v, n in _from.most_common()) or 'by an earlier run of this build')
                 + f'); {len(keys) - len(REUSED)} to translate, {sum(1 for k in keys if k not in heads)} of them left', flush=True)
 else: print(f'delta: none ({_why}): a full build', flush=True)
+LIVE = os.environ.get('DMSH_VK_LIVE') == '1' and os.environ.get('DMSH_VK_REQUIRE_ALL') != '1'   # a strict build may only publish after its failures are checked
+if LIVE:
+    available = {}
+    for k, h in list(heads.items()):
+        try: available[k] = read_result(k, in_memory=True)
+        except ResultCut:   # cut since result_file: schedule it with its program, so a vertex still waits for all its pixels
+            print(f'[RED] {result_path(k)} is cut short: translated again', flush=True)
+            del heads[k]; REUSED.discard(k); continue
+        if h['ps_inputs'] is not None: PS_INPUTS[k] = set(h['ps_inputs'])
 todo = [k for k in ORDER if k not in heads]
 TOTAL[0] = len(keys) - len(REUSED); DONE[0] = TOTAL[0] - len(todo)
 print(f'translating {len(todo)} shaders of {len(keys)} ({len(keys) - len(todo)} already in {RES}' + (f', {len(REUSED)} of them kept from an older library' if REUSED else '')
@@ -1279,17 +1296,54 @@ def close_pool():
     POOL.clear()
 
 
+def phase_batches(phase, batch, procs):
+    """At most batch shaders a translator call; share a small phase between the available workers too"""
+    if not phase: return []
+    size = min(batch, (len(phase) + procs - 1) // procs)
+    return [phase[i:i + size] for i in range(0, len(phase), size)]
+
+
+def live_groups(order, stages, pairs, limit, cap=0):
+    """Groups of new keys in request order. The first stage of a program brings its vertex shader and every pixel shader it still needs; a shared pixel is built once.
+    With cap, the limit doubles after each group up to cap: the first group comes as soon as with small groups, the rest with fewer publishes (each rewrites the whole library)"""
+    rank = {k: i for i, k in enumerate(order)}
+    remaining = set(order)
+    vertex = {}
+    for v in order:
+        if stages[v] == 'vs':
+            for p in pairs.get(v, ()):
+                if p in remaining and stages[p] == 'ps': vertex.setdefault(p, v)
+    group = []
+    for k in order:
+        if k not in remaining: continue
+        v = vertex.get(k, k)
+        pixels = [p for p in pairs.get(v, ()) if p in remaining and stages[p] == 'ps'] if stages[v] == 'vs' else []
+        program = sorted([v, *pixels], key=rank.__getitem__)
+        remaining.difference_update(program)
+        if group and len(group) + len(program) > limit:
+            yield group
+            group = []
+            limit = max(limit, min(cap, 2 * limit))
+        if len(program) > limit:   # one vertex with more partners than fit: build the excess pixels first, so its padding still sees every input
+            program.remove(v)
+            excess = len(program) + 1 - limit
+            for i in range(0, excess, limit): yield program[i:min(i + limit, excess)]
+            program = program[excess:] + [v]
+        group.extend(program)
+    if group: yield group
+
+
 def translate_keys(ks, count=True):
     """Translate the shaders ks (pixel shaders first, then the vertex shaders their inputs pad) and write their result files"""
     for _phase in ([k for k in ks if STAGE_OF[k] != 'vs'], [k for k in ks if STAGE_OF[k] == 'vs']):
         if _phase and STAGE_OF[_phase[0]] == 'vs':   # the pixel shaders' inputs, from their results (this run's and earlier runs')
             stage('reading what the pixel shaders take from the vertex shaders')
             _need = set().union(*[PAIRS.get(k, ()) for k in _phase])
-            for k in keys:
-                if STAGE_OF[k] != 'vs' and k not in PS_INPUTS:
+            for k in _need:
+                if k in STAGE_OF and STAGE_OF[k] != 'vs' and k not in PS_INPUTS:
                     h = result_head(result_path(k))
                     if h and h['ps_inputs'] is not None: PS_INPUTS[k] = set(h['ps_inputs'])
-                    elif h and h.get('reused') and k in _need:   # kept from an older library: the inputs its base module reads, as finish() takes them
+                    elif h and h.get('reused'):   # kept from an older library: the inputs its base module reads, as finish() takes them
                         try: _r = read_result(k)[3]
                         except ResultCut:   # cut since the check: translated here, which gives its inputs (finish)
                             print(f'[RED] {result_path(k)} is cut short: translated again', flush=True)
@@ -1298,36 +1352,76 @@ def translate_keys(ks, count=True):
                             continue
                         _b = next(m for m in _r[1] if m[0] == VK['MOD_BASE'])
                         PS_INPUTS[k] = set(spv.Module(delta.spirv(stored_bytes(_b[2]), _b[3], zstd)).io(spv.SC_INPUT))
-        batches = [_phase[i:i + BATCH] for i in range(0, len(_phase), BATCH)]
+        batches = phase_batches(_phase, BATCH, PROCS)
         if not batches: continue
-        pool = pool_for(-(-len(ks) // BATCH))
+        pool = pool_for(len(batches))
         if pool: pool.run(batches, count); continue
         with cf.ThreadPoolExecutor(NJ) as ex:
             for _ in ex.map(lambda b: run_batch(b, count), batches): pass
 
 
-def read_all():
-    """(every shader's result, the keys whose result files are cut short)"""
-    _missing = [k for k in ORDER if not os.path.exists(result_path(k))]
-    if _missing: sys.exit(f'[RED] {len(_missing)} shaders have no result (the translator wrote neither a module nor a reason for them, from {_missing[0]}): run again')
-    rs, cut = [], []
-    stage(f'reading the translated shaders: 0 of {len(ORDER):,}')
-    for n, k in enumerate(ORDER, 1):
-        try: rs.append(read_result(k))
-        except ResultCut: cut.append(k)
-        stage(f'reading the translated shaders: {n:,} of {len(ORDER):,}', 0.5)
-    return rs, cut
+def read_results(ks, in_memory=False):
+    """The results by key. A result cut after the check at the start (#82) is translated again."""
+    rs = {}
+    for attempt in range(2):
+        cut, missing = [], []
+        stage(f'reading the translated shaders: 0 of {len(ks):,}')
+        for n, k in enumerate(ks, 1):
+            try: rs[k] = read_result(k, in_memory)
+            except FileNotFoundError: missing.append(k)
+            except ResultCut: cut.append(k)
+            stage(f'reading the translated shaders: {n:,} of {len(ks):,}', 0.5)
+        if missing: sys.exit(f'[RED] {len(missing)} shaders have no result (the translator wrote neither a module nor a reason for them, from {missing[0]}): run again')
+        if not cut: return rs
+        if attempt: sys.exit(f'[RED] {len(cut)} result files are still cut short after translating them again (from {result_path(cut[0])}): the storage does not keep whole files')
+        print(f'[RED] {len(cut)} result files are cut short (from {cut[0]}): translated again', flush=True)
+        for k in cut: os.unlink(result_path(k))
+        repair = open_packs(cut)
+        translate_keys(repair, False)
+        if in_memory: ks = repair
+
+
+def live_published(results, done, total):
+    n = sum(r[1] == 'ok' for r in results)
+    print(f"live: library with {n} shaders ({done} of this run's {total}) at {time.monotonic() - START:.1f} s", flush=True)
+
+
+def translate_live(ks, available):
+    """Publish completed groups from the stored modules in memory, each publish on a thread of its own while the next group translates: on the Thor a publish took as long as
+    the final write (1.3-1.4 s for a 12 MB layer, 2026-11-27) and groups 1.2-3.5 s, so the workers stood idle for half the run. One publish at a time (the library has one
+    temporary file), joined before the next and however the loop ends. The last group goes through the ordinary final write and check."""
+    pending = set(ks)
+    order = [k for k in (globals().get('VK_BUILD_ORDER') or loc) if k in pending]   # pick()'s order from shader_layer.run_build, or the map's order for a standalone build
+    fixed = os.environ.get('DMSH_VK_LIVE_GROUP')
+    limit = max(2, int(fixed or 2 * PROCS))
+    cap = 0 if fixed else 4 * limit   # (2 workers: groups of 4, 8, 16, 16, ...; on the Thor each publish took ~1.3 s of a small core, 6 a 24-shader run at a fixed 4)
+    done, pub = 0, None
+    def publish(rs, n):
+        try: write_library(rs); live_published(rs, n, len(ks))
+        except Exception as e: print(f'[RED] live: library not published ({type(e).__name__}: {e}); the run\'s end writes it', flush=True)
+    try:
+        for group in live_groups(order, STAGE_OF, PAIRS, limit, cap):
+            translate_keys(group)
+            available.update(read_results(group, in_memory=True))
+            done += len(group)
+            if done < len(ks):
+                if pub: pub.join()
+                pub = threading.Thread(target=publish, args=(list(available.values()), done), name='live-publish')
+                pub.start()
+    finally:
+        if pub: pub.join()
 
 
 try:   # the package descriptors are closed however the translation ends (the phone runs this in a long-lived interpreter)
-    if todo: translate_keys(open_packs(todo))
-    results, _cut = read_all()
-    if _cut:   # a result file cut after the check at the start (#82): translated again, not a stop
-        print(f'[RED] {len(_cut)} result files are cut short (from {_cut[0]}): translated again', flush=True)
-        for k in _cut: os.unlink(result_path(k))
-        translate_keys(open_packs(_cut), False)
-        results, _cut = read_all()
-        if _cut: sys.exit(f'[RED] {len(_cut)} result files are still cut short after translating them again (from {result_path(_cut[0])}): the storage does not keep whole files')
+    found = open_packs(todo) if todo else []
+    if LIVE:
+        heads.clear()   # the earlier results' reflections are now in available
+        translate_live(found, available)
+    else:
+        if found: translate_keys(found)
+        available = read_results(ORDER)
+    results = [available[k] for k in ORDER]   # the index, status, manifest and summary keep the ordinary build's order
+    del available
 finally:
     close_pool(); close_packs()
 shutil.rmtree(w, ignore_errors=True)
@@ -1346,6 +1440,7 @@ if not want:
     for n in os.listdir(out):
         if n == 'spv': shutil.rmtree(os.path.join(out, n))
 lib, size = write_library(results)
+if LIVE: live_published(results, len(found), len(found))
 if os.environ.get('DMSH_VK_LOOSE') == '1':
     os.makedirs(os.path.join(out, 'spv'), exist_ok=True)
     for key, st, _, r in results:
@@ -1355,8 +1450,9 @@ stage('writing the shader library\'s index')
 index = {k: r[0] for k, st, _, r in results if st == 'ok'}   # a shader kept from an older library has its stage and that library's version here, not its whole reflection
 for v in index.values():
     for b in v.get('bindings', ()): b['kind_num'] = KIND_NUM[b['kind']]
-json.dump({'chain': CHAIN, 'vk_chain': VKV, 'game': GAME.id, 'inputs': INPUTS, 'shaders': index}, open(os.path.join(out, 'index.json'), 'w'), separators=(',', ':'))
-json.dump([{'key': k, 'st': st, 'err': e} for k, st, e, _ in results], open(os.path.join(out, '_vk_build.json'), 'w'))
+# (json.dumps, then one write: json.dump to a file runs the pure-Python encoder, 0.66 s of a 2-shader layer run's 1.9 s on the Mac and seconds on the Thor's small cores; same bytes)
+with open(os.path.join(out, 'index.json'), 'w') as f: f.write(json.dumps({'chain': CHAIN, 'vk_chain': VKV, 'game': GAME.id, 'inputs': INPUTS, 'shaders': index}, separators=(',', ':')))
+with open(os.path.join(out, '_vk_build.json'), 'w') as f: f.write(json.dumps([{'key': k, 'st': st, 'err': e} for k, st, e, _ in results]))
 # The new library read back and every entry hashed: vk_delta.tsv beside it (what a Mac build gives the profile: vk_android_build.py --publish-delta), and with a manifest of this
 # version, each entry checked against it: a mismatch or a shader the manifest has and the library lacks is a [RED] line naming the key (the library is kept: it is what this
 # machine's tools made). A full build with a manifest checks the same, so a phone's full build is compared with the Mac's too

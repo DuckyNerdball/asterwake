@@ -12,6 +12,54 @@
 #include <errno.h>
 #ifdef __ANDROID__
 #include <jni.h>
+
+// run0 is entered from the service's Java worker. Its JNI environment is valid only on this thread.
+static _Thread_local JNIEnv *tool_env;
+
+static PyObject *start_oodle(PyObject *self, PyObject *args) {
+    const char *modules, *build;   // ASCII module names and v<version>/hex build IDs from the selected ExeFS
+    int log_fd;
+    if (!PyArg_ParseTuple(args, "ssi", &modules, &build, &log_fd)) return NULL;
+    JNIEnv *e = tool_env;
+    if (!e) return PyErr_Format(PyExc_RuntimeError, "the decoder requires a running Android split");
+    if ((*e)->PushLocalFrame(e, 5) < 0) {
+        (*e)->ExceptionClear(e);
+        return PyErr_NoMemory();
+    }
+    jclass service = (*e)->FindClass(e, "dev/nxnative/android/PackService");
+    jmethodID open = service ? (*e)->GetStaticMethodID(e, service, "openOodle", "(Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;") : NULL;
+    jstring names = open ? (*e)->NewStringUTF(e, modules) : NULL;
+    jstring stamp = names ? (*e)->NewStringUTF(e, build) : NULL;
+    jstring error = NULL;
+    if (stamp) {
+        // Startup waits for the remote listener. Pause can take the GIL and interrupt the worker meanwhile.
+        Py_BEGIN_ALLOW_THREADS
+        error = (*e)->CallStaticObjectMethod(e, service, open, names, stamp, (jint)log_fd);
+        Py_END_ALLOW_THREADS
+    }
+    PyObject *result = NULL;
+    if ((*e)->ExceptionCheck(e)) {
+        (*e)->ExceptionDescribe(e);
+        (*e)->ExceptionClear(e);
+        PyErr_SetString(PyExc_RuntimeError, "cannot start the archive decoder service (see logcat)");
+    } else if (error) {
+        const char *s = (*e)->GetStringUTFChars(e, error, NULL);
+        if (s) {
+            PyErr_SetString(PyExc_OSError, s);
+            (*e)->ReleaseStringUTFChars(e, error, s);
+        } else {
+            (*e)->ExceptionClear(e);
+            PyErr_NoMemory();
+        }
+    } else result = Py_NewRef(Py_None);
+    (*e)->PopLocalFrame(e, NULL);
+    return result;
+}
+
+static PyMethodDef tool_methods[] = {
+    {"start_oodle", start_oodle, METH_VARARGS, "Start the current split's decoder and wait for its listening socket."},
+    {NULL, NULL, 0, NULL}
+};
 #endif
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -99,6 +147,9 @@ int dm_pack_init(const char *home) {
         pthread_mutex_unlock(&lock); return -1;
     }
     PyObject *m = PyImport_AddModule("_dm_pack"), *d = m ? PyModule_GetDict(m) : NULL;
+#ifdef __ANDROID__
+    if (m && PyModule_AddFunctions(m, tool_methods) < 0) d = NULL;
+#endif
     PyObject *r = d ? PyRun_String(RUNNER, Py_file_input, d, d) : NULL;
     runner = r ? PyDict_GetItemString(d, "run") : NULL;
     Py_XINCREF(runner); Py_XDECREF(r);
@@ -200,7 +251,9 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_PackNative_run0(JNIEnv *e, jcla
     pin_fast_cores();   // again per tool: Android resets a process's mask when it changes foreground state
     int argc; char **argv = strings(e, args, &argc), **envv = strings(e, env, NULL);
     const char *t = (*e)->GetStringUTFChars(e, tool, NULL), *l = log ? (*e)->GetStringUTFChars(e, log, NULL) : NULL;
+    tool_env = e;
     int r = dm_pack_run(t, argc, argv, (const char *const *)envv, l);
+    tool_env = NULL;
     (*e)->ReleaseStringUTFChars(e, tool, t); if (l) (*e)->ReleaseStringUTFChars(e, log, l);
     unstrings(argv); unstrings(envv);
     return r;

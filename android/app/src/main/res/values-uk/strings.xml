@@ -82,12 +82,10 @@
     <string name="common_use_fast_cores">Використовувати швидкі ядра</string>
     <string name="common_users">Користувачі</string>
     <string name="home_a_command_from_another_app">Команду від іншого додатка проігноровано (Налаштування › Керування через ADB вимкнено)</string>
-    <string name="home_a_dump_folder_copied_into">Папка дампа (скопійована в додаток: для читання папки на її поточному місці потрібен доступ до всіх файлів)</string>
     <string name="home_a_shortcut_that_starts_this">Ярлик для швидкого запуску цієї гри</string>
     <string name="home_a_zip_or_a_pack">.zip-архів або папка паку</string>
     <string name="home_a_zip_or_a_save">.zip-архів або папка збережень</string>
     <string name="home_add_game">Додати гру</string>
-    <string name="home_add_game_your_dump_is">Додати гру: ваш дамп — це…</string>
     <string name="home_add_to_home_screen">Додати на головний екран</string>
     <string name="home_allow">Дозволити</string>
     <string name="home_allow_file_access">Надати доступ до файлів</string>
@@ -95,6 +93,8 @@
     <string name="home_banana_native">Banana Native</string>
     <string name="home_continue_preparing">Продовжити підготовку</string>
     <string name="home_copy_into_the_app">Скопіювати в додаток</string>
+    <string name="home_copy_its_dump_folder">Скопіювати папку дампа</string>
+    <string name="home_dump_file_needs_access">%1$s не є файлом .nup або .nsp. Щоб додати папку дампа, у якій він лежить, додатку потрібен доступ до всіх файлів. Увімкніть його, поверніться, і гру буде додано.</string>
     <string name="home_delete">Видалити</string>
     <string name="home_delete_the_copy">Видалити копію</string>
     <string name="home_delete_the_copy_2">Видалити копію?</string>
@@ -121,7 +121,7 @@
     <string name="home_pick_pack_folder">Обрати папку паку</string>
     <string name="home_pick_the_pack_folder_android">Оберіть папку паку (android-pack із файлом pack.tsv)</string>
     <string name="home_pick_your_dump_folder_with">Оберіть папку дампа (з base/ та updates/, якщо є)</string>
-    <string name="home_pick_your_game_s_nup">Оберіть файл .nup або .nsp вашої гри</string>
+    <string name="home_pick_your_game_s_nup">Оберіть файл .nup або .nsp вашої гри. Папка дампа: оберіть будь-який файл у ній</string>
     <string name="home_play_anyway">Усе одно грати</string>
     <string name="home_ported_from_eden_gpl_3">Портовано з Eden (GPL-3.0-or-later). Lossless.dll належить вам і ніколи не входить до складу додатка.</string>
     <string name="home_reading_the_game_files">Читання файлів гри…</string>
@@ -165,7 +165,7 @@
     <string name="settings_frame_generation">Генерація кадрів</string>
     <string name="settings_games_start_with_this_user">Ігри запускаються з цим користувачем</string>
     <string name="settings_graphics_self_test">Самоперевірка графіки</string>
-    <string name="settings_guides_what_every_setting_does">Посібники, опис кожного параметра, окрема сторінка для кожної гри (відкривається в браузері)</string>
+    <string name="settings_project_page_note">Випуски, новини та встановлення (відкриває браузер)</string>
     <string name="settings_hidden_a_game_with_resolution">Сховано: гра з вибором роздільної здатності показує лише свої варіанти</string>
     <string name="settings_installs_from_this_app_are">Встановлення з цього додатка заборонено: оновлення не встановлено</string>
     <string name="settings_keep_the_screen_on_while">Не вимикати екран під час підготовки</string>
@@ -208,7 +208,7 @@
     <string name="settings_update_backup_failed_message">Ці збереження не вдалося скопіювати. Ваші збереження не змінено.</string>
     <string name="settings_update_anyway">Все одно оновити</string>
     <string name="settings_up_to_date_on_stable">У вас актуальна версія на Stable (v%1$s). Дрібне виправлення v%2$s вийшло на каналі Hotfix.</string>
-    <string name="settings_player_wiki">Wiki для гравців</string>
+    <string name="settings_project_page">Asterwake на GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Видалення залишків і старих файлів; збереження ніколи не зачіпаються</string>
     <string name="settings_sample_games">Тестові плитки ігор</string>
     <string name="settings_select_a_user">Оберіть користувача</string>
@@ -225,7 +225,7 @@
     <string name="settings_theme">Тема</string>
     <string name="settings_this_launcher_cannot_pin_shortcuts">Цей лаунчер не підтримує закріплення ярликів.</string>
     <string name="settings_this_release_has_no_notes">Цей реліз не має приміток.</string>
-    <string name="settings_to_install_the_update_allow">Щоб встановити оновлення, дозвольте Banana Native встановлювати додатки («Встановлення невідомих додатків»), а потім поверніться.</string>
+    <string name="settings_to_install_the_update_allow">Щоб встановити оновлення, дозвольте Asterwake встановлювати додатки («Встановлення невідомих додатків»), а потім поверніться.</string>
     <string name="settings_ui_sounds">Звуки інтерфейсу</string>
     <string name="settings_update">Оновити</string>
     <string name="settings_updates">Оновлення</string>
@@ -312,6 +312,8 @@
     <string name="settings_building_shaders_label_note">Коли гра збирає відсутні шейдери під час гри, угорі екрана показується невеликий напівпрозорий лічильник. Якщо збірка чекає на охолодження телефона чи вищий заряд батареї, про це повідомляється завжди. Приховування напису не зупиняє збірку.</string>
     <string name="settings_startup_log">Показувати лог запуску</string>
     <string name="settings_startup_log_note">Показувати лог завантаження на чорному екрані, доки гра не намалює перший кадр. Збої все одно показуються, а лог завжди зберігається на диск.</string>
+    <string name="settings_debug_logs">Журнали налагодження</string>
+    <string name="settings_debug_logs_note">Записує всі групи журналу в журнал гри (DM_LOG=all), як у тестах. Важче: для тестування, не для гри. Діє з наступного запуску гри.</string>
     <string-array name="arr_layer_label">
         <item>Вимкнено</item>
         <item>Лише число</item>
@@ -454,9 +456,6 @@
     <string name="home_updates">Оновлення</string>
     <string name="settings_pick_another_sound">Обрати інший звук</string>
     <string name="settings_use_the_built_in_sounds">Використовувати вбудовані звуки</string>
-    <string name="home_a_folder_with_base_and">Папка (з base/ та updates/, якщо є)</string>
-    <string name="home_a_nup_file_or_an">Файл .nup або файл .nsp із NSP Box</string>
-    <string name="home_a_nup_or_nsp_file">Файл .nup або .nsp (використовується з місця зберігання)</string>
     <string name="home_allow_all_files_access">Надати доступ до всіх файлів</string>
     <string name="prepare_a_zip_file_made_by">Файл .zip (створений через «Експортувати пак…»)</string>
     <string name="prepare_a_pack_folder_with_pack">Папка паку (з pack.tsv та shaders/)</string>
@@ -534,7 +533,7 @@
     <string name="prepare_delete_the_prepared_pack">Видалити підготовлений пак?</string>
     <string name="prepare_delete_working_files_2">Видалити робочі файли?</string>
     <string name="prepare_delete">Видалити</string>
-    <string name="settings_about_games">Ігри в цьому додатку:%1$s\n\nНа основі nxnative від seedds. LSFG з Eden (GPL-3.0).</string>
+    <string name="settings_about_games">Ігри в цьому додатку:%1$s\n\nФорк Banana Native від moceure, що базується на nxnative від seedds. LSFG з Eden (GPL-3.0).</string>
     <string name="home_the_save_at">Збереження: %1$s</string>
     <string name="home_copied_into_the_app">Скопійовано в додаток: %1$s</string>
     <string name="home_game_now_uses">%1$s тепер використовує %2$s.</string>
@@ -560,7 +559,7 @@
     <string name="err_save_busy">Резервне копіювання або відновлення збереження %1$s ще триває: «Грати» чекає на завершення.</string>
     <string name="err_pack_busy">Експорт або імпорт паку %1$s ще триває: «Грати» чекає на завершення.</string>
     <string name="err_no_app_can_open">Жоден додаток не може відкрити %1$s</string>
-    <string name="settings_adb_control_warning">Поки цей параметр увімкнено, adb і будь-який інший додаток на цьому телефоні можуть додавати ігри, запускати підготовку та встановлювати чи обирати драйвер GPU через лаунчер Banana Native без вашого підтвердження. Драйвер GPU — це код, що виконується всередині гри. Вмикайте цю опцію лише на час роботи з adb, а потім вимикайте знову.</string>
+    <string name="settings_adb_control_warning">Поки цей параметр увімкнено, adb і будь-який інший додаток на цьому телефоні можуть додавати ігри, запускати підготовку та встановлювати чи обирати драйвер GPU через лаунчер Asterwake без вашого підтвердження. Драйвер GPU — це код, що виконується всередині гри. Вмикайте цю опцію лише на час роботи з adb, а потім вимикайте знову.</string>
     <string name="home_pick_dump_folder_again">Знову оберіть папку дампа для %1$s</string>
     <string name="err_no_game_in_folder">%1$s не містить main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ або exefs/), файлу .nup чи папки гри всередині. Оберіть власну папку гри, її файл .nup або папку, у якій зберігаються ваші ігри.</string>
     <string name="err_nup_rename">%1$s: перейменуйте файл так, щоб його назва закінчувалася на \".nup\" або \".nsp\" (малими літерами); гра та інструменти читають лише таку назву.</string>
@@ -675,7 +674,7 @@
     <string name="game_no_zip_assets">%1$s: у релізах немає .zip-файлів</string>
     <string name="game_not_installed_reason">Не встановлено: %1$s</string>
     <string name="game_installed_and_picked">Встановлено та обрано %1$s</string>
-    <string name="settings_banana_native_version">Banana Native %1$s</string>
+    <string name="settings_banana_native_version">Asterwake %1$s</string>
     <string name="settings_version_is_available">Доступна версія %1$s</string>
     <string name="settings_you_have_install_over">У вас встановлено %1$s. Встановіть поверх: збереження, паки та налаштування залишаться.</string>
     <string name="settings_apk_size_from">%1$s · %2$s · джерело: %3$s</string>
@@ -1144,11 +1143,30 @@
     <string name="prepare_simulated">" (симуляція)"</string>
     <string name="prepare_starting">Запуск…</string>
     <string name="prepare_name_is_ready_title">%1$s готова до гри</string>
-    <string name="prepare_open_and_tap_play">Відкрийте Banana Native та натисніть «Грати».</string>
+    <string name="prepare_open_and_tap_play">Відкрийте Asterwake та натисніть «Грати».</string>
     <string name="prepare_waiting_name">Очікування: %1$s</string>
     <string name="prepare_could_not_prepare_name">Не вдалося підготувати %1$s</string>
     <string name="prepare_paused_name">На паузі: %1$s</string>
     <string name="prepare_step_n_of_m_pct">Крок %1$d із %2$d · %3$d %%</string>
+    <string name="prepare_progress_step">крок %1$d із %2$d</string>
+    <string name="prepare_progress_archive">%1$s (%2$s із %3$s архівів)</string>
+    <string name="prepare_progress_gb">%1$s із %2$s ГБ</string>
+    <string name="prepare_progress_mb">%1$s із %2$s МБ</string>
+    <string name="prepare_progress_files">%1$s із %2$s файлів</string>
+    <string name="prepare_progress_tasks">%1$s із %2$s завдань</string>
+    <string name="prepare_progress_percent">%1$d %%</string>
+    <string name="prepare_progress_copy_library">Копіювання бібліотеки шейдерів</string>
+    <string name="prepare_progress_seconds">%1$s с</string>
+    <string name="prepare_progress_minutes">%1$s хв</string>
+    <string name="prepare_progress_hours">%1$s год %2$s хв</string>
+    <string name="prepare_progress_time_left">залишилося близько %1$s</string>
+    <string name="prepare_rewrite_load">Завантаження коду</string>
+    <string name="prepare_rewrite_registers">Коригування використання регістрів</string>
+    <string name="prepare_rewrite_scan">Перегляд інструкцій</string>
+    <string name="prepare_rewrite_functions">Аналіз функцій</string>
+    <string name="prepare_rewrite_sites">Пошук місць для змін</string>
+    <string name="prepare_rewrite_spin">Перевірка циклів очікування</string>
+    <string name="prepare_rewrite_write">Запис зміненого коду</string>
     <string name="prepare_no_shaders_yet">Ця гра ще не має шейдерів для цієї версії додатка. Вона запуститься зараз і збиратиме потрібні шейдери під час гри, тож під час першого показу сцена може виглядати неповною.</string>
     <string name="prepare_build_all_makes_set">«Зібрати всі» на сторінці гри створить повний набір зараз.</string>
     <string name="prepare_import_library_makes_set">«Імпортувати бібліотеку» на сторінці гри приймає бібліотеку, зібрану на комп\'ютері.</string>
@@ -1161,7 +1179,7 @@
     <string name="prepare_copying_progress">Копіювання %1$s: %2$s із %3$s ГіБ (%4$d %%)\n%5$s\n\nНе закривайте додаток. Копія зберігається у власному сховищі додатка, тому доступ до всіх файлів не потрібен.</string>
     <string name="game_turnip_slow_note">На драйверах Turnip ця гра працює повільно (низька продуктивність). Драйвер Qualcomm, наприклад 891.14, або системний працюють швидше.</string>
     <string name="game_aspect_native_laid_out">" (нативне: камери та меню зверстано під %1$s)"</string>
-    <string name="game_hold60_text">Вимкнено: гра знижує частоту до 30 fps, коли не може втримати 60, як на консолі. Увімкнено: гра завжди працює в режимі 60 fps, а Banana Native не затримує кадри, тому частота ніколи не падає до 30; плавність менш рівномірна, а гра трохи сповільнюється, коли FPS нижчий за 60. Працює лише з обмеженням 60 fps</string>
+    <string name="game_hold60_text">Вимкнено: гра знижує частоту до 30 fps, коли не може втримати 60, як на консолі. Увімкнено: гра завжди працює в режимі 60 fps, а Asterwake не затримує кадри, тому частота ніколи не падає до 30; плавність менш рівномірна, а гра трохи сповільнюється, коли FPS нижчий за 60. Працює лише з обмеженням 60 fps</string>
     <string name="game_present_only_note">Експериментально для цієї гри: обмеження лімітує лише частоту виведення зображення на екран, а не саму гру. Можливі баги (наприклад, сповільнення або прискорення гри).</string>
     <string name="prepare_save_default_earlier">" (за замовчуванням: ваше збереження з попередньої версії поруч із грою. Під час наступного запуску гри воно скопіюється у сховище додатка, %1$s, і використовуватиметься звідти; ця папка ніколи не змінюється)"</string>
     <string name="prepare_save_default_in_app_copied">" (за замовчуванням: у сховищі додатка; скопійовано з %1$s, яку залишено без змін)."</string>
@@ -1429,7 +1447,6 @@
     <string name="building_pipelines">Створення конвеєрів · %1$s</string>
     <string name="building_libraries">Створення бібліотек шейдерів · %1$s</string>
     <string name="compiling_shaders">Компіляція шейдерів · %1$s</string>
-    <string name="prepare_generated_ready">Підготовлено · сумісність не перевірено</string>
     <string name="prepare_generated_split_missing">Ця збірка потребує повного сканування шейдерів. Підготуйте її з імпортованого дампа.</string>
     <string name="prepare_gpu">Підготовка GPU</string>
     <string name="prepare_gpu_handoff">Запуск гри · очікування на звільнення кешу GPU</string>

@@ -2,6 +2,13 @@
 
 ## Build tools
 
+### Android refuses an unlisted Switch game before startup
+
+- **Symptom:** Add game says the app does not include an AArch64 Switch title. A generated pack for the same title reaches the native error `invalid selected title ID`.
+- **Cause:** the launcher, on-device survey and native generic profile reader each admitted only `0400` program IDs.
+- **Fix:** all three admit `0100` and `0400`. Discovery checks the selected NPDM and NSO identities before registration. A generated Switch pack needs a complete prepared shader library for its build.
+- **Found on:** the synthetic Switch fixtures in `dm/tools/tests/test_android_discovery.py`, `GameListJvmTest` and `t_generic_profile.c`.
+
 ### Homebrew .NET is on PATH but apphosts cannot find the runtime
 
 - **Symptom:** the shader translator (a standalone .NET apphost) stops with exit code 131 and `.NET location: Not found`, even though `dotnet` is on `PATH`.

@@ -1,7 +1,6 @@
 package dev.nxnative.android;
 
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 /**
  * The launcher's words for a game whose pack lacks this APK's shader library and has none it can play on (android/SHADERS.md "Launcher states for shaders"): why the
@@ -12,10 +11,8 @@ import java.util.regex.Pattern;
 final class ShaderState {
     private ShaderState() {}
 
-    /** Why the shader layer does not build a game's shaders while it plays: it does (NONE), not a Switch 2 title, the player's switch, a line of the game's own, or no folder to build in */
-    enum Off { NONE, NOT_SWITCH2, SWITCH, ENV, UNWRITABLE }
-
-    private static final Pattern ENV_OFF = Pattern.compile("(^|[\\s;,])DM_VK_LAYER\\s*=\\s*0\\s*($|[\\s;,])");
+    /** Why the shader layer does not build a game's shaders while it plays: it does (NONE), an unsupported platform, the player's switch, a line of the game's own, or no folder to build in */
+    enum Off { NONE, PLATFORM, SWITCH, ENV, UNWRITABLE }
 
     /**
      * titleId: the game's; switchOn: Game settings › Shaders while playing (Prefs.layerBuild); ownEnv: the game's own lines (Prefs.gameEnv, without what layerEnv adds);
@@ -23,9 +20,9 @@ final class ShaderState {
      * the line, the folder
      */
     static Off layerOff(String titleId, boolean switchOn, String ownEnv, boolean writable) {
-        if (titleId == null || !titleId.startsWith("0400")) return Off.NOT_SWITCH2;
+        if (!ShaderLibs.layerCovers(titleId, null)) return Off.PLATFORM;
         if (!switchOn) return Off.SWITCH;
-        if (ownEnv != null && ENV_OFF.matcher(ownEnv).find()) return Off.ENV;
+        if (!ShaderLibs.layerCovers(titleId, ownEnv)) return Off.ENV;
         if (!writable) return Off.UNWRITABLE;
         return Off.NONE;
     }

@@ -22,7 +22,7 @@ def vk_functions(res):
     src = (TOOLS / 'vk_android_build.py').read_text()
     keep = [n for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in NAMES
             or isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'RESULT_MAGIC' for t in n.targets)]
-    ns = {'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'vk0', 'INPUTS': 'in0', 'RAW': False, 'VAL_ID': 'val0',
+    ns = {'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'tools0', 'VKV': 'vk0', 'INPUTS': 'in0', 'RAW': False, 'VAL_ID': 'val0',
           'STAGE_OF': {}, 'VK': {'CODEC_ZSTD': 1}, 'zstd': None}
     exec(compile(ast.Module(body=keep, type_ignores=[]), 'vk_android_build.py', 'exec'), ns)
     return ns
@@ -67,10 +67,16 @@ class Results(unittest.TestCase):
         with open(p, 'ab') as f: f.write(b'\0' * 16)
         self.assertEqual(self.ns['result_file'](str(p)), (None, True))
 
-    def test_stale_is_not_cut(self):   # another build's result: rebuilt, but not reported as cut
+    def test_stale_is_not_cut(self):   # another library version's result: rebuilt, but not reported as cut
         p = self.write('00000000000000ee')
-        self.ns['TOOLS'] = 'vk1'
+        self.ns['VKV'] = 'vk1'
         self.assertEqual(self.ns['result_file'](str(p)), (None, False))
+
+    def test_same_version_other_tools_kept(self):   # tools vk_android_same.tsv maps to the same version: the result is still valid (a phone's layer is not rebuilt)
+        p = self.write('00000000000000ec')
+        self.ns['TOOLS'] = 'tools1'
+        h, cut = self.ns['result_file'](str(p))
+        self.assertEqual((h['key'], cut), ('00000000000000ec', False))
 
     def test_failure_without_modules(self):
         self.ns['STAGE_OF']['00000000000000ff'] = 'vs'

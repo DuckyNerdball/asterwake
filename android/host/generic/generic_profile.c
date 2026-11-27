@@ -94,7 +94,9 @@ static const char *parse(struct generic_profile *p, char *data, const char *titl
             if (strcmp(value, "1")) return "game.tsv is not a generated profile";
             break;
         case GRAPHICS:
-            if (strcmp(value, "nvn")) return "this generated profile requires another graphics interface";
+            // The split can discover NVN while the surveyed renderer is still unknown.
+            if (strcmp(value, "nvn") && !(getenv("DM_OODLE_SERVE") && !strcmp(value, "unknown")))
+                return "this generated profile requires another graphics interface";
             break;
         case OPMODE:
             if (strcmp(value, "console") && strcmp(value, "handheld")) return "invalid operation mode in game.tsv";
@@ -124,7 +126,7 @@ static const char *parse(struct generic_profile *p, char *data, const char *titl
 
 const char *generic_profile_read(struct generic_profile *out, const char *path,
                                  const char *title, const char *pack_modules, const char *pack_build) {
-    if (strlen(title) != 16 || strncmp(title, "0400", 4) || strspn(title, "0123456789ABCDEF") != 16)
+    if (strlen(title) != 16 || (strncmp(title, "0100", 4) && strncmp(title, "0400", 4)) || strspn(title, "0123456789ABCDEF") != 16)
         return "invalid selected title ID";
     FILE *f = fopen(path, "rb");
     if (!f) return "the pack is missing its generated game.tsv";

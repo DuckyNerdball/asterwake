@@ -14,20 +14,21 @@
 #define IDS "main=" MAIN "\tsubsdk8=" SUB "\tsdk=" SDK
 #define BUILD "v65536\t" IDS
 
+static const char *title = TITLE;
 static const char *path;
 static struct generic_profile p;
 
 static void fixture(const char *mods, const char *reserve, const char *pool, const char *sys, const char *extra) {
     FILE *f = fopen(path, "wb");
     assert(f);
-    fprintf(f, "provisional\t1\ngraphics\tnvn\ntitle_id\t" TITLE "\nprogram_id\t" TITLE "\n"
+    fprintf(f, "provisional\t1\ngraphics\tnvn\ntitle_id\t%s\nprogram_id\t%s\n"
                "build\tv65536\t1.2.0\t" IDS "\r\nmodules\t%s\n"
                "mem_reserve\t%s\nmem_alias\t0x1000000000\nmem_stack\t0x10000000\n"
-               "app_pool\t%s\nsys_resource\t%s\n%s", mods, reserve, pool, sys, extra);
+               "app_pool\t%s\nsys_resource\t%s\n%s", title, title, mods, reserve, pool, sys, extra);
     assert(!fclose(f));
 }
 
-static const char *read_profile(void) { return generic_profile_read(&p, path, TITLE, MODS, BUILD); }
+static const char *read_profile(void) { return generic_profile_read(&p, path, title, MODS, BUILD); }
 
 int main(void) {
     char name[] = "/tmp/nxprofile_XXXXXX";
@@ -70,6 +71,13 @@ int main(void) {
         assert(generic_profile_read(&p, path, TITLE, bad[i], BUILD));
     }
     assert(p.used == 83886080 && !p.console); // failed loads preserve the prior configuration
+    title = "0100ABCD12340000";
+    fixture(MODS, reserve, "0xCD500000", "0", "");
+    assert(!read_profile() && p.program_id == UINT64_C(0x0100ABCD12340000) && p.pool == UINT64_C(0xCD500000));
+    title = "0200ABCD12340000";
+    fixture(MODS, reserve, pool, "0", "");
+    assert(read_profile());
+    title = TITLE;
     unlink(path);
     assert(read_profile());
     puts("t_generic_profile: ok");

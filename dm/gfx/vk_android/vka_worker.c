@@ -48,6 +48,10 @@ enum { NJOB = 256 };
 static job_t g_q[NJOB]; static uint64_t g_qin, g_qout, g_pres_in, g_pres_out;   // jobs queued / done; presents queued / done
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
 static int g_on = -1, g_frames = 1, g_up;
+// Program key tables the game's thread replaced or finalized (hle_nvn.c pk_publish, mtl_prog_retire): a job queued before may still read one (vka_prog_shaders), so each is freed
+// once the worker has done every job queued when it was retired (g_qout >= after). A list, not jobs: a burst of rebinds takes no queue room, so the game never waits for it
+typedef struct retired { struct retired *next; uint64_t after; void *keys; } retired;
+static retired *g_retired;   // (g_mu)
 // The submission being gathered on the game's thread (the host submits under its own lock: one at a time)
 static job_t g_cur; static int g_cur_cap, g_in_sub; static uint64_t g_pend_serial; static int g_pend_origin;
 
@@ -349,10 +353,23 @@ static void *worker_main(void *arg) {
             if (qon) qs_stats(j.ticket); }
         pthread_mutex_lock(&g_mu);
         g_qout++; if (j.kind == J_PRESENT) g_pres_out++;
+        retired *gone = NULL;
+        for (retired **pp = &g_retired; *pp;) { retired *r = *pp; if (r->after <= g_qout) { *pp = r->next; r->next = gone; gone = r; } else pp = &r->next; }
         pthread_cond_broadcast(&g_cv);
         pthread_mutex_unlock(&g_mu);
+        while (gone) { retired *n = gone->next; free(gone->keys); free(gone); gone = n; }
     }
     return NULL;
+}
+void mtl_prog_retire(void *keys) {
+    if (!keys) return;
+    retired *r = malloc(sizeof *r);
+    pthread_mutex_lock(&g_mu);
+    int now = g_qout == g_qin;   // nothing queued (or no worker, DM_VK_WORKER=0: replayed inline on the submitting thread): no job can still read it
+    if (!now && r) { r->keys = keys; r->after = g_qin; r->next = g_retired; g_retired = r; }
+    pthread_mutex_unlock(&g_mu);
+    if (now) { free(keys); free(r); }
+    // ponytail: with no memory for the 24-byte entry the table is leaked, not freed under a reader
 }
 static int up(void) {
     if (!vka_worker_on()) return 0;

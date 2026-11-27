@@ -365,7 +365,9 @@ final class Pack {
      */
     static String playableIdOf(File game) throws IOException {
         String id = titleIdOf(game);
-        if (Profile.of(id) != null) return id;
+        // A registered generic Switch base must not displace a named Switch 2 Edition in another dump.
+        Profile base = Profile.of(id);
+        if (base != null && (!base.generated || Profile.switch2(id))) return id;
         for (Profile p : Profile.otherPrograms(id)) {
             File d = DumpLayout.programDir(game, Profile.program(p.titleId));
             File npdm = d == null ? null : new File(d, "exefs/main.npdm");

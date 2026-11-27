@@ -340,13 +340,29 @@ final class Ui {
         @Override public boolean requestChildRectangleOnScreen(View child, android.graphics.Rect r, boolean immediate) { return false; }
     }
 
+    /**
+     * A page's scroll whose bottom the hint bar (HintBar) covers: a row the controller's focus moves to stops room px above the bottom edge, not under the bar
+     * (ScrollView only keeps it inside its own edges). The column needs at least room of padding under its last row for the last one to get there
+     */
+    static class PadScroll extends ScrollView {
+        int room;
+        PadScroll(Context c) { super(c); }
+        @Override protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect r) {
+            int d = super.computeScrollDeltaToGetChildRectOnScreen(r);
+            if (getChildCount() == 0) return d;
+            int y = getScrollY() + d, under = r.bottom - (y + getHeight() - room);
+            int max = Math.max(0, getChildAt(0).getHeight() - (getHeight() - getPaddingTop() - getPaddingBottom()));
+            return under <= 0 ? d : d + Math.max(0, Math.min(under, max - y));
+        }
+    }
+
     static LinearLayout page(Activity a, FrameLayout frame, int maxWidthDp, boolean barBelow, boolean fixed) {
         // Edge to edge on every Android: from Android 15 targetSdk 35 makes it so, but before it the window keeps its content clear of the bars itself and
         // consumes the insets, so the listener below never ran and the column had no gutter and no width limit (cards from edge to edge on Android 13)
         a.getWindow().setDecorFitsSystemWindows(false);
         View scrim = new View(a);
         scrim.setBackgroundColor((col(a, R.color.bn_bg) & 0x00FFFFFF) | 0xEE000000);
-        ScrollView scroll = fixed ? new FixedScroll(a) : new ScrollView(a);
+        ScrollView scroll = fixed ? new FixedScroll(a) : new PadScroll(a);
         scroll.setFillViewport(true);
         if (fixed) scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipToPadding(false);
@@ -361,7 +377,8 @@ final class Ui {
             int w = a.getResources().getDisplayMetrics().widthPixels;
             int gutter = dp(a, a.getResources().getConfiguration().screenWidthDp < 360 ? 16 : 20);
             int side = Math.max(gutter, (w - i.left - i.right - dp(a, maxWidthDp)) / 2);
-            v.setPadding(side + i.left, i.top + dp(a, 8), side + i.right, barBelow ? dp(a, 16) : i.bottom + dp(a, fixed ? 2 : 24));   // the fixed pages end right above the navigation bar
+            v.setPadding(side + i.left, i.top + dp(a, 8), side + i.right, barBelow ? dp(a, 16) : i.bottom + dp(a, fixed ? 2 : HintBar.ROOM_DP + 4));   // the fixed pages end right above the navigation bar
+            if (v instanceof PadScroll) ((PadScroll) v).room = barBelow ? 0 : i.bottom + dp(a, HintBar.ROOM_DP);
             scrim.getLayoutParams().height = i.top;
             scrim.requestLayout();
             return in;
@@ -457,6 +474,16 @@ final class Ui {
     }
 
     /**
+     * One line that ends in an ellipsis, for a centred label that takes the focus. Not setSingleLine: that scrolls the text sideways (a centred single line sits half
+     * a million pixels to the right and the view's scrollX follows it), and Android draws a view's foreground without taking the scroll off, so the controller's
+     * focus frame (PadFocus.frame) landed off screen: Play, Reset to defaults and every other button showed no focus
+     */
+    static void centredLine(TextView t) {
+        t.setMaxLines(1);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+    }
+
+    /**
      * A button: 48 dp high, 14 dp corners, one line (labels are kept short; the button grows to fit its label, and a half-width one ellipsizes rather than wraps).
      * PRIMARY banana yellow, TONAL the soft tint, SOFT an outline, DANGER red-orange on its tint, QUIET text only in the accent. Disabled ones fade
      */
@@ -476,8 +503,7 @@ final class Ui {
         b.setMinimumHeight(dp(c, 48));
         int h = dp(c, k == Kind.QUIET ? 12 : 18);
         b.setPadding(h, 0, h, 0);
-        b.setSingleLine(true);
-        b.setEllipsize(TextUtils.TruncateAt.END);
+        centredLine(b);
         b.setGravity(Gravity.CENTER);
         b.setIncludeFontPadding(false);
         b.setTextColor(col(c, textColor(k)));
@@ -725,8 +751,7 @@ final class Ui {
                 int i = k;
                 TextView t = text(c, labels[k], 14, R.color.bn_text, 700);
                 t.setGravity(Gravity.CENTER);
-                t.setSingleLine(true);
-                t.setEllipsize(TextUtils.TruncateAt.END);
+                centredLine(t);
                 t.setMinHeight(dp(c, 40));
                 t.setPadding(dp(c, 10), 0, dp(c, 10), 0);
                 t.setClickable(true);

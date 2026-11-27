@@ -53,10 +53,13 @@ final class Native {
         return profile.buildKey;
     }
 
-    private static native String configureGeneric(String profilePath, String titleId, String modules, String build);
+    static native String configureGeneric(String profilePath, String titleId, String modules, String build);
 
     /** Starts nxhost_main(args) on a thread with an 8 MB stack after setting env (KEY=VALUE) and sending stdout / stderr to logPath. 0 = started. */
     static native int start(String[] args, String[] env, String logPath, String cwd);
+
+    /** The tool service has already connected fds 0/1 and set the host environment. */
+    static native int startDecoder(String[] args);
 
     /** A launcher line in the host's log. */
     static native void note(String line);

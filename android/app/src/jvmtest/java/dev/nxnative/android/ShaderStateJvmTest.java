@@ -5,7 +5,7 @@ import java.io.File;
 /**
  * The launcher's shader states on the JVM (ShaderState, ShaderLibs.layerWritable, ShaderLibs.importProblem), driven by dm/tools/tests/test_android_shader_state.py. Commands, one per run:
  * <pre>
- * off &lt;title ID&gt; &lt;switch 0|1&gt; &lt;env|-&gt; &lt;writable 0|1&gt;                 → "off &lt;NONE|NOT_SWITCH2|SWITCH|ENV|UNWRITABLE&gt;" (ShaderState.layerOff)
+ * off &lt;title ID&gt; &lt;switch 0|1&gt; &lt;env|-&gt; &lt;writable 0|1&gt;                 → "off &lt;NONE|PLATFORM|SWITCH|ENV|UNWRITABLE&gt;" (ShaderState.layerOff)
  * needed &lt;off&gt; &lt;other inputs 0|1&gt; &lt;dump 0|1&gt; &lt;delta&gt; &lt;total&gt;          → the "Shaders needed" text (ShaderState.neededText; minutes "about 9-40 minutes")
  * ondemand &lt;dump 0|1&gt;                                                → the on-demand row's text, then a tab and the note (ShaderState.onDemandText, onDemandNote)
  * writable &lt;pack&gt; &lt;temp|-&gt;                                          → "writable true|false" (ShaderLibs.layerWritable)

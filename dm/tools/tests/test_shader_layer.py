@@ -4,19 +4,23 @@ their keys, a bad file is a problem (removed once it is old enough), the tempora
 game's manifest is left out; a run takes the requests in the order asked, programs whole, at most a batch of new ones; lib/v-<V>/built.tsv records each key's status and tools
 version, one file per version; the last run's results (also of a run that was killed) are carried over to the new request tables' digest unless a vertex shader's pairs changed;
 the quota, which counts only this version's folder and the requests, stops a build."""
+import ast
+import hashlib
 import json
 import os
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/gfx/tools')); sys.path.insert(0, str(REPO / 'dm/games'))
-import shader_layer as L   # noqa: E402
-
 GAME = '0400A3A01EE4C000'
+with patch.dict(os.environ, DM_GAME=GAME):
+    import shader_layer as L   # shader_split reads the profile on import
 
 
 def nvn2(stage_byte, seed):
@@ -58,6 +62,44 @@ class Layer(unittest.TestCase):
         self.assertTrue((prof / 'game.tsv').is_file()); self.assertFalse((prof / 'vk_delta.tsv').exists()); self.assertFalse((prof / 'shader_seen.tsv').exists())
         self.assertIn(f'{a}\t{a}', (prof / 'shader_pairs.tsv').read_text())
         self.assertGreater(len((prof / 'shader_pairs.tsv').read_text().splitlines()), 17000)   # the game's own pairs stay
+
+    def test_maxwell_requests(self):
+        profile = self.d / '0100000000010000'
+        profile.mkdir()
+        (profile / 'game.tsv').write_text('shader_key_skip\t0x770+4\n')
+        game = L.G.Game(profile)
+        stages = []
+        for size, magic, sph in ((0x848, 0x12345678, 0x61), (0x880, 0x12345678, 5 << 10),
+                                 (0x850, 0x12345679, 0), (0x838, 0, 0)):
+            ctl, code = bytearray(size), bytearray(0x120)
+            struct.pack_into('<2I', ctl, 0, 0x98761234, 1)
+            struct.pack_into('<I', ctl, 0x20, 0x88c if size == 0x880 else size)
+            struct.pack_into('<2I', ctl, 0x700, 0x100, len(code))
+            ctl[0x770:0x774] = b'abcd'
+            ctl[0x56] = 7    # this byte has no NVN2 stage meaning here
+            struct.pack_into('<I', code, 0, magic)
+            if magic == 0x12345678: struct.pack_into('<I', code, 0x30, sph)
+            else: struct.pack_into('<4I', ctl, 0x748, 8, 4, 2, 17)
+            key = hashlib.sha256(ctl[:0x770] + bytes(4) + ctl[0x774:] + code).hexdigest()[:16]
+            (self.req / f'{key}.ctl').write_bytes(ctl)
+            (self.req / f'{key}.code').write_bytes(code)
+            stages.append((key, bytes(ctl), bytes(code)))
+        vs, ps, cs, bare = (s[0] for s in stages)
+        (self.req / 'pairs.tsv').write_text(f'{vs}\t{ps}\n')
+        source_facts = f'{cs}\t{{"img":{{"0":"2D"}},"shared":64}}\n'
+        game.table('shader_facts.tsv').write_text(source_facts)
+        requests, bad, pairs = L.read_requests(self.req, game)
+        self.assertEqual(bad, [])
+        self.assertEqual(pairs, [(vs, ps)])
+        self.assertEqual([requests[k][2] for k, _, _ in stages], ['vs', 'ps', 'cs', 'cs'])
+        pkg, profiles = L.make_inputs(game, requests, pairs, self.d / 'work')
+        for key, ctl, code in stages:
+            rec = L.S.package_record(ctl, code)
+            self.assertIn(bytes(rec), (pkg / f'{requests[key][2]}_req.bin').read_bytes())
+        facts = dict(l.split('\t') for l in (profiles / game.id / 'shader_facts.tsv').read_text().splitlines())
+        self.assertEqual(json.loads(facts[bare]), {'local': [8, 4, 2], 'shared': 32})
+        self.assertEqual(json.loads(facts[cs]), {'local': [8, 4, 2], 'shared': 64, 'img': {'0': '2D'}})
+        self.assertEqual(game.table('shader_facts.tsv').read_text(), source_facts)
 
     def test_built_tsv(self):
         a = self.put(5, 1); b = self.put(5, 3)
@@ -103,6 +145,9 @@ class Layer(unittest.TestCase):
         self.assertEqual(L.pick(reqs, pairs, built, 'v1', batch=3), ['k1', 'k2', 'k5', 'k4'])   # k3 failed with this version: left out; k4 with an older one: tried again
         self.assertEqual(L.pick(reqs, pairs, built, 'v1'), ['k1', 'k2', 'k5', 'k4', 'k6'])   # the default batch is at least BATCH_MIN
         self.assertTrue(L.settled(('fail', 'v1'), 'v1')); self.assertFalse(L.settled(('fail', ''), 'v1')); self.assertTrue(L.settled(('ok', 'v0'), 'v1'))
+        stages = {k: (b'', b'', st) for k, st in zip(('k1', 'k2', 'k3', 'k4', 'k5', 'k6'), ('vs', 'ps', 'ps', 'vs', 'vs', 'cs'))}
+        self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=1), ['k1', 'k6'])   # a compute shader asked last still goes first
+        self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=3), ['k1', 'k6', 'k2', 'k5'])   # then the order asked, programs whole
 
     def test_carry_results(self):
         res = self.d / 'res'; res.mkdir()
@@ -147,7 +192,7 @@ class Layer(unittest.TestCase):
         def head(k):
             f = vdir / 'results' / f'{k}.r'; d = f.read_bytes(); return json.loads(d[12:12 + struct.unpack_from('<I', d, 8)[0]])
         def fake_build(killed):
-            def run(pkg, lib, env):
+            def run(pkg, lib, env, order):
                 st = json.loads((vdir / L.STATE).read_text())   # saved before the build: the digest this run writes its results with
                 seen.append(st['layer'])
                 (vdir / 'results').mkdir(parents=True, exist_ok=True)
@@ -184,7 +229,7 @@ class Layer(unittest.TestCase):
         self.req = root / 'req'; self.req.mkdir()
         keys = [self.put(5, i) for i in range(1, 6)]
         seen = []
-        def run(pkg, lib, env):
+        def run(pkg, lib, env, order):
             seen.append((env.get('DMSH_VK_BATCH'), len((Path(env['DM_GAMES_DIR']) / GAME / 'shader_map.tsv').read_text().splitlines()) - 1))
             return 1   # (no built.tsv, no verify record: only what the run was given counts here)
         orig = (L.run_build, L.kept_keys)
@@ -204,11 +249,62 @@ class Layer(unittest.TestCase):
         tool = L.HERE / 'vk_android_build.py'
         calls = []
         orig = L.runpy.run_path
-        L.runpy.run_path = lambda path, run_name=None: (calls.append((path, list(L.sys.argv), L.os.environ.get('DM_GAME'))), L.sys.exit(3))
-        try: rc = L.run_build('/p', '/l', {'DM_GAME': 'X'})
+        prev = os.environ.get('DMSH_VK_LIVE')
+        def run(path, run_name, init_globals):
+            calls.append((path, list(L.sys.argv), os.environ['DM_GAME'], os.environ['DMSH_VK_LIVE'], init_globals['VK_BUILD_ORDER']))
+            sys.exit(3)
+        L.runpy.run_path = run
+        try: rc = L.run_build('/p', '/l', {'DM_GAME': 'X', 'DMSH_VK_LIVE': '1'}, ['b', 'a'])
         finally: L.runpy.run_path = orig
-        self.assertEqual(rc, 3); self.assertEqual(calls, [(str(tool), [str(tool), '--target', 'vulkan', '/p', '/l'], 'X')])
+        self.assertEqual(rc, 3); self.assertEqual(calls, [(str(tool), [str(tool), '--target', 'vulkan', '/p', '/l'], 'X', '1', ['b', 'a'])])
+        self.assertEqual(os.environ.get('DMSH_VK_LIVE'), prev)
         self.assertNotEqual(L.os.environ.get('DM_GAME'), 'X')   # the environment is put back
+
+
+class LiveBuild(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tool = L.HERE / 'vk_android_build.py'   # a build script: take the scheduling functions by name, as test_vk_android_workers does
+        body = [n for n in ast.parse(tool.read_text()).body if isinstance(n, ast.FunctionDef) and n.name in ('live_groups', 'phase_batches', 'translate_live')]
+        cls.vk = {}
+        exec(compile(ast.Module(body=body, type_ignores=[]), str(tool), 'exec'), cls.vk)
+
+    def test_groups(self):
+        order = 'ps1 cs1 vs1 ms1 vs2 ps2 ts1 ps3 ps4 cs2'.split()
+        stages = {k: k[:2] for k in order}
+        pairs = {'vs1': {'ps1', 'ps2', 'cached'}, 'vs2': {'ps2', 'ps3'}}
+        groups = self.vk['live_groups']
+        self.assertEqual(list(groups(order, stages, pairs, 3)), [
+            ['ps1', 'vs1', 'ps2'], ['cs1', 'ms1'], ['vs2', 'ps3', 'ts1'], ['ps4', 'cs2']])
+        # More pixels than one group can hold: the vertex is published with the last pixel, after its other inputs exist.
+        self.assertEqual(list(groups(['vs1', 'ps1', 'ps2'], stages, pairs, 2)), [['ps1'], ['ps2', 'vs1']])
+        # With a cap the limit doubles after each group: a small first group, then fewer publishes
+        cs = [f'cs{i}' for i in range(20)]
+        self.assertEqual([len(g) for g in groups(cs, {k: 'cs' for k in cs}, {}, 2, 8)], [2, 4, 8, 6])
+
+    def test_even_split(self):
+        batches = self.vk['phase_batches']
+        for n, workers, sizes in ((0, 2, []), (1, 3, [1]), (5, 2, [3, 2]), (46, 2, [23, 23]), (46, 1, [46]), (2049, 3, [64] * 32 + [1])):
+            with self.subTest(n=n, workers=workers):
+                phase = list(range(n)); bs = batches(phase, 64, workers)
+                self.assertEqual([len(b) for b in bs], sizes)
+                self.assertEqual([k for b in bs for k in b], phase)
+
+    def test_publish_reads_only_the_finished_group(self):
+        order = ['old', 'p', 'v', 'bad', 'c', 'last']
+        available = {'old': ('old', 'ok')}
+        reads, published = [], []
+        def read(group, in_memory):
+            self.assertTrue(in_memory)
+            reads.append(list(group))
+            return {k: (k, 'fail' if k == 'bad' else 'ok') for k in group}
+        with patch.dict(self.vk, os=os, threading=threading, PROCS=1, STAGE_OF=dict(zip(order, ['cs', 'ps', 'vs', 'ps', 'cs', 'cs'])), PAIRS={'v': {'p'}}, VK_BUILD_ORDER=order,
+                        translate_keys=lambda group: None, read_results=read, write_library=lambda rs: published.append([k for k, st in rs if st == 'ok']),
+                        live_published=lambda *args: None), patch.dict(os.environ, DMSH_VK_LIVE_GROUP='2'):
+            self.vk['translate_live'](sorted(order[1:]), available)
+        self.assertEqual(reads, [['p', 'v'], ['bad', 'c'], ['last']])
+        self.assertEqual(published, [['old', 'p', 'v'], ['old', 'p', 'v', 'c']])
+        self.assertEqual(list(available), order)   # the ordinary final write takes the last group too
 
 
 class Timing(unittest.TestCase):
@@ -229,6 +325,12 @@ class Timing(unittest.TestCase):
         t = [0.0]; clk = L.PhaseClock(clock=lambda: t[0], cpu=lambda: (0.0, 0.0)); t[0] = 5.0
         self.assertTrue(clk.line(1).startswith('shader_layer timing: 1 shader in 5.0 s, 0.20/s'))
         self.assertIn('setup 5.0 s', clk.line(1)); self.assertIn('tail 5.0 s', clk.line(1))
+
+    def test_first_live_library(self):
+        t = [100.0]; clk = L.PhaseClock(clock=lambda: t[0], cpu=lambda: (0.0, 0.0))
+        t[0] += 6.1; clk.feed('live: library '); clk.feed("with 12 shaders (2 of this run's 4) at 4.0 s\n")
+        t[0] += 3.0; clk.feed("live: library with 14 shaders (4 of this run's 4) at 7.0 s\n")
+        self.assertIn('first library at 6.1 s', clk.line(4))
 
     def test_tee_passes_text_through(self):
         import io

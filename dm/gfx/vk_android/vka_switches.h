@@ -33,6 +33,7 @@
     X(DM_LSFG_GPUTIME,           1, live, present, "", 0, "0: no GPU timestamps around frame generation; with them, every 600 game frames that generate the log gets...") \
     X(DM_LSFG_MIN_FPS,           30, live, present, "", 0, "=<fps>: for a game whose speed follows its measured frame rate (fps_decouple), frame generation only runs...") \
     X(DM_LSFG_MULT,              VKS_AT_USE, live, present, "", 0, "=<n>: frame generation's frames per game frame, 2 to 4; the launcher sets it") \
+    X(DM_LSFG_PACE_GAME,         1, live, present, "", 0, "0: frame generation paces by the present thread's clock and chains each game frame's first image on the one before (as before upstream #604)") \
     X(DM_LSFG_PCACHE,            1, restart, present, "", 0, "0: frame generation keeps no pipeline cache file (<DM_TEMP or HOME>/lsfg-<driver>.vkpc, its own beside the...") \
     X(DM_LSFG_QUALITY,           VKS_AT_USE, live, present, "", 0, "1 / 0: frame generation's quality shader set (lsfg-vk's v3.1: twice the channels in its motion passes: about...") \
     X(DM_LSFG_SCHED,             1, live, present, "", 0, "0: frame generation runs its passes in Eden's order, one generated frame after another with a barrier before...") \
@@ -250,6 +251,7 @@
     X(DM_VK_OCCLUSION,           1, restart, sync, "", 0, "0: samples-passed reports are not counted with Vulkan occlusion queries: every one writes 1, as before...") \
     X(DM_VK_ONE_LANE,            VKS_AT_USE, restart, shader, "", 0, "=1: runs the profile's subgroup_one_lane shaders' subgroup operations as one-invocation subgroups on any...") \
     X(DM_VK_ONE_LANE_BASE,       VKS_AT_USE, restart, shader, "", 0, "0: a compute shader whose subgroup operations run as one-invocation subgroups takes its base module, not its...") \
+    X(DM_VK_OQ_MIN1,             0, live, sync, "", 0, "1: a counted samples-passed report of 0 writes 1 (diagnostic: nothing is hidden by occlusion, report timing kept)") \
     X(DM_VK_OQ_SPLIT_PASS,       VKS_AT_USE, live, sync, "", 0, "0 or 1 to override closing a depth pass after an active occlusion query is reported. On Qualcomm when the...") \
     X(DM_VK_OVERLAY,             1, live, present, "", 0, "0: the launcher's overlay (build tag, frame rate and its items) is shown by Android views over the game...") \
     X(DM_VK_PACE_LOG,            5000, live, perf, "", 0, "=<ms>: a [vk] pace line every that many ms: intervals, fps, GPU busy and span p50/p90, the replay's recording...") \
@@ -296,6 +298,7 @@
     X(DM_VK_PRESENT_GATE_WAIT,   V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? 30.0 : 0.0, live, present, "", 0, "=<ms>: the longest a present waits until no gate is pending, so its copy is not held back in the driver's...") \
     X(DM_VK_PRESENT_NEAREST,     0, live, present, "", 0, "1: the picture is scaled to the window with nearest neighbor instead of smooth filtering; the launcher's...") \
     X(DM_VK_PRESENT_OWNFMT,      1, live, present, "", 0, "0: makes the present read a window texture that shares its image with another format in the image's format...") \
+    X(DM_VK_PRESENT_ORDER,       1, live, present, "", 0, "0: the present copy waits for its frame's timeline value again (as before upstream #604); 1: by the queue's order and a barrier when the frame is all on the queue") \
     X(DM_VK_PRESENT_PREWAIT,     1, live, present, "", 0, "0: the present thread does not wait on the CPU for the frame before it takes the queue lock (as before; for...") \
     X(DM_VK_PRESENT_SCALE,       VKS_AT_USE, live, present, "", 0, "=nearest|bilinear|bicubic|fsr1|sgsr1|device: how the present scales the picture to the screen, in place of...") \
     X(DM_VK_PRETRANSFORM,        1, live, present, "", 0, "0: no pre-rotation: the compositor rotates the picture instead of it being drawn in the panel's own...") \
@@ -313,6 +316,7 @@
     X(DM_VK_PRUNE_MS,            0, live, tex, "", 0, "=<ms>: the most replay-thread time one frame gives to texture cache evictions; a prune (from the limit down a...") \
     X(DM_VK_PSO_ASYNC,           0, restart, pso, "", 0, "=<n>: threads that make the graphics pipelines the frame path misses (a cache-only try still runs on the...") \
     X(DM_VK_PSO_ASYNC_BLEND,     1, restart, pso, "", 0, "0: every draw waits for a new graphics pipeline on the frame path; 1 a draw that can come late (it blends...") \
+    X(DM_VK_PSO_ASYNC_LAYER,     1, restart, pso, "", 0, "0: only the blend rule decides which new pipelines are made in the background; 1 a program with a shader of...") \
     X(DM_VK_PSO_FAIR_MS,         2000, restart, pso, "", 0, "=<ms>: with DM_VK_PSO_ORDER on: how long the oldest pipeline the asynchronous threads have queued waits...") \
     X(DM_VK_PSO_LIBS_AHEAD,      0, restart, pso, "", 0, "0: a program's shader libraries are made at its first draw; 1 when the game creates a program...") \
     X(DM_VK_PSO_LIBS_AHEAD_MB,   512, restart, pso, "", 0, "=<MiB>: with DM_VK_PSO_LIBS_AHEAD: no more shader libraries are made ahead while the driver's pipeline cache...") \

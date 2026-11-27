@@ -43,6 +43,14 @@ static void destroy_view(void *a) { vk.vkDestroyBufferView(V.dev, (VkBufferView)
 static void retire_view(VkBufferView v) { if (v) vka_after(vka_fence_last(), destroy_view, (void *)v); }
 // DM_VK_TBUF (live; A/B): 1 (default) binds buffer textures as above, 2 leaves the storage texel buffers unbound (shaders read buffer textures but write none), 0 binds none (as before)
 static int tbuf_mode(void) { return VKA_ENV("DM_VK_TBUF", 1); }
+// The offset a view of texels of bpb bytes may start at. The segment buffers have both texel buffer usages (vka_mem.c), so both rules apply: minTexelBufferOffsetAlignment, or
+// with texelBufferAlignment (vka_dev.c) each usage's Vulkan 1.3 alignment, or one texel where the device allows it (one component for a texel of 3n bytes)
+static VkDeviceSize view_align(uint32_t bpb) {
+    if (!V.tb_align || !bpb) return V.props.limits.minTexelBufferOffsetAlignment;
+    VkDeviceSize texel = bpb % 3 ? bpb : bpb / 3;
+    VkDeviceSize u = V.tb_align_u1 && texel < V.tb_align_u ? texel : V.tb_align_u, st = V.tb_align_s1 && texel < V.tb_align_s ? texel : V.tb_align_s;
+    return u > st ? u : st;   // (powers of two: the larger is a multiple of the smaller)
+}
 VkBufferView vka_tbuf_view(int id, int writes) {
     int mode = tbuf_mode(); if (!mode || (writes && mode == 2)) return VK_NULL_HANDLE;
     tb_t t; if (!tb_of(id, &t)) return VK_NULL_HANDLE;
@@ -50,7 +58,7 @@ VkBufferView vka_tbuf_view(int id, int writes) {
     if (n < t.elems) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("buffer texture ID %d: %u elements, the device's texel buffers hold %llu: the rest reads as zero", id, t.elems, (unsigned long long)max); }
     VkDeviceSize range = (VkDeviceSize)n * t.f.bpb, off = 0; VkBuffer buf = VK_NULL_HANDLE;
     if (vka_addr_run(t.addr, range, &buf, &off) < range) { not_placed(&t, "texel buffer"); return VK_NULL_HANDLE; }
-    VkDeviceSize al = V.props.limits.minTexelBufferOffsetAlignment;
+    VkDeviceSize al = view_align(t.f.bpb);
     if (al > 1 && off % al) {
         static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8)
             VRED("buffer texture ID %d at %#llx: offset %#llx in its segment is not a multiple of the device's texel buffer alignment %llu: not bound", id, (unsigned long long)t.addr, (unsigned long long)off, (unsigned long long)al);
@@ -151,7 +159,9 @@ static int g_force;   // (the replay thread: a refresh from a dispatch under DM_
 void vka_tbuf_refresh_force(int id, uint8_t dim, VkCommandBuffer cb) { g_force = 1; vka_tbuf_refresh(id, dim, cb); g_force = 0; }
 int vka_tbuf_pending(int id, uint8_t dim) {
     tb_t t; int is2d;
-    if (!vka_tex_id_is_buffer(id) || !tbuf_mode() || !shape(dim, &is2d) || !tb_of(id, &t)) return 0;
+    if (!vka_tex_id_is_buffer(id) || !tbuf_mode() || !tb_of(id, &t)) return 0;
+    if (vka_ub_overlaps(t.addr, t.bytes)) return 1;  // make_images checks again after the deferred copies reach the command buffer
+    if (!shape(dim, &is2d)) return 0;
     pthread_mutex_lock(&g_mu);
     const timg *x = img_find(&t, is2d);
     int p = !x || x->copied_frame != vka_frame() || x->dirty;

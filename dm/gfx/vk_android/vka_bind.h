@@ -36,8 +36,7 @@ enum {
     VKA_R_DRV,        // a driver segment the replay fills (bank 0, 2 or DMSH_PUSH_BANK: vka_drv_fill)
     VKA_R_TEX,        // texture ID tid (0 = none) with sampler ID sid (0 = none), read through a view of shape dim
     VKA_R_IMG,        // image of texture ID tid, storage
-    VKA_R_TBUF,       // buffer texture of texture ID tid
-    VKA_R_GMEM_MAP,   // the guest → device address table of raw global memory
+    VKA_R_GMEM_MAP = 8,   // the guest → device address table of raw global memory
     VKA_R_GMEM_LOG,   // that memory's write log, cleared per draw or dispatch
     VKA_R_SHARED_SPILL,   // a compute program's shared memory past the device's limit (DMSH_VK_KIND_SHARED_SPILL): size = bytes of one workgroup's slice
 };

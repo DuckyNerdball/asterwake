@@ -70,8 +70,8 @@ HLE_FORCE("_ZN2nn2vi20GetLatestFrameNumberEPmPKNS0_5LayerE", "the layer's latest
 // waits for every fence (FFrameEndSync), waited for ever after the opening logo: nothing was presented again (Orbitals on Android: 7 frames, then only the audio thread).
 // FrameInfo is 40 bytes, as the SDK's ListFrameHistory fills it from the compositor's records: status (2 shown with a present time, 1 queued and not shown yet), frame number (the
 // numbering of GetLatestFrameNumber), the queue tick and the present tick twice; newest first. A frame is shown once the present has handed it on (mtl_present_progress: the Metal
-// present queue, nvn_mtl.m; the Vulkan present thread, vka_present.c) and the system did not drop it; its present time is the presented time when the present reports one (Metal's
-// drawable, Vulkan's display timing), else the time it was first seen handed on. After upstream nxnative (Minecraft Dungeons II)
+// present queue, nvn_mtl.m; the Vulkan present thread, vka_present.c), dropped by the system or not; its present time is the presented time when the present reports one (Metal's
+// drawable, Vulkan's display timing), else the time it was first seen handed on, a dropped frame too. After upstream nxnative (Minecraft Dungeons II)
 #define VFH 8
 typedef struct { uint64_t frame, ticket, queued_ns, seen_ns; } vfh_ent;
 static vfh_ent g_vfh[VFH]; static pthread_mutex_t g_vfh_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -92,9 +92,12 @@ HLE_FORCE("_ZN2nn2vi16ListFrameHistoryEPNS0_9FrameInfoEiPKNS0_5LayerE", "the lay
     for (uint64_t f = latest; f > 0 && latest - f < VFH && k < n; f--) {
         vfh_ent *e = &g_vfh[f % VFH]; if (e->frame != f) continue;
         uint64_t *o = (uint64_t *)out + 5 * k++, shown = 0;
-        double pt = e->ticket <= d ? mtl_presented_time(e->ticket) : -1;
+        int handed = e->ticket <= d;
+        double pt = handed ? mtl_presented_time(e->ticket) : 0;
         if (pt > 0) { uint64_t ago = hnow > (uint64_t)(pt * 1e9) ? hnow - (uint64_t)(pt * 1e9) : 0; shown = gnow > ago ? gnow - ago : 1; }
-        else if (pt == 0) { if (!e->seen_ns) e->seen_ns = gnow; shown = e->seen_ns; }
+        // Handed on, no presented time yet (0) or dropped by the system (-1: no surface, the app in the background, a failed acquire): shown at first sight. A Switch's compositor
+        // shows every frame it is handed; listed as queued, a dropped frame stayed so for ever and a game waiting for its flip waited with it (upstream Banana Native #669)
+        else if (handed) { if (!e->seen_ns) e->seen_ns = gnow; shown = e->seen_ns; }
         o[0] = shown ? 2 : 1; o[1] = f; o[2] = vfh_ticks(e->queued_ns); o[3] = o[4] = shown ? vfh_ticks(shown) : 0;
     }
     pthread_mutex_unlock(&g_vfh_mu);

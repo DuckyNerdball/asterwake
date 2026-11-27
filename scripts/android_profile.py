@@ -7,6 +7,7 @@ import struct
 import tempfile
 from pathlib import Path
 
+import android_survey_revision
 import game
 import nacp
 import pack_dump
@@ -56,11 +57,11 @@ def generator_revision():
     for p in (Path(__file__), Path(pg.__file__), Path(pg.nso_syms.__file__), Path(nacp.__file__)):
         h.update(p.name.encode() + b'\0' + p.read_bytes())
     h.update('\n'.join(sorted(pg.host_hooks())).encode())
-    return h.hexdigest()
+    return android_survey_revision.equivalent(h.hexdigest())
 
 
 def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create):
-    if app >> 48 != 0x0400: raise ValueError(f'{app:016X}: automatic preparation supports Switch 2 programs (0400…)')
+    if app >> 48 not in (0x0100, 0x0400): raise ValueError(f'{app:016X}: automatic preparation requires a Switch or Switch 2 program ID')
     npdm = exe / 'main.npdm'
     if pack_dump.program_id(npdm) != app: raise ValueError(f'{npdm}: program ID differs from the selected title')
     with npdm.open('rb') as f: header = f.read(0x80)

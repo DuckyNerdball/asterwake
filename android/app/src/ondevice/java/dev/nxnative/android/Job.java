@@ -1,6 +1,7 @@
 package dev.nxnative.android;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -39,6 +40,7 @@ final class Job {
     /** Each step's share of the progress bar, roughly its time on the phone (ONDEVICE.md "Time and power"); the shaders' share is counted by shader */
     private static final int[] WEIGHT = {1, 5, 12, 78, 4};
     static final int REWRITE = 1, SHADERS = 3, PACK = 4;
+    private static final double ARCHIVE_SHARE = 0.9;
     /** The steps whose outputs depend on the APK's shader chain: a job made by another APK starts them over */
     static final int FIRST_CHAIN_STEP = SHADERS;
     /**
@@ -49,6 +51,7 @@ final class Job {
 
     final File file;
     private JSONObject o;
+    private PrepareProgress.Rate rate = new PrepareProgress.Rate();
 
     private Job(File file, JSONObject o) {
         this.file = file;
@@ -399,6 +402,10 @@ final class Job {
             if (state.equals("running")) {   // a step that starts again: what an earlier run of it last said is not what this one does
                 o.put("step", s);
                 j.remove("note"); j.remove("note_at"); j.put("seen", System.currentTimeMillis());
+                j.remove("progress_at"); j.remove("progress_detail"); j.remove("rewrite_phase");
+                j.put("started", SystemClock.elapsedRealtime()).put("stage", "").put("done", 0)
+                        .put("total", s.equals("identify") ? 1 : 0).put("eta", -1);
+                rate = new PrepareProgress.Rate();
             }
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -427,13 +434,26 @@ final class Job {
 
     /** A step's count from the tool's progress lines */
     synchronized void stepProgress(String s, long done, long total, String stage) {
+        stepProgress(s, new PrepareProgress.Line(done, total, stage == null ? "" : stage, ""));
+    }
+
+    synchronized void stepProgress(String s, PrepareProgress.Line progress) {
         try {
             long now = System.currentTimeMillis();
-            JSONObject j = step0(s).put("done", done).put("total", total).put("stage", stage == null ? "" : stage).put("progress_at", now).put("seen", now);
-            if (s.equals(STEPS[SHADERS])) j.put("eta", shadersEta(done, total, stage));
+            String kind = progress.kind;
+            JSONObject j = step0(s).put("done", progress.done).put("total", progress.total).put("stage", kind)
+                    .put("progress_detail", progress.detail).put("note_current", false).put("seen", now);
+            boolean timed = s.equals("split") || kind.equals("code") || kind.equals("translate") || kind.equals("keep") || kind.equals("pack-mb");
+            long eta = timed ? rate.update(SystemClock.elapsedRealtime(), progress.done, progress.total, kind.endsWith("%") ? "" : kind) : -1;
+            j.put("eta", eta).put("moved", rate.moved);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    synchronized void rewritePhase(String phase) {
+        try { step0(STEPS[REWRITE]).put("rewrite_phase", phase); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
     /**
@@ -443,7 +463,13 @@ final class Job {
     synchronized void stepNote(String s, String text) {
         try {
             long now = System.currentTimeMillis();
-            step0(s).put("note", text).put("note_at", now).put("seen", now);
+            JSONObject j = step0(s).put("note", text).put("note_current", true).put("seen", now);
+            if (s.equals(STEPS[REWRITE])) j.remove("rewrite_phase");
+            if (s.equals(STEPS[PACK])) {
+                PrepareProgress.Line progress = PrepareProgress.pack(text);
+                if (progress != null) stepProgress(s, progress);
+                else j.put("eta", -1);
+            }
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -453,7 +479,7 @@ final class Job {
     private String note(int i) {
         JSONObject j = step(STEPS[i]);
         String n = j.optString("note");
-        return n.isEmpty() || j.optLong("progress_at") > j.optLong("note_at") ? "" : n;
+        return j.optBoolean("note_current", j.optLong("progress_at") <= j.optLong("note_at")) ? n : "";
     }
 
     /** " · still working, last update 3 min ago" when the running step's tool has printed nothing for a minute or more (PrepareText.quietText), else "" */
@@ -461,19 +487,6 @@ final class Job {
         if (!"running".equals(state())) return "";
         long seen = step(STEPS[current()]).optLong("seen");
         return seen <= 0 ? "" : PrepareText.quietText((System.currentTimeMillis() - seen) / 1000);
-    }
-
-    // The shaders step's speed in this run (the service's Job only; not saved): the first sample of the translate stage, and the time left from the rate since then
-    private long rateT0, rateD0 = -1;
-
-    /** Seconds left for the shaders step from its rate in this run, -1 until there is a rate (15 s and 32 shaders since the first sample) or outside the translate stage */
-    private long shadersEta(long done, long total, String stage) {
-        if (!"translate".equals(stage) || total <= 0) { rateD0 = -1; return -1; }
-        long now = System.nanoTime();
-        if (rateD0 < 0 || done < rateD0) { rateT0 = now; rateD0 = done; return -1; }
-        long n = done - rateD0, ns = now - rateT0;
-        if (n < 32 || ns < 15_000_000_000L) return -1;
-        return Math.max(0, Math.round((total - done) * (ns / 1e9) / n));
     }
 
     private JSONObject step0(String s) throws JSONException {
@@ -628,7 +641,16 @@ final class Job {
             all += WEIGHT[i];
             JSONObject j = step(STEPS[i]);
             if ("done".equals(j.optString("state"))) sum += WEIGHT[i];
-            else if (j.optLong("total") > 0 && !(i == SHADERS && keeping())) sum += WEIGHT[i] * Math.min(1.0, (double) j.optLong("done") / j.optLong("total"));
+            else if (j.optLong("total") > 0 && !(i == SHADERS && keeping())) {
+                double fraction = Math.min(1.0, (double) j.optLong("done") / j.optLong("total"));
+                switch (j.optString("stage")) {
+                    case "archives": fraction *= ARCHIVE_SHARE; break;
+                    case "archive-files": fraction = ARCHIVE_SHARE + (1 - ARCHIVE_SHARE) * fraction; break;
+                    case "pack-mb": fraction = (1 + fraction) / 3; break;
+                    default: break;
+                }
+                sum += WEIGHT[i] * fraction;
+            }
         }
         return sum / all;
     }
@@ -659,26 +681,20 @@ final class Job {
     }
 
     /** Seconds left for the shaders step, -1 while unknown */
-    synchronized long shadersEta() { return "running".equals(state()) ? step(STEPS[SHADERS]).optLong("eta", -1) : -1; }
+    synchronized long shadersEta() { return eta(SHADERS); }
+
+    private long eta(int i) {
+        JSONObject j = step(STEPS[i]);
+        if (!"running".equals(state()) || current() != i || i != PACK && !note(i).isEmpty()) return -1;
+        return PrepareProgress.freshEta(SystemClock.elapsedRealtime(), j.optLong("moved"), j.optLong("eta", -1));
+    }
 
     /** "about 12 min left", "about 1 h 05 min left", "under a minute left"; "" while unknown */
-    static String etaText(long s) {
-        if (s < 0) return "";
-        if (s < 60) return Tx.s(R.string.prepare_under_a_minute_left);
-        long m = (s + 59) / 60;
-        return m < 60 ? "about " + m + " min left" : String.format(Locale.getDefault(), "about %d h %02d min left", m / 60, m % 60);
-    }
-
-    /** "1,234 of 22,782 · 21,548 left · about 35 min left": the status line and the notification */
-    synchronized String shadersCountText() {
-        String eta = etaText(shadersEta());
-        return String.format(Locale.getDefault(), "%,d of %,d · %,d left", shadersDone(), shadersTotal(), shadersLeft()) + (eta.isEmpty() ? "" : " · " + eta);
-    }
+    static String etaText(long s) { return PrepareProgress.etaText(s); }
 
     /** The shaders step's main text: delta update reuse, up-to-date state, or count during translation */
     synchronized String shadersStepText() {
         long done = shadersDone(), total = shadersTotal(), kept = shadersKept(), left = shadersLeft();
-        String eta = etaText(shadersEta());
         if (total == 0 && (kept > 0 || "done".equals(stepState(STEPS[SHADERS])))) {
             return Tx.s(R.string.prepare_shaders_up_to_date_nothing_3);
         }
@@ -687,17 +703,21 @@ final class Job {
             if (done > 0) {
                 base += String.format(Locale.getDefault(), ": %,d of %,d · %,d left", done, total, left);
             }
-            if (!eta.isEmpty()) base += " · " + eta;
             return base;
         }
-        return stepText(SHADERS) + ": " + shadersCountText();
+        return stepText(SHADERS) + " · " + PrepareProgress.of(PrepareProgress.number(done), PrepareProgress.number(total));
     }
 
-    /** The card's line under the bar: "37 % · 21,548 shaders left · about 35 min left · the other 70 are reused" (the parts it knows) */
-    synchronized String detailText() {
-        if (keeping()) return PrepareText.progressLine(Math.round(overall() * 100), false, 0, 0, "", 0);
-        boolean during = !"done".equals(stepState(STEPS[SHADERS])) && !step(STEPS[SHADERS]).optString("stage").isEmpty();
-        return PrepareText.progressLine(Math.round(overall() * 100), during, shadersDone(), shadersTotal(), etaText(shadersEta()), shadersKept());
+    /** The card's line under the bar: total progress, the current step's elapsed time and its estimate when available. */
+    synchronized String detailText(boolean alive) {
+        int i = current();
+        boolean keep = keeping();
+        boolean during = i == SHADERS && !keep && !"done".equals(stepState(STEPS[SHADERS])) && !step(STEPS[SHADERS]).optString("stage").isEmpty();
+        String line = PrepareText.progressLine(Math.round(overall() * 100), during, keep ? 0 : shadersDone(), keep ? 0 : shadersTotal(), "", keep ? 0 : shadersKept());
+        long started = step(STEPS[i]).optLong("started");
+        long now = SystemClock.elapsedRealtime();
+        return alive && "running".equals(state()) && started > 0 && now >= started
+                ? line + " · " + PrepareProgress.timeText((now - started) / 1000, eta(i)) : line;
     }
 
     /** "Translating shaders: 12,345 of 22,852" during the shaders step ("Writing the shader library" at its end), else the step and its count when it has one */
@@ -713,29 +733,39 @@ final class Job {
             if (keeping()) return PrepareText.keepText(stepDone(i), stepTotal(i));
             return shadersStepText();
         }
-        if (i == REWRITE) {
-            long d = stepDone(i), t = stepTotal(i);
-            String part = step(STEPS[i]).optString("stage");
-            // the module being rewritten stays on the card while the rewriter's progress lines give its share (pack_android.py's "stage: rewriting main (1 of 3)")
-            String what = step(STEPS[i]).optString("note");
-            String base = what.isEmpty() ? stepText(i) + " (a few minutes)" : PrepareText.withNote(stepText(i), what, "");
-            return part.equals("code") && t > 0 ? base + " (" + Math.min(100, d * 100 / t) + " %)" : base;
-        }
-        if (!note.isEmpty()) return PrepareText.withNote(stepText(i), note, "");
         long d = stepDone(i), t = stepTotal(i);
-        String part = step(STEPS[i]).optString("stage");   // shader_split.py's "progress: <done>/<total> <n>%" inside a large file
-        String what = step(STEPS[i]).optString("note");   // the phase the count is of: "Finding the shaders: reading 1,442 files · 203 of 1,442 files"
+        JSONObject j = step(STEPS[i]);
+        String part = j.optString("stage"), what = j.optString("note");
+        if (i == REWRITE) {
+            String phase = PrepareProgress.rewriteText(j.optString("rewrite_phase"));
+            String text = append(stepText(i), PrepareProgress.moduleText(what));
+            text = append(text, phase);
+            return part.equals("code") && t > 0 ? append(text, Tx.s(R.string.prepare_progress_percent, Math.min(100, d * 100 / t))) : text;
+        }
+        if (i == PACK && part.equals("pack-mb") && note.isEmpty())
+            return append(append(stepText(i), Tx.s(R.string.prepare_progress_copy_library)),
+                    Tx.s(R.string.prepare_progress_mb, PrepareProgress.number(d), PrepareProgress.number(t)));
+        if (i == PACK && part.equals("pack-tasks")) {
+            String text = note.isEmpty() && j.optString("progress_detail").equals("copy")
+                    ? append(stepText(i), Tx.s(R.string.prepare_progress_copy_library)) : PrepareText.withNote(stepText(i), what, "");
+            return append(text, Tx.s(R.string.prepare_progress_tasks, PrepareProgress.number(d), PrepareProgress.number(t)));
+        }
+        if (i == 0 && t > 0) return append(stepText(i), PrepareProgress.of(PrepareProgress.number(d), PrepareProgress.number(t)));
+        if (!note.isEmpty()) return PrepareText.withNote(stepText(i), note, "");
+        if (part.equals("archives")) return append(append(stepText(i), PrepareProgress.archiveText(j.optString("progress_detail"))), PrepareProgress.byteText(d, t));
+        if (part.equals("archive-files")) return append(stepText(i), Tx.s(R.string.prepare_progress_files, PrepareProgress.number(d), PrepareProgress.number(t)));
         if (!what.isEmpty()) return PrepareText.withNote(stepText(i), what, PrepareText.countText(STEPS[i].equals("split"), d, t, part));
         return PrepareText.stepCountText(stepText(i), STEPS[i].equals("split"), d, t, part);   // the split counts files: "Finding the shaders: 1,203 of 1,890 files"
     }
 
+    private static String append(String text, String part) { return part.isEmpty() ? text : text + " · " + part; }
+
     /** One line for the screen and the notification: what the job is doing or why it stopped */
     synchronized String statusText(boolean serviceAlive) {
         String s = state();
-        String step = "step " + (current() + 1) + " of " + STEPS.length;
+        String step = Tx.s(R.string.prepare_progress_step, current() + 1, STEPS.length);
         switch (s) {
             case "done":
-                if (buildKey() != null) return Tx.s(R.string.prepare_generated_ready);
                 return codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2);
             case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));
             case "pending": return "Not started yet.";

@@ -129,10 +129,8 @@ final class PackCheck {
         String gd = "dm/games/" + p.titleId + "/";
         Profile profile = Pack.profileFor(p.dir, p.titleId);
         if (profile != null && profile.generated) {
-            try {
-                t = new HashMap<>(t);
-                t.put(gd + "game.tsv", Files.readAllBytes(new File(new File(profile.gamesDir, p.titleId), "game.tsv").toPath()));
-            } catch (IOException e) { return false; }
+            try { t = RewriteKey.withProfile(t, gd, new File(profile.gamesDir, p.titleId)); }   // its folder's game.tsv and patches.py, not the APK's of that title
+            catch (IOException e) { return false; }
         }
         if (!t.containsKey(gd + "game.tsv")) return null;   // the APK carries the profiles of its own games only: another game's pack is not this APK's to judge
         byte[] packGt = null;   // the game.tsv the pack was made with (pack_android.py copies it after the rewrite): an earlier formula's key counts with it (RewriteKey)

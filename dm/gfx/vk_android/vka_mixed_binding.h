@@ -6,6 +6,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The library records OpTypeSampledImage as combined even when the underlying image
+// has Dim Buffer. Vulkan takes a uniform texel buffer for that type. Keep the NVN
+// handle source and array indexing. A NULL output only checks whether a copy is needed.
+static inline int vka_texel_bindings(const dmsh_vk_bind *bindings, unsigned count, dmsh_vk_bind *copy) {
+    int fixed = 0;
+    for (unsigned i = 0; i < count; i++) {
+        const dmsh_vk_bind *b = &bindings[i];
+        if (b->set != DMSH_VK_SET_DRAW || b->desc != 1 /* combined image sampler */ || (b->dim & DMSH_VK_DIM_MASK) != 5) continue;
+        if (!copy) return 1;
+        copy[i].desc = 4;  // VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER
+        copy[i].skind = 0;
+        fixed++;
+    }
+    return fixed;
+}
+
 static inline int vka_mixed_candidate(const dmsh_vk_bind *b) {
     return b->set == DMSH_VK_SET_DRAW && b->desc == 1 /* combined image sampler */ &&
            b->kind == DMSH_VK_KIND_TEX && b->reg == -1 && (b->flags & DMSH_VK_BF_NOSLOT) &&

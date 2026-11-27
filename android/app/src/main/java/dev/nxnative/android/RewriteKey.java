@@ -1,11 +1,14 @@
 package dev.nxnative.android;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -14,7 +17,7 @@ import java.util.Map;
  * scripts/pack_android.py's rewrite_key and rewrite_keys, plain Java (PackCheck.code; checked on the JVM by dm/tools/tests/test_android_rewritekey.py with
  * RewriteKeyJvmTest): SHA-256 over name\0bytes of the REWRITER files, the module, the profile's patches.py (when there is one) and game.tsv's build and
  * fps_decouple rows, the only part of game.tsv the rewriter reads (buildRows, hashed under the name ROWS; the rest is the host's, and a change there must not make packs stale). The keys
- * that count as the current rewriter's are its own and those with an earlier equivalent file in place of a REWRITER file: dm/tools/rewriter_equiv/&lt;file&gt;.&lt;commit&gt;,
+ * that count as the current rewriter's are its own and those with an earlier equivalent file in place of a REWRITER file: dm/tools/rewriter_equiv/&lt;file&gt;.&lt;reference SHA-256&gt;.&lt;commit&gt;,
  * which holds a file there ONLY when the rewrite output with it was verified byte-identical (pack_android.py EQUIV). Each also in the earlier (v1) formula, which
  * hashed the whole game.tsv: with the APK's, and with the pack's copy (&lt;pack&gt;/game.tsv) when its build rows are the APK's: the key proves the copy is the file
  * it was made with, and the rows the rewrite read are the same.
@@ -51,7 +54,21 @@ final class RewriteKey {
     interface Module { void hash(MessageDigest h) throws IOException; }
 
     /**
-     * Every key that counts as the current rewriter's, its own first. tools: the APK's tools by path (dm/tools/&lt;file&gt;, dm/tools/rewriter_equiv/&lt;file&gt;.&lt;commit&gt;,
+     * The tools with a generated profile's folder (an imported build's DM_GAMES_DIR/&lt;title&gt;) in place of the APK's profile of that title: pack_android.py
+     * rewrite_keys reads patches.py and game.tsv from the profile's own folder (g.dir), so its game.tsv, and its patches.py or none. The APK carries every curated
+     * profile's patches.py, also of titles it does not run: hashing that one made an imported Metroid Dread's fresh pack "made by other tools" at every Prepare.
+     */
+    static Map<String, byte[]> withProfile(Map<String, byte[]> tools, String gameDir, File profileDir) throws IOException {
+        Map<String, byte[]> out = new HashMap<>(tools);
+        out.put(gameDir + "game.tsv", Files.readAllBytes(new File(profileDir, "game.tsv").toPath()));
+        File patches = new File(profileDir, "patches.py");
+        if (patches.isFile()) out.put(gameDir + "patches.py", Files.readAllBytes(patches.toPath()));
+        else out.remove(gameDir + "patches.py");
+        return out;
+    }
+
+    /**
+     * Every key that counts as the current rewriter's, its own first. tools: the APK's tools by path (dm/tools/&lt;file&gt;, dm/tools/rewriter_equiv/&lt;file&gt;.&lt;reference SHA-256&gt;.&lt;commit&gt;,
      * &lt;gameDir&gt;patches.py and game.tsv); packGameTsv: the pack's copy of game.tsv, or null; the module is read once for all of them.
      */
     static List<String> keys(Map<String, byte[]> tools, String[] rewriter, String gameDir, String module, Module nso, byte[] packGameTsv) throws IOException {
@@ -61,11 +78,13 @@ final class RewriteKey {
             byte[] cur = tools.get("dm/tools/" + f);
             if (cur == null) throw new IOException("the APK's tools have no dm/tools/" + f);
             List<byte[]> alt = new ArrayList<>();
-            alt.add(cur);
-            String pre = EQUIV + f + ".";   // <file>.<commit>
+            String pre = EQUIV + f + ".";
+            byte[] canonical = tools.get(pre + hex(sha256().digest(cur)));
+            byte[] reference = canonical == null ? cur : canonical;
+            alt.add(reference);
+            String aliases = pre + hex(sha256().digest(reference)) + ".";
             for (Map.Entry<String, byte[]> e : new java.util.TreeMap<>(tools).entrySet()) {
-                String n = e.getKey();
-                if (n.startsWith(pre) && n.length() > pre.length() && n.indexOf('.', pre.length()) < 0) alt.add(e.getValue());
+                if (e.getKey().startsWith(aliases)) alt.add(e.getValue());
             }
             List<List<Object[]>> next = new ArrayList<>();
             for (List<Object[]> v : variants) for (byte[] b : alt) { List<Object[]> w = new ArrayList<>(v); w.add(new Object[] {f, b}); next.add(w); }
@@ -93,11 +112,15 @@ final class RewriteKey {
             MessageDigest d;
             try { d = (MessageDigest) h.clone(); } catch (CloneNotSupportedException e) { throw new IOException(e); }
             part(d, (String) t[0], (byte[]) t[1]);
-            StringBuilder s = new StringBuilder();
-            for (byte b : d.digest()) s.append(String.format(Locale.ROOT, "%02x", b & 0xff));
-            out.add(s + " target=android");
+            out.add(hex(d.digest()) + " target=android");
         }
         return out;
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder s = new StringBuilder();
+        for (byte b : bytes) s.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return s.toString();
     }
 
     private static MessageDigest sha256() throws IOException {

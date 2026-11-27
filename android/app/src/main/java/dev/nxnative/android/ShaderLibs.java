@@ -124,13 +124,11 @@ final class ShaderLibs {
         return !optional && (long) delta * 4 <= Math.max(0, total);
     }
 
-    /**
-     * Whether the shader layer (LayerService, android/SHADERS.md "Shaders the library lacks") builds what an older library lacks while the game runs: the host copies only
-     * NVN2 control sections (the Switch 2 titles, whose title IDs start 0400), a Maxwell game gets no layer; and the player's own lines for the game can turn it off
-     * (DM_VK_LAYER=0)
-     */
+    private static final java.util.regex.Pattern LAYER_TITLE = java.util.regex.Pattern.compile("(?:01|04)[0-9a-fA-F]{14}");
+
+    /** The host captures NVN1 and NVN2 programs. The platform byte is available before the first program is submitted. */
     static boolean layerCovers(String titleId, String gameEnv) {
-        if (titleId == null || !titleId.startsWith("0400")) return false;
+        if (titleId == null || !LAYER_TITLE.matcher(titleId).matches()) return false;
         return gameEnv == null || !java.util.regex.Pattern.compile("(^|[\\s;,])DM_VK_LAYER\\s*=\\s*0\\s*($|[\\s;,])").matcher(gameEnv).find();
     }
 

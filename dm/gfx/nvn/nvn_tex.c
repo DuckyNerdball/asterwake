@@ -209,6 +209,25 @@ int nvn_tex_level_of(const nvn_texdesc *p, const nvn_texdesc *c, uint64_t off, u
     }
     *k = kk; return 1;
 }
+int nvn_tex_block_alias(const void *rt_mem, const nvn_texdesc *rt, const nvn_texlayout *rl,
+                        const void *bc_mem, const nvn_texdesc *bc, const nvn_texlayout *bl) {
+    if (!rt_mem || rt_mem != bc_mem || rt->target != bc->target || (rt->target != 1 && rt->target != 4)) return 0;
+    // Plain block-linear colour storage, allowing MINIMAL_LAYOUT when its resolved tiling agrees.
+    if (((rt->flags | bc->flags) & ~0x200) || rt->samples > 1 || bc->samples > 1 ||
+        !rl->size || rl->size != bl->size || rl->layer_size != bl->layer_size || rl->layers != bl->layers ||
+        rl->tileH != bl->tileH || rl->tileD != bl->tileD || packaged_width_log2(rt) != packaged_width_log2(bc)) return 0;
+    fmt_t r = fmt_of(rt->format), b = fmt_of(bc->format);
+    if (r.bw != 1 || r.bh != 1 || (b.bw == 1 && b.bh == 1) || r.bpb != b.bpb || r.bpb != rl->bpb || b.bpb != bl->bpb || (rt->format >= 0x31 && rt->format <= 0x36)) return 0;
+    unsigned levels = rt->levels ? rt->levels : 1;
+    if (levels != (bc->levels ? bc->levels : 1) || levels > 32 ||
+        !rt->width || !rt->height || !bc->width || !bc->height) return 0;
+    // Equal block grids, bytes/block and tile/width alignment imply identical row pitches and mip offsets in level_walk.
+    for (unsigned i = 0; i < levels; i++) {
+        if (mip(rt->width, i) != blk(mip(bc->width, i), b.bw) || mip(rt->height, i) != blk(mip(bc->height, i), b.bh)) return 0;
+    }
+    return 1;
+}
+
 uint64_t nvn_tex_parent_off(const nvn_texdesc *c, unsigned k) {
     if (!k || k > 15 || !level_run(c) || (uint64_t)c->width << k > 65536 || (uint64_t)c->height << k > 65536) return 0;
     nvn_texdesc g = *c; g.width = c->width << k; g.height = c->height << k; g.levels = (c->levels ? c->levels : 1) + k;

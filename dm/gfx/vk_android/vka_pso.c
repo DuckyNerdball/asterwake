@@ -2070,8 +2070,12 @@ static void as_queue(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], cons
 vklb_draw vka_pso_late = {.depth_write = 1};   // (until a draw fills it: not late)
 static _Atomic int g_lb_n;   // the late-draw thread started (1) or not
 static _Atomic uint64_t g_lb_linked;   // late draws linked on the frame path instead, their two shader libraries made already (DM_VK_PSO_LIBS_AHEAD, gfx_obtain)
-static int g_lb_on;
-static void lb_conf(void) { g_lb_on = VKA_ENV("DM_VK_PSO_ASYNC_BLEND", 1) != 0 && as_threads() == 0; }
+static int g_lb_on, g_lb_layer;
+// DM_VK_PSO_ASYNC_LAYER (restart; default 1, 0 = off: only the blend rule): with the mode on, a draw whose program has a shader of the run-time layer may come late too, whatever
+// its blend. Its draws were skipped for seconds until the layer had the shader, and when a layer arrived the programs it completed all made their pipelines on the frame path in
+// the same frames, the game standing still for each new one (Turnip: 0.1-0.3 s each on the Thor, as the Peahat's 30 above). Now the scene fills in over the next frames instead;
+// a pass into a target the game keeps still waits (vka_pso_redrawn), and a pipeline the cache has is made at once on the frame path as for any late draw
+static void lb_conf(void) { g_lb_on = VKA_ENV("DM_VK_PSO_ASYNC_BLEND", 1) != 0 && as_threads() == 0; g_lb_layer = VKA_ENV("DM_VK_PSO_ASYNC_LAYER", 1) != 0; }
 int vka_pso_late_on(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, lb_conf); return g_lb_on; }
 static void lb_start(void) {
     pthread_t th;
@@ -2080,8 +2084,14 @@ static void lb_start(void) {
          "every other draw waits for its pipeline", atomic_load(&g_lb_n) ? "one background thread" : "no thread could be started, every draw waits");
 }
 static int lb_threads(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, lb_start); return atomic_load(&g_lb_n); }
-// This draw may come late (the pass's rule, vka_pso_redrawn, is the caller's): the mode in effect, not a mesh pipeline, and the rule on the key's blend and the draw's state
-static inline int late_draw(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k) { return !sh[7] && vka_pso_late_on() && vklb_late_ok(k, &vka_pso_late); }
+static int layer_prog(vka_shader *const sh[VKA_NSTAGE]) {
+    if (!g_lb_layer) return 0;
+    for (int i = 0; i < VKA_NSTAGE; i++) if (vka_shader_from_layer(sh[i])) return 1;
+    return 0;
+}
+// This draw may come late (the pass's rule, vka_pso_redrawn, is the caller's): the mode in effect, not a mesh pipeline, and the rule on the key's blend and the draw's state,
+// or a program with a shader of the run-time layer (DM_VK_PSO_ASYNC_LAYER)
+static inline int late_draw(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k) { return !sh[7] && vka_pso_late_on() && (vklb_late_ok(k, &vka_pso_late) || layer_prog(sh)); }
 void vka_pso_async_line(char *out, size_t n) {
     if (!n) return;
     out[0] = 0;

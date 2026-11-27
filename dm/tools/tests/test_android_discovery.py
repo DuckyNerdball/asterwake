@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import io
 import os
+import signal
 from pathlib import Path
 import struct
 import sys
@@ -80,6 +81,20 @@ class Discovery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different dump metadata'): self.discover()
         self.assertNotEqual(g.get('survey_key'), self.discover(self.root / 'other-build').get('survey_key'))
 
+    def test_switch_program(self):
+        app = 0x0100ACED00001000
+        meta = bytearray(npdm(app))
+        path = self.exe / 'main.npdm'
+        path.write_bytes(meta)
+        with self.assertRaisesRegex(ValueError, '32-bit'):
+            android_profile.discover(self.profiles, app, 0, self.exe, self.rom, [self.base], {}, can_create=True)
+        meta[0xc] = 1
+        path.write_bytes(meta)
+        g = android_profile.discover(self.profiles, app, 0, self.exe, self.rom, [self.base], {}, can_create=True)
+        self.assertEqual((g.title_id, g.int('app_pool'), g.get('graphics')), (app, 0xCD500000, 'nvn'))
+        with self.assertRaisesRegex(ValueError, 'automatic preparation'):
+            android_profile.discover(self.profiles, 0x0200ACED00001000, 0, self.exe, self.rom, [self.base], {}, can_create=True)
+
     def test_retry_and_updated_survey_tools(self):
         g = self.discover()
         g.table('split.tsv').write_text('completed split')
@@ -140,6 +155,30 @@ class Discovery(unittest.TestCase):
                 results.append(([l for l in pack if l.startswith(('modules\t', 'source_build\t', 'build\t'))], (out / 'main.patched.bin').read_bytes()))
             self.assertEqual(*results)
             self.assertFalse(stand.exists())
+
+    def test_curated_variant_overrides_inherited_shared_only(self):
+        gdir = self.profiles / f'{TITLE:016X}'
+        gdir.mkdir(parents=True)
+        (gdir / 'game.tsv').write_text('variant\twide\tmain\tWide\n')
+        src = self.exe / 'main'
+        bid = src.read_bytes()[0x40:0x50].hex()
+        (gdir / 'patches.py').write_text(
+            f"CUTS = {{'{bid}': [(0x44, '00000000', '1f2003d5', 'base cut')]}}\n"
+            f"VARIANT_CUTS = {{'wide': {{'{bid}': [(0x40, 'c0035fd6', '1f2003d5', 'wide cut')]}}}}\n")
+        g = game.Game(gdir)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        with mock.patch.dict(os.environ, DM_SHARED_PATCHES_ONLY='1', DM_REWRITE_J='1'):
+            for embedded in (False, True):
+                out = self.root / str(embedded)
+                out.mkdir()
+                pack_android.rewrite(sys.executable, {'main': src}, out, 1, g, in_process=embedded)
+                self.assertIn('base cut', (out / 'main.cuts.tsv').read_text())
+                self.assertEqual((out / 'main.patched.bin').read_bytes()[0x40:0x48],
+                                 bytes.fromhex('c0035fd6 1f2003d5'))
+                pack_android.rewrite_variants(sys.executable, {'main': src}, out, g, in_process=embedded)
+                self.assertIn('wide cut', (out / 'wide/main.cuts.tsv').read_text())
+                self.assertEqual((out / 'wide/main.patched.bin').read_bytes()[0x40:0x48], bytes.fromhex('1f2003d5 1f2003d5'))
+                self.assertEqual((out / 'wide/main.android.key').read_text().strip(), pack_android.rewrite_key(src, g) + ' variant=wide')
 
     def test_embedded_rewriter_second_pass(self):
         # The first interpreter returns its measured size. Only the second pass sees it.

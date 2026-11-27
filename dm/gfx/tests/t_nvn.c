@@ -174,6 +174,39 @@ static void pool_access(void) {   // CPU mappings follow the pool's CPU access; 
     P(nvnBufferFinalize)(&buf); P(nvnMemoryPoolFinalize)(&virtual_pool); P(nvnMemoryPoolFinalize)(&physical); munmap(mem, size);
 }
 
+// The caller can release its control bytes after SetShaders. The test code lives outside the shader pools.
+static void program_controls(void) {
+    NVNprogram program;
+    const uint8_t code[] = {1, 2, 3, 4}, key1[] = {0x50, 0x7b, 0x9f, 0xd3, 0x2a, 0x7d, 0x97, 0x20};
+    uint32_t maxwell[0x848 / 4] = {0x98761234, 1}, ampere[0xd8 / 4] = {0x98761234, 0xc9};
+    maxwell[0x20 / 4] = sizeof maxwell; maxwell[0x704 / 4] = sizeof code;
+    ((uint8_t *)maxwell)[0x746] = 0xa5;
+    ampere[0x30 / 4] = sizeof ampere; ampere[0x44 / 4] = sizeof code;
+    ((uint8_t *)ampere)[0xd7] = 0x37;
+    NVNshaderData stages[] = {{(uintptr_t)code, maxwell}, {(uintptr_t)code, ampere}};
+    prog_t *p = (prog_t *)&program;
+    setenv("DM_NVN_PREFETCH", "0", 1);   // (the Mac backend would load these synthetic programs' libraries in the background)
+    P(nvnProgramInitialize)(&program, &dev);
+    EXPECT("SetShaders takes both controls", 1, P(nvnProgramSetShaders)(&program, 2, stages));
+    uint32_t size;
+    const uint8_t *c = nvn_prog_ctl(p, 1, &size);
+    EXPECT("NVN2 request keeps every byte", 1, c && size == sizeof ampere && !memcmp(c, ampere, size));
+    memset(maxwell, 0, sizeof maxwell);
+    c = nvn_prog_ctl(p, 0, &size);
+    EXPECT("Maxwell request owns the short control", 1, c && size == sizeof maxwell && c[0x746] == 0xa5);
+    uint8_t key[8];
+    EXPECT("Maxwell key after guest reuse", 1, prog_key(p, 0, key) && !memcmp(key, key1, sizeof key));
+    P(nvnProgramSetShaders)(&program, 1, stages + 1);
+    EXPECT("rebinding drops the trailing stage", 1, !nvn_prog_ctl(p, 1, &size) && !size);
+    p->nstage = 2;   // the replay worker can still see the old stage count with the new table
+    EXPECT("a stale stage count reads no stage (no wrapped size)", 1, !nvn_prog_ctl(p, 1, &size) && !size);
+    p->nstage = 1;
+    uint8_t keys[6][8] = {{0}};
+    nvn_prog_keys_set(p, (const uint8_t (*)[8])keys, 1);
+    EXPECT("key-only replay has no guest control", 1, !nvn_prog_ctl(p, 0, &size) && !size);
+    P(nvnProgramFinalize)(&program);
+}
+
 int main(void) {
     // Call counts are opt-in (the uncounted trampolines unless DM_NVN_COUNT=1, hle_nvn.c nvn_counting); the Barrier and
     // unimplemented-function counts below read them. nvn_counting caches its answer at its first call, which comes later.
@@ -229,7 +262,7 @@ int main(void) {
     // 2. Device
     NVNdeviceBuilder db; P(nvnDeviceBuilderSetDefaults)(&db); P(nvnDeviceBuilderSetFlags)(&db, 0);
     EXPECT("DeviceInitialize succeeds", 1, P(nvnDeviceInitialize)(&dev, &db));
-    native_defaults(); builder_queries(); pool_access();
+    native_defaults(); builder_queries(); pool_access(); program_controls();
     int v; P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_UNIFORM_BUFFER_ALIGNMENT, &v);
     EXPECT("uniform buffer alignment (256 measured on X1)", 256, v);
     P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_TEXTURE_DESCRIPTOR_SIZE, &v); EXPECT("texture descriptor size (32)", 32, v);

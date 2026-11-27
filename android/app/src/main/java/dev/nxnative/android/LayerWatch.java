@@ -22,6 +22,8 @@ final class LayerWatch {
     static final long TICK_MS = 2000, RETRY_MS = 5000, RETRY_SLOW_MS = 30000, QUOTA_EVERY_MS = 60000;
     /** Runs that ended with requests still pending, one after the other, before the watcher stops starting them (a shader the tools cannot build ends in built.tsv as a failure; this is for a packer that cannot run at all) */
     static final int MAX_EMPTY_RUNS = 5;
+    /** Runs killed one after the other (each restarted after RETRY_MS) before the watcher stops starting them: a RAM saver that kills every run. A game's boot can take 2 to 4 (lmkd) */
+    static final int MAX_KILLED_RUNS = 12;
     /** The intent extras: the layer's quota (LayerGuard.quota) and the packer's workers (LayerGuard.procs) */
     static final String EXTRA_MAX_BYTES = "max_bytes", EXTRA_PROCS = "procs", EXTRA_WARM_OK = "warm_ok";
     /** The game file and version the packer seeds the layer from at a first start with no library (LayerService.seed) */
@@ -48,7 +50,8 @@ final class LayerWatch {
     private long startedAt;
     private String nNote;
     private long lastStart, quotaAt = -QUOTA_EVERY_MS;
-    private int lastSettled = -1, emptyRuns;
+    private int lastSettled = -1, emptyRuns, killedRuns;
+    private boolean lastKilled;   // the last run's process died with its build marker (LayerPending.clearStale removed it)
     private volatile long used = 0, quota = LayerGuard.QUOTA_MAX;
     private volatile boolean measuring;
     /** What the last tick saw, for the in-game panel's line (LayerStatus.panelLine); read on the main thread, like the tick */
@@ -207,7 +210,7 @@ final class LayerWatch {
             nVerify = vo.size(); n -= nVerify;
         }
         if (n > 0) measure(now);
-        LayerPending.clearStale(root, System.currentTimeMillis());   // (a build marker of a process that is gone)
+        if (LayerPending.clearStale(root, System.currentTimeMillis())) lastKilled = true;   // (a build marker of a process that is gone: the last run was killed)
         LayerGuard.Pace pace = n > 0 ? pace(ctx, n, now - startedAt) : null;
         String paused = pace == null ? null : pace.pause;
         nNote = pace == null ? null : pace.note;
@@ -216,7 +219,7 @@ final class LayerWatch {
             quotaNoted = true;
             Native.note("[RED] shader layer: it holds " + (used >> 20) + " MB, past its quota of " + (quota >> 20) + " MB (at least 2 GB, room for its whole library; never less than 1 GB free on the phone): no more shaders are built this run. Free space, or Storage > Shader cache built while playing, or Import a library");
         }
-        boolean gaveUp = emptyRuns >= MAX_EMPTY_RUNS;   // (a watcher that gave up, e.g. the packer was killed by battery or RAM-saver limits, no longer claims shaders are being built)
+        boolean gaveUp = emptyRuns >= MAX_EMPTY_RUNS || killedRuns >= MAX_KILLED_RUNS;   // (a watcher that gave up, e.g. the packer was killed by battery or RAM-saver limits, no longer claims shaders are being built)
         boolean busy = LayerPending.building(root, System.currentTimeMillis());   // the packer is still on the last run: no new start, and no empty run counted
         nPending = n; nBuilt = LayerPending.built(root, version); nGaveUp = gaveUp; nPaused = n == 0 ? null : full ? LayerStatus.STORAGE : paused;
         long wait = emptyRuns > 0 ? RETRY_SLOW_MS : RETRY_MS;
@@ -226,9 +229,10 @@ final class LayerWatch {
         ui.post(() -> { if (!on) return; try { shown.show(label); } catch (RuntimeException e) { android.util.Log.w("nxnative", "shader label: " + e); } });   // the label is the main thread's
         if (LayerStatus.buildDue(n, gaveUp, full, paused, busy, now, lastStart, wait)) {
             int s = LayerPending.settled(root, version);
-            if (lastStart != 0 && s <= lastSettled) emptyRuns++; else emptyRuns = 0;   // the last run settled none
+            int[] c = LayerStatus.runCounts(emptyRuns, killedRuns, lastStart == 0, lastKilled, s, lastSettled);
+            emptyRuns = c[0]; killedRuns = c[1]; lastKilled = false;
             lastStart = now; lastSettled = s;
-            if (emptyRuns < MAX_EMPTY_RUNS) {
+            if (emptyRuns < MAX_EMPTY_RUNS && killedRuns < MAX_KILLED_RUNS) {
                 int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), n, headroom(ctx));
                 try {
                     ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
@@ -240,7 +244,7 @@ final class LayerWatch {
                     emptyRuns = MAX_EMPTY_RUNS;
                 }
             }
-        } else if (n == 0) { emptyRuns = 0; lastSettled = -1; }
+        } else if (n == 0) { emptyRuns = 0; killedRuns = 0; lastKilled = false; lastSettled = -1; }
         // The verification of a kept library: only when nothing is missing, the phone is calm (no pause, no warm note) and the game has run a while; a few shaders a run, one worker,
         // the next a few seconds after the last ended (a minute after one that verified none). With no game open the launcher verifies instead (Ondevice.verifyPump)
         int vs = nVerify > 0 && n == 0 && keptFolder != null && !busy && now - startedAt >= VERIFY_AFTER_MS ? LayerPending.settled(root, version) : -1;   // (built.tsv read only when a run may be due)

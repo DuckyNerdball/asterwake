@@ -39,12 +39,22 @@ final class GameMeta {
      * As load; control names the control folder to read instead of the dump's own (another program's, such as a Switch 2 Edition's program 1), null for the
      * dump's. A folder dump is read from its control data, a .nup from its meta block
      */
-    static void loadControl(File dump, File control, Consumer<GameMeta> done) {
+    static void loadControl(File dump, File control, Consumer<GameMeta> done) { loadControl(dump, control, null, done); }
+
+    /**
+     * As loadControl; with a titleId, a game whose own data has no icon gets one from the internet (NetIcons, fetched once and kept): done then runs a second
+     * time, with that icon and the same version and publisher (or once, with only the icon, for a game without its own details)
+     */
+    static void loadControl(File dump, File control, String titleId, Consumer<GameMeta> done) {
         boolean nup = Nup.isNup(dump) || Nup.picked(dump);
-        if (!nup && control == null && !dump.isDirectory()) return;
+        boolean local = nup || control != null || dump.isDirectory();
+        if (!local && titleId == null) return;
         new Thread(() -> {
-            GameMeta m = nup && control == null ? read(dump) : readFolder(control != null ? control : DumpLayout.controlDir(dump));
+            GameMeta m = !local ? null : nup && control == null ? read(dump) : readFolder(control != null ? control : DumpLayout.controlDir(dump));
             if (m != null) main.post(() -> done.accept(m));
+            if (titleId == null || (m != null && m.icon != null)) return;
+            Bitmap net = NetIcons.get(NxApp.app, titleId);
+            if (net != null) main.post(() -> done.accept(new GameMeta(net, m != null ? m.version : null, m != null ? m.publisher : null)));
         }, "nx-game-meta").start();
     }
 

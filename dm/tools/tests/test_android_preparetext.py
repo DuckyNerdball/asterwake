@@ -33,6 +33,12 @@ class Words(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertRegex(r.stdout, r'^ok \d+')
 
+    def test_progress_jvm(self):
+        with tempfile.TemporaryDirectory(prefix='prepareprogress_') as t:
+            test = TEST.with_name('PrepareProgressJvmTest.java')
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', t, str(WORDS), str(ONDEVICE / 'PrepareProgress.java'), str(test)], check=True)
+            subprocess.run(['java', '-cp', t, 'dev.nxnative.android.PrepareProgressJvmTest'], check=True)
+
 
 class Wiring(unittest.TestCase):
     def test_service_refuses_a_game_not_included(self):   # the trigger: a remembered job of a game this APK has no profile for ran its steps on Retry

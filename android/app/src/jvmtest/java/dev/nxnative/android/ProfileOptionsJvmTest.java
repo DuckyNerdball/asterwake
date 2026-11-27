@@ -82,6 +82,8 @@ public final class ProfileOptionsJvmTest {
         check(pOld.options.isEmpty(), "old line has empty options");
         Profile other = Profile.parse("0400000000001000\tSecond game\t0\t\t65536 main=ab").get(0);
         check(other.prepareOnImport(65536) && !other.prepareOnImport(0), "registered Switch 2 game build");
+        Profile nx = Profile.parse("0100000000001000\tSwitch game\t0\t\t65536 main=ab").get(0);
+        check(nx.prepareOnImport(65536) && !nx.prepareOnImport(0), "registered Switch game build");
         check(!Profile.switch2(null) && !Profile.switch2("0100000000001000"), "other platforms");
 
         // Profile.hasFixupMarker & isSupported

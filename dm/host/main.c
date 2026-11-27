@@ -12,7 +12,10 @@ typedef void (*fn0)(void); typedef void (*fn2)(uint64_t, uint64_t); typedef void
 static void *req(const char *n){ void *p=guest_sym(n); if(!p) die("missing symbol %s", n); return p; }
 
 // Game arguments: argv[0] is fixed to "game", and whatever follows "--" is appended as is (else the profile's game_args), then DM_GAME_ARGS_ADD's words (on a real device nn::init takes them from the process argument area and hands them to the SDK through SetHostArgc/Argv)
-static char *g_argv[64] = {"game"}; static int g_argc = 1;
+// Every argument is writable, as the process argument area is on hardware: a game may split its arguments in place (STAR WARS: The Force Unleashed writes a NUL at each
+// argument's '=' or end, argv[0] included). The others are the host's own argv or strdup copies
+static char g_arg0[] = "game";
+static char *g_argv[64] = {g_arg0}; static int g_argc = 1;
 
 static void guest_main(void) {
     guest_thread_init();

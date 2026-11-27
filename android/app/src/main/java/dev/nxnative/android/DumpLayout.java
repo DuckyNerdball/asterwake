@@ -340,6 +340,9 @@ final class DumpLayout {
         Profile prof = Profile.curated(f.titleId);
         if (prof == null && Profile.canGenerate(f.titleId)) {
             try {
+                // Prepare here builds program 0. A card for a bundled Edition still needs its own pack.
+                if (!Profile.switch2(f.titleId) && !Pack.playableIdOf(dump).equals(f.titleId))
+                    return Profile.notIncluded(f.titleId, null);
                 long version = have.get(have.size() - 1);
                 f.profile = discover(dump, f.titleId, version, f.buildIds);
                 f.version = f.build = version;

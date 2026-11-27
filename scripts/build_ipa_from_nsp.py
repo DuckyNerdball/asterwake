@@ -1097,8 +1097,17 @@ def capture_glslc(repo, dirs, pkg_ver, patched, work, env, logs, g):
 UE_DECODE_SECS = 300   # the longest Oodle decode run: Octopath Traveler 0's 10,596 shaders take about 10 s, the boot up to nnMain included
 
 
-def ue_stamp(d):   # what an extraction's decoded shader archives were made from: its paks and IoStore TOCs (paths and sizes)
-    return ''.join(f'{p.relative_to(rfs.source(d))}\t{p.stat().st_size}\n' for p in sorted([*(rfs.source(d)).rglob('*.pak'), *(rfs.source(d)).rglob('*.utoc')]))
+def ue_stamp(d, copies=None):
+    """Producer reuse requires the provenance written by finish and the same physical inputs."""
+    root = rfs.source(d)
+    if copies is None: copies = d / 'ue_shaders'
+    sources = copies / 'sources.json'
+    if not sources.is_file(): return None
+    files = sorted(p for suffix in ('*.pak', '*.utoc', '*.ucas') for p in root.rglob(suffix))
+    outputs = sorted(p for p in copies.iterdir() if p.name.lower().endswith('.ushaderbytecode'))
+    return 'v2\t' + hashlib.sha256(sources.read_bytes()).hexdigest() + '\n' + ''.join(
+        f'{p.name}\t{rfs.file_identity(p)}\n' for p in outputs) + ''.join(
+        f'{p.relative_to(root)}\t{rfs.file_identity(p)}\n' for p in files)
 
 
 def decode_ue_shaders(repo, dirs, pkg_ver, patched, work, env, logs, g):
@@ -1145,7 +1154,7 @@ def decode_ue_shaders(repo, dirs, pkg_ver, patched, work, env, logs, g):
                 PROG.say(f'---- last lines of {log} ----\n' + ''.join(collections.deque(open(log, errors='replace'), maxlen=20)).rstrip('\n'))
                 raise BuildError(f'the Oodle decode run stopped with exit {rc} (host output: {log})')
         out = d / 'ue_shaders.partial'; rmtree(out)
-        uepak.finish(str(jd), str(out)); (out / 'stamp').write_text(ue_stamp(d))
+        uepak.finish(str(jd), str(out)); (out / 'stamp').write_text(ue_stamp(d, out))
         swap_in(out, d / 'ue_shaders'); rmtree(jd); rmtree(rd); total += n + sum(x['shaders'] for x in listing if x['compression'] == 'IoStore, decoded')
     PROG.end(f'{total:,} shaders in {hms(time.time() - t0)}')
 

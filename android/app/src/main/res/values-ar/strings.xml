@@ -82,12 +82,10 @@
     <string name="common_use_fast_cores">استخدام الأنوية السريعة</string>
     <string name="common_users">المستخدمون</string>
     <string name="home_a_command_from_another_app">تم تجاهل أمر من تطبيق آخر (الإعدادات › التحكم عبر ADB متوقف)</string>
-    <string name="home_a_dump_folder_copied_into">مجلد تفريغ (يُنسخ إلى التطبيق: يحتاج المجلد إلى إذن «الوصول إلى كل الملفات» ليُقرأ في مكانه)</string>
     <string name="home_a_shortcut_that_starts_this">اختصار يشغّل هذه اللعبة</string>
     <string name="home_a_zip_or_a_pack">ملف .zip أو مجلد حزمة</string>
     <string name="home_a_zip_or_a_save">ملف .zip أو مجلد حفظ</string>
     <string name="home_add_game">إضافة لعبة</string>
-    <string name="home_add_game_your_dump_is">إضافة لعبة: التفريغ لديك هو…</string>
     <string name="home_add_to_home_screen">إضافة إلى الشاشة الرئيسية</string>
     <string name="home_allow">سماح</string>
     <string name="home_allow_file_access">السماح بالوصول إلى الملفات</string>
@@ -95,6 +93,8 @@
     <string name="home_banana_native">Banana Native</string>
     <string name="home_continue_preparing">متابعة التجهيز</string>
     <string name="home_copy_into_the_app">نسخ إلى التطبيق</string>
+    <string name="home_copy_its_dump_folder">نسخ مجلد التفريغ</string>
+    <string name="home_dump_file_needs_access">%1$s ليس ملف .nup أو .nsp. لإضافة مجلد التفريغ الذي يوجد فيه، يحتاج التطبيق إلى إذن «الوصول إلى كل الملفات». فعّله ثم عد، وستُضاف اللعبة.</string>
     <string name="home_delete">حذف</string>
     <string name="home_delete_the_copy">حذف النسخة</string>
     <string name="home_delete_the_copy_2">حذف النسخة؟</string>
@@ -121,7 +121,7 @@
     <string name="home_pick_pack_folder">اختر مجلد الحزمة</string>
     <string name="home_pick_the_pack_folder_android">اختر مجلد الحزمة (android-pack، ويحتوي على pack.tsv)</string>
     <string name="home_pick_your_dump_folder_with">اختر مجلد التفريغ لديك (ويحتوي على base/، وعلى updates/ إن وُجد)</string>
-    <string name="home_pick_your_game_s_nup">اختر ملف .nup أو .nsp الخاص بلعبتك</string>
+    <string name="home_pick_your_game_s_nup">اختر ملف .nup أو .nsp الخاص بلعبتك. لمجلد تفريغ: اختر أي ملف بداخله</string>
     <string name="home_play_anyway">العب على أي حال</string>
     <string name="home_ported_from_eden_gpl_3">منقول من Eden (GPL-3.0-or-later). ملف Lossless.dll ملكك أنت؛ وهو ليس جزءًا من التطبيق إطلاقًا.</string>
     <string name="home_reading_the_game_files">جارٍ قراءة ملفات اللعبة…</string>
@@ -165,7 +165,7 @@
     <string name="settings_frame_generation">توليد الإطارات</string>
     <string name="settings_games_start_with_this_user">تبدأ الألعاب بهذا المستخدم</string>
     <string name="settings_graphics_self_test">اختبار الرسوميات الذاتي</string>
-    <string name="settings_guides_what_every_setting_does">أدلة، وشرح كل إعداد، وصفحة لكل لعبة (تفتح في المتصفح)</string>
+    <string name="settings_project_page_note">الإصدارات والجديد وطريقة التثبيت (يفتح المتصفح)</string>
     <string name="settings_hidden_a_game_with_resolution">مخفي: اللعبة التي لها خيارات للدقة تعرض هذه الخيارات فقط</string>
     <string name="settings_installs_from_this_app_are">التثبيت من هذا التطبيق غير مسموح: لم يُثبَّت التحديث</string>
     <string name="settings_keep_the_screen_on_while">إبقاء الشاشة مضاءة أثناء التجهيز</string>
@@ -210,7 +210,7 @@
     <string name="settings_update_backup_failed_message">تعذر نسخ ملفات الحفظ هذه. ملفات الحفظ لم تتغير.</string>
     <string name="settings_update_anyway">التحديث على أي حال</string>
     <string name="settings_up_to_date_on_stable">لديك أحدث إصدار على Stable (v%1$s). يتوفر إصلاح صغير، v%2$s، على قناة Hotfix.</string>
-    <string name="settings_player_wiki">ويكي اللاعبين</string>
+    <string name="settings_project_page">Asterwake على GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">إزالة البقايا والملفات القديمة؛ لا يحذف الحفظ أبدًا</string>
     <string name="settings_sample_games">ألعاب تجريبية</string>
     <string name="settings_select_a_user">اختر مستخدمًا</string>
@@ -227,7 +227,7 @@
     <string name="settings_theme">السمة</string>
     <string name="settings_this_launcher_cannot_pin_shortcuts">لا يستطيع هذا المشغّل تثبيت الاختصارات.</string>
     <string name="settings_this_release_has_no_notes">لا توجد ملاحظات لهذا الإصدار.</string>
-    <string name="settings_to_install_the_update_allow">لتثبيت التحديث، اسمح لـ Banana Native بتثبيت التطبيقات («تثبيت التطبيقات غير المعروفة») ثم عد.</string>
+    <string name="settings_to_install_the_update_allow">لتثبيت التحديث، اسمح لـ Asterwake بتثبيت التطبيقات («تثبيت التطبيقات غير المعروفة») ثم عد.</string>
     <string name="settings_ui_sounds">أصوات الواجهة</string>
     <string name="settings_update">تحديث</string>
     <string name="settings_updates">التحديثات</string>
@@ -314,6 +314,8 @@
     <string name="settings_building_shaders_label_note">تعرض اللعبة التي تبني المظلّلات الناقصة أثناء اللعب عدّاداً صغيراً شبه شفاف أعلى الشاشة. يُعلَن دائماً عن البناء الذي ينتظر برودة الهاتف أو مزيداً من البطارية. إخفاء التسمية لا يوقف البناء.</string>
     <string name="settings_startup_log">إظهار سجل بدء التشغيل</string>
     <string name="settings_startup_log_note">إظهار سجل الإقلاع فوق الشاشة السوداء حتى ترسم اللعبة إطارها الأول. لا تزال الأعطال تظهر، ويتم حفظ السجل دائمًا على القرص.</string>
+    <string name="settings_debug_logs">سجلات التصحيح</string>
+    <string name="settings_debug_logs_note">يكتب كل مجموعات السجل في سجل اللعبة (DM_LOG=all) كما في الاختبارات. أثقل: للاختبار لا للعب. يسري من تشغيل اللعبة التالي.</string>
     <string-array name="arr_layer_label">
         <item>إيقاف</item>
         <item>الرقم فقط</item>
@@ -456,9 +458,6 @@
     <string name="home_updates">التحديثات</string>
     <string name="settings_pick_another_sound">اختر صوتًا آخر</string>
     <string name="settings_use_the_built_in_sounds">استخدام الأصوات المدمجة</string>
-    <string name="home_a_folder_with_base_and">مجلد (يحتوي على base/، وعلى updates/ إن وُجد)</string>
-    <string name="home_a_nup_file_or_an">ملف .nup، أو ملف .nsp من NSP Box</string>
-    <string name="home_a_nup_or_nsp_file">ملف .nup أو .nsp (يُستخدم في مكانه)</string>
     <string name="home_allow_all_files_access">السماح بالوصول إلى كل الملفات</string>
     <string name="prepare_a_zip_file_made_by">ملف .zip (أنشأه «تصدير الحزمة…»)</string>
     <string name="prepare_a_pack_folder_with_pack">مجلد حزمة (يحتوي على pack.tsv وshaders/)</string>
@@ -536,7 +535,7 @@
     <string name="prepare_delete_the_prepared_pack">حذف الحزمة المجهزة؟</string>
     <string name="prepare_delete_working_files_2">حذف ملفات العمل؟</string>
     <string name="prepare_delete">حذف</string>
-    <string name="settings_about_games">الألعاب في هذا التطبيق:%1$s\n\nمبني على nxnative من seedds. LSFG من Eden (GPL-3.0).</string>
+    <string name="settings_about_games">الألعاب في هذا التطبيق:%1$s\n\nنسخة متفرعة من Banana Native من moceure، وهو مبني على nxnative من seedds. LSFG من Eden (GPL-3.0).</string>
     <string name="home_the_save_at">الحفظ: %1$s</string>
     <string name="home_copied_into_the_app">تم النسخ إلى التطبيق: %1$s</string>
     <string name="home_game_now_uses">%1$s يستخدم الآن %2$s.</string>
@@ -564,7 +563,7 @@
     <string name="err_save_busy">نسخ احتياطي أو استعادة للحفظ الخاص بـ %1$s لا يزال جاريًا: «تشغيل» ينتظره.</string>
     <string name="err_pack_busy">تصدير أو استيراد لحزمة %1$s لا يزال جاريًا: «تشغيل» ينتظره.</string>
     <string name="err_no_app_can_open">لا يوجد تطبيق يستطيع فتح %1$s</string>
-    <string name="settings_adb_control_warning">أثناء تفعيله، يستطيع adb وأي تطبيق آخر على هذا الهاتف إضافة الألعاب وبدء التجهيز وتثبيت تعريف GPU أو اختياره عبر مشغّل Banana Native دون سؤالك. تعريف GPU رمز يعمل داخل اللعبة. فعّله فقط أثناء استخدام adb، ثم أوقفه.</string>
+    <string name="settings_adb_control_warning">أثناء تفعيله، يستطيع adb وأي تطبيق آخر على هذا الهاتف إضافة الألعاب وبدء التجهيز وتثبيت تعريف GPU أو اختياره عبر مشغّل Asterwake دون سؤالك. تعريف GPU رمز يعمل داخل اللعبة. فعّله فقط أثناء استخدام adb، ثم أوقفه.</string>
     <string name="home_pick_dump_folder_again">اختر مجلد التفريغ الخاص بـ %1$s مرة أخرى</string>
     <string name="err_no_game_in_folder">لا يحتوي %1$s على main.npdm (في base/exefs/ أو updates/&lt;version&gt;/exefs/ أو exefs/) ولا على ملف .nup ولا على مجلد لعبة. اختر مجلد اللعبة نفسه، أو ملف .nup الخاص بها، أو المجلد الذي يضم ألعابك.</string>
     <string name="err_nup_rename">%1$s: أعد تسميته بحيث ينتهي اسمه بـ «.nup» أو «.nsp» (بأحرف صغيرة)؛ فاللعبة والأدوات تقرأ هذا الاسم فقط.</string>
@@ -683,7 +682,7 @@
     <string name="game_no_zip_assets">%1$s: لا توجد ملفات .zip في إصداراته</string>
     <string name="game_not_installed_reason">لم يُثبَّت: %1$s</string>
     <string name="game_installed_and_picked">تم تثبيت %1$s واختياره</string>
-    <string name="settings_banana_native_version">Banana Native %1$s</string>
+    <string name="settings_banana_native_version">Asterwake %1$s</string>
     <string name="settings_version_is_available">الإصدار %1$s متاح</string>
     <string name="settings_you_have_install_over">لديك %1$s. ثبّته فوقه: يبقى الحفظ والحزم والإعدادات.</string>
     <string name="settings_apk_size_from">%1$s · %2$s · من %3$s</string>
@@ -1160,11 +1159,30 @@
     <string name="prepare_simulated">" (محاكاة)"</string>
     <string name="prepare_starting">جارٍ البدء…</string>
     <string name="prepare_name_is_ready_title">%1$s جاهزة للعب</string>
-    <string name="prepare_open_and_tap_play">افتح Banana Native واضغط «تشغيل».</string>
+    <string name="prepare_open_and_tap_play">افتح Asterwake واضغط «تشغيل».</string>
     <string name="prepare_waiting_name">في الانتظار: %1$s</string>
     <string name="prepare_could_not_prepare_name">تعذّر تجهيز %1$s</string>
     <string name="prepare_paused_name">متوقف مؤقتًا: %1$s</string>
     <string name="prepare_step_n_of_m_pct">الخطوة %1$d من %2$d · %3$d %%</string>
+    <string name="prepare_progress_step">الخطوة %1$d من %2$d</string>
+    <string name="prepare_progress_archive">%1$s (%2$s من %3$s أرشيفات)</string>
+    <string name="prepare_progress_gb">%1$s من %2$s غيغابايت</string>
+    <string name="prepare_progress_mb">%1$s من %2$s ميغابايت</string>
+    <string name="prepare_progress_files">%1$s من %2$s ملفات</string>
+    <string name="prepare_progress_tasks">%1$s من %2$s مهام</string>
+    <string name="prepare_progress_percent">%1$d %%</string>
+    <string name="prepare_progress_copy_library">نسخ مكتبة المظللات</string>
+    <string name="prepare_progress_seconds">%1$s ث</string>
+    <string name="prepare_progress_minutes">%1$s د</string>
+    <string name="prepare_progress_hours">%1$s س %2$s د</string>
+    <string name="prepare_progress_time_left">يتبقى نحو %1$s</string>
+    <string name="prepare_rewrite_load">تحميل الشفرة</string>
+    <string name="prepare_rewrite_registers">ضبط استخدام السجلات</string>
+    <string name="prepare_rewrite_scan">فحص التعليمات</string>
+    <string name="prepare_rewrite_functions">تحليل الدوال</string>
+    <string name="prepare_rewrite_sites">تحديد مواضع التعديل</string>
+    <string name="prepare_rewrite_spin">فحص حلقات الانتظار</string>
+    <string name="prepare_rewrite_write">كتابة الشفرة المعدلة</string>
     <string name="prepare_no_shaders_yet">ليست لهذه اللعبة مُظلِّلات لهذا الإصدار من التطبيق بعد. تبدأ الآن وتبني ما تحتاج إليه أثناء اللعب، لذا قد يبدو مشهد غير مكتمل في أول مرة يظهر فيها.</string>
     <string name="prepare_build_all_makes_set">«بناء الكل» في صفحة اللعبة يصنع المجموعة كاملة الآن.</string>
     <string name="prepare_import_library_makes_set">«استيراد مكتبة» في صفحة اللعبة يأخذ مكتبة بُنيت على حاسوب.</string>
@@ -1177,7 +1195,7 @@
     <string name="prepare_copying_progress">جارٍ نسخ %1$s: %2$s من %3$s GiB (%4$d %%)\n%5$s\n\nأبقِ التطبيق مفتوحًا. يُنسخ إلى مساحة التطبيق الخاصة، لذا لا يحتاج إلى إذن الوصول إلى كل الملفات.</string>
     <string name="game_turnip_slow_note">تعريفات Turnip تشغّل هذه اللعبة ببطء (أداء منخفض). تعريف Qualcomm، مثل 891.14، أو «النظام» أسرع.</string>
     <string name="game_aspect_native_laid_out">" (أصلي: الكاميرات والقوائم مخططة لـ %1$s)"</string>
-    <string name="game_hold60_text">متوقف: تهبط اللعبة إلى 30 fps عندما لا تثبت على 60، كما على الجهاز الأصلي. مفعّل: تعمل اللعبة دائمًا بوضع 60 fps ولا يحجز Banana Native الإطارات، فلا تهبط إلى 30؛ ويكون معدل الإطارات أقل انتظامًا وتعمل اللعبة أبطأ قليلًا تحت 60. فقط مع حد 60 fps</string>
+    <string name="game_hold60_text">متوقف: تهبط اللعبة إلى 30 fps عندما لا تثبت على 60، كما على الجهاز الأصلي. مفعّل: تعمل اللعبة دائمًا بوضع 60 fps ولا يحجز Asterwake الإطارات، فلا تهبط إلى 30؛ ويكون معدل الإطارات أقل انتظامًا وتعمل اللعبة أبطأ قليلًا تحت 60. فقط مع حد 60 fps</string>
     <string name="game_present_only_note">تجريبي لهذه اللعبة: الحد يقيّد عدد مرات عرض الصورة فقط، لا اللعبة نفسها. توقّع أخطاء (مثل أن تعمل اللعبة أبطأ أو أسرع).</string>
     <string name="prepare_save_default_earlier">" (افتراضي: حفظك من إصدار سابق، بجانب اللعبة. عند البدء التالي تنسخه اللعبة إلى مساحة التطبيق، %1$s، وتلعب منها؛ ولا يتغير هذا المجلد أبدًا)"</string>
     <string name="prepare_save_default_in_app_copied">" (افتراضي: في مساحة التطبيق؛ نُسخ من %1$s الذي يبقى كما كان)."</string>
@@ -1446,7 +1464,6 @@
     <string name="building_pipelines">بناء المسارات · %1$s</string>
     <string name="building_libraries">بناء مكتبات المُظلِّلات · %1$s</string>
     <string name="compiling_shaders">ترجمة المظللات · %1$s</string>
-    <string name="prepare_generated_ready">اكتمل التجهيز · لم يُتحقق من التوافق بعد</string>
     <string name="prepare_generated_split_missing">يتطلب هذا الإصدار فحصًا كاملًا للمُظلِّلات. جهّزه من التفريغ المستورد.</string>
     <string name="prepare_gpu">جارٍ تجهيز معالج الرسوميات</string>
     <string name="prepare_gpu_handoff">جارٍ بدء اللعبة · بانتظار إتاحة ذاكرة التخزين المؤقت لمعالج الرسوميات</string>

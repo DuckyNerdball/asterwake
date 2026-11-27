@@ -408,13 +408,14 @@ public final class GameListJvmTest {
         romfsChecks(repo, run, python);
         romfsKeyChecks(run);
         gameList(run);
-        generated(repo, run, python);
+        generated(repo, new File(run, "switch"), python, "0100000000CA0000");
+        generated(repo, new File(run, "switch2"), python, "0400000000CA0000");
         System.out.println("ok " + n);
     }
 
-    static void generated(File repo, File run, String python) throws Exception {
+    static void generated(File repo, File run, String python, String tid) throws Exception {
         Profile.registry = new File(run, "registry");
-        String tid = "0400000000CA0000";
+        check(!Profile.canGenerate("0200000000CA0000") && !Profile.canGenerate("0100000000CA000G"), "invalid program IDs");
         File dump = new File(run, "unlisted"), base = new File(dump, "base"), upd = new File(dump, "updates/65536");
         version(base, tid, 16, true);
         byte[] meta = npdm(tid);
@@ -454,6 +455,16 @@ public final class GameListJvmTest {
         Process fresh = new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").getPath(), "-cp", System.getProperty("java.class.path"),
                 GameListJvmTest.class.getName(), "registered", Profile.registry.getPath(), nup.getPath(), tid).inheritIO().start();
         check(fresh.waitFor() == 0, "fresh process lookup");
+        if (!Profile.switch2(tid)) {
+            File dual = new File(run, "edition");
+            String edition = "0400000000CA0001";
+            version(new File(dual, "base/program/0"), tid, 16, true);
+            write(new File(dual, "base/program/0/exefs/main.npdm"), meta);
+            version(new File(dual, "base/program/1"), edition, 17, true);
+            check(Pack.playableIdOf(dual).equals(edition), "a registered generic base does not displace an Edition card");
+            check(Profile.notIncluded(tid, null).equals(DumpLayout.find(dual).error) && Profile.dumpKey(dual, tid) == null,
+                    "a program 1 card cannot prepare a program 0 pack");
+        }
         version(upd, tid, 18, false);
         write(new File(upd, "exefs/main.npdm"), meta);
         DumpLayout.Found update = DumpLayout.find(dump);

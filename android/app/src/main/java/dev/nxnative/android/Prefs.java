@@ -45,6 +45,10 @@ final class Prefs {
     static boolean startupLog(Context c) { return of(c).getBoolean("startup_log", false); }
     static void startupLog(Context c, boolean on) { of(c).edit().putBoolean("startup_log", on).commit(); }
 
+    /** Debug logs (Settings): the game starts with DM_LOG=all, every log group as the test runs have it; a DM_LOG line of env.txt or the game's Extra environment comes later and wins. Off by default */
+    static boolean debugLogs(Context c) { return of(c).getBoolean("debug_logs", false); }
+    static void debugLogs(Context c, boolean on) { of(c).edit().putBoolean("debug_logs", on).commit(); }
+
     /** Home's tile order the player chose (GameOrder: game ids, one per line); empty: the order the games were added in */
     static java.util.List<String> gameOrder(Context c) { return GameOrder.decode(of(c).getString("game_order", "")); }
     static void gameOrder(Context c, java.util.List<String> ids) { of(c).edit().putString("game_order", GameOrder.encode(ids)).commit(); }
@@ -207,11 +211,29 @@ final class Prefs {
     static void hold60(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("hold60", titleId), on).commit(); }
     static String HOLD60_TEXT() { return Tx.s(R.string.game_hold60_text); }
     static boolean limited(String titleId) { Profile p = Profile.of(titleId); return p != null && (p.decoupled || p.fpsLimit > 0); }
+    /** A game the host found no limiter for (ownRate): the cap screens offer the host's own frame limit (PACE_CAPS), experimental (PRESENT_ONLY_NOTE) */
+    static boolean ownRateCaps(Context c, String titleId) { return !limited(titleId) && ownRate(c, titleId); }
+    /**
+     * Such a game with a cap the player chose: the host paces it itself, presenting on its own tick with the game's present interval ignored, as a paced game without the
+     * decoupling (GameActivity). It can lower the game's rate and raise one the game holds at 30; a game whose logic counts frames then runs slower or faster
+     */
+    static boolean hostCapped(Context c, String titleId) { return ownRateCaps(c, titleId) && ownFpsCap(c, titleId); }
+    /** The caps a game's screens offer: PACE_CAPS, and for a game the host paces itself (ownRateCaps) first the screen's faster rates, 120 and 90, when it has them */
+    static int[] paceCaps(Context c, String titleId) {
+        if (!ownRateCaps(c, titleId)) return PACE_CAPS;
+        android.view.Display d = ((android.hardware.display.DisplayManager) c.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(android.view.Display.DEFAULT_DISPLAY);
+        float hz = 60;
+        if (d != null) for (android.view.Display.Mode m : d.getSupportedModes()) hz = Math.max(hz, m.getRefreshRate());
+        int[] fast = Math.round(hz) >= 120 ? new int[] {120, 90} : Math.round(hz) >= 90 ? new int[] {90} : new int[0];
+        int[] out = java.util.Arrays.copyOf(fast, fast.length + PACE_CAPS.length);
+        System.arraycopy(PACE_CAPS, 0, out, fast.length, PACE_CAPS.length);
+        return out;
+    }
     /** The profile's default frame limit (game.tsv fps_limit), 0 without one */
     static int profileLimit(String titleId) { Profile p = Profile.of(titleId); return p == null ? 0 : p.fpsLimit; }
     /** A saved cap as one of PACE_CAPS: the highest at or below it, 20 below that (the main screen's 15 for the other games). Since 20 was added a saved 20 or 15 (only the main
      *  screen's default can be one) is 20 fps here, where it was 30 */
-    static int paceOf(int v) { return v <= 0 || v >= 60 ? 0 : v >= 45 ? 45 : v >= 40 ? 40 : v >= 30 ? 30 : 20; }
+    static int paceOf(int v) { return v <= 0 ? 0 : v >= 120 ? 120 : v >= 90 ? 90 : v >= 60 ? 0 : v >= 45 ? 45 : v >= 40 ? 40 : v >= 30 ? 30 : 20; }   // 90, 120: paceCaps' own-rate games only
     static String paceLabel(int v) { return Tx.s(R.string.game_n_fps, v <= 0 ? 60 : v); }   // 0 is 60: the game's own fastest rate, where the decoupling's rate is clamped
     /** A limited game's cap as saved, without capOf (which turns 45 and 40 into 30 for the other games): its own, else its profile's fps_limit, else the main screen's default, as one of PACE_CAPS */
     static int paceCap(Context c, String titleId) {
@@ -548,8 +570,8 @@ final class Prefs {
     static void instancedDraws(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_instance", titleId), on).commit(); }
     /** Game settings › Background pipelines (DM_VK_PSO_ASYNC): a pipeline the cache doesn't have yet is made on two background threads instead of on the frame,
      *  so a cold cache gives a short pop-in instead of a freeze (Bananza's heaviest area with an empty cache: worst frame 8.1 s → 3.7 s).
-     *  Switch 2 games default to waiting for required draws. On Ocarina a skipped draw can discard terrain and character passes for entire frames. */
-    static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), !Profile.switch2(titleId)); }
+     *  Games default to waiting for required draws. On Ocarina a skipped draw can discard terrain and character passes for entire frames. */
+    static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), false); }
     static void psoAsync(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_pso_async", titleId), on).commit(); }
     /**
      * RAM saver (per game, off by default; from Anka Native, NOTICE.md): DM_MEM_FILEBACK=1 with DM_MEM_FILEBACK_KINDS=shader,texture for the host (shader-code pools are

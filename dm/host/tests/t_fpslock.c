@@ -389,7 +389,19 @@ static void half_check(int which) {
     dm_fps_target_set(45, "test"); dm_fps_lock_tick(); assert(dm_fps_target() == 0 && *flag == 0x49 && writes == 5);   // a cap set while running that it cannot hold
 }
 
+// The limiter's schedule (limit_wait_until): a steady 60 waits for each deadline, and a limit raised live (30 to 60) starts a new schedule that waits again
+static void limit_schedule_check(void) {
+    const uint64_t ms = 1000000, p30 = 1000000000ull / 30, p60 = 1000000000ull / 60;
+    uint64_t next = 0, now = 1000 * ms;
+    assert(limit_wait_until(&next, now, p30) == 0 && next == now + p30);   // the first frame: no wait
+    now += 2 * ms; assert(limit_wait_until(&next, now, p30) == now - 2 * ms + p30);   // a quick frame waits for the deadline
+    now = next - p30 + ms;   // 1 ms after that frame, the limit goes up to 60 with the deadline still 32 ms ahead
+    assert(limit_wait_until(&next, now, p60) == 0 && next == now + p60);   // a new schedule
+    for (int i = 0; i < 4; i++) { uint64_t d = next; now += 8 * ms; assert(limit_wait_until(&next, now, p60) == d && next == d + p60); now = d; }   // 120 Hz frames wait to 60
+}
+
 int main(void) {
+    limit_schedule_check();
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { half_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     sead_rate_check();
