@@ -96,9 +96,15 @@ class Targeted(unittest.TestCase):
     def profile_from(self, out):   # the profile's tables: a full split's
         for t in TABLES: shutil.copyfile(out / t, self.prof / t)
 
-    def same(self, a, b):
+    def same(self, a, b, counts=True):
+        """counts=False: a targeted scan taken without the profile's shader_files.tsv reads no file that holds only copies (Zdup/dup.bnsh), so source-programs.tsv
+        has the full scan's pairs, each counted over the files it read (shader_split.py writes it; the targeted check compares only the tables)"""
         self.assertEqual(sorted(os.listdir(a / 'pkg')), sorted(os.listdir(b / 'pkg')))
-        for f in os.listdir(a / 'pkg'): self.assertEqual((a / 'pkg' / f).read_bytes(), (b / 'pkg' / f).read_bytes(), f)
+        for f in os.listdir(a / 'pkg'):
+            if f == 'source-programs.tsv' and not counts:
+                pa, pb = (sorted(ln.split('\t')[:2] for ln in (d / 'pkg' / f).read_text().splitlines()) for d in (a, b))
+                self.assertEqual(pa, pb, f)
+            else: self.assertEqual((a / 'pkg' / f).read_bytes(), (b / 'pkg' / f).read_bytes(), f)
         for t in TABLES: self.assertEqual((a / t).read_bytes(), (b / t).read_bytes(), t)
 
     def test_targeted_equals_full(self):
@@ -110,7 +116,7 @@ class Targeted(unittest.TestCase):
         self.assertIn('targeted split: 2 of 23 RomFS files hold the shaders', said)
         self.assertIn('progress: 2/2', said)   # the count is of the files it reads
         self.assertIn("targeted split: its tables are the profile's, byte for byte", said)
-        self.same(full, t)
+        self.same(full, t, counts=False)
 
     def test_older_comment_lines_still_take_the_targeted_scan(self):   # Orbitals Deluxe Edition: its map's first line named the title ID; the split now writes the game's name
         full, _ = self.split('full', False); self.profile_from(full)
@@ -118,7 +124,7 @@ class Targeted(unittest.TestCase):
         m.write_text(''.join('# an older split wrote this line\n' if ln.startswith('#') else ln for ln in m.read_text().splitlines(keepends=True)))
         t, said = self.split('targeted', True)
         self.assertIn("targeted split: its tables are the profile's, byte for byte", said)
-        self.same(full, t)
+        self.same(full, t, counts=False)
         m.write_text(m.read_text().replace('\t0\t', '\t9\t', 1))   # a data line that differs still sends the dump to the full scan
         t, said = self.split('targeted2', True)
         self.assertIn("made a shader_map.tsv that differs from the profile's", said)
@@ -179,7 +185,7 @@ class Targeted(unittest.TestCase):
         self.assertIn("compared with the profile's tables less the 2 shader(s) of shader_optional.tsv this dump does not have", said)
         self.assertIn("its tables are the profile's, byte for byte", said)
         self.assertIn('progress: 2/2', said)
-        self.same(full2, t)
+        self.same(full2, t, counts=False)
         (self.prof / 'shader_optional.tsv').write_text(f'{gone[0]}\tthe first build only\n')   # one of the two missing keys is not optional: the full scan
         t, said = self.split('half', True)
         self.assertIn('not taken', said)
