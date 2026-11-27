@@ -315,7 +315,10 @@ python3 dm/tools/lint_c.py tidy --update       # after fixing findings: lowers t
 
 Raising `LLVM_VERSION` takes a new baseline in the same change
 (`tidy --rebaseline`; `dm/tools/tests/test_lint_c.py` checks that the two name
-the same release).
+the same release). Its findings also depend on the macOS SDK the sources are
+parsed with, so make that baseline with CI's toolchain: run the workflow by hand
+(Actions, lint-c, Run workflow) on the branch with `rebaseline` ticked, and
+commit the `lint_c_baseline.tsv` from the run's `lint-c` artifact.
 
 ## The packing script in detail
 
