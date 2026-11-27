@@ -294,7 +294,9 @@ SDKROOT=$(xcrun --show-sdk-path) CLANG_BIN=/path/to/llvm/bin/clang CC=/path/to/l
 `.github/workflows/lint-c.yml` checks the C and Objective-C of `dm/host` and
 `dm/gfx` on a Mac (the sources need the macOS SDK), in about five minutes. It
 builds a compile database from dry runs of the Makefiles, then runs clang-tidy
-with the bug-finding checks of `.clang-tidy` and clang's static analyzer. That
+with the bug-finding checks of `.clang-tidy` and clang's static analyzer.
+Findings in the test folders (`dm/host/tests`, `dm/gfx/tests`, `dm/gfx/tex/tests`)
+do not count, though the tests are still compiled to reach the code they include. That
 is a ratchet like the Python one: `dm/tools/lint_c_baseline.tsv` counts the
 findings per file and check (no line numbers, so moving code changes nothing),
 and the job fails when a file has more findings of a check than listed, when it
