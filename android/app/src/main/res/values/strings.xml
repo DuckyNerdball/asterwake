@@ -1534,6 +1534,10 @@
     <string name="settings_build_preview">You\'re running a preview build (v%1$s). Previews may break games. The stable v%2$s replaces it when it\'s out.</string>
     <string name="settings_build_preview_channel">Your channel is %1$s: the app moves you to the stable v%2$s when it ships.</string>
     <string name="settings_build_hotfix">You\'re running a hotfix (v%1$s): a small fix between weekly releases. The next weekly release includes it.</string>
+    <string name="home_import_nsp_keys">Import prod.keys</string>
+    <string name="home_nsp_keys_needed">Import prod.keys once to decrypt this NSP and future imports.</string>
+    <string name="home_nsp_keys_imported">prod.keys imported.</string>
+    <string name="home_nsp_keys_failed">Could not import prod.keys.</string>
     <string name="home_decrypt_nsp">Decrypt NSP</string>
     <string name="home_decrypting_nsp">Decrypting %1$s</string>
     <string name="home_decrypted_progress">%1$s GiB written</string>

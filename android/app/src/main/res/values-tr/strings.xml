@@ -1450,6 +1450,10 @@
     <string name="settings_build_preview">Bir önizleme sürümü (v%1$s) kullanıyorsun. Önizlemeler oyunları bozabilir. Kararlı v%2$s çıktığında bunun yerini alır.</string>
     <string name="settings_build_preview_channel">Kanalın %1$s: kararlı v%2$s çıktığında uygulama seni ona geçirir.</string>
     <string name="settings_build_hotfix">Bir hızlı düzeltme sürümü (v%1$s) kullanıyorsun: haftalık sürümler arasında küçük bir düzeltme. Sonraki haftalık sürüm onu içerir.</string>
+    <string name="home_import_nsp_keys">prod.keys dosyasını içe aktar</string>
+    <string name="home_nsp_keys_needed">Bu NSP dosyasının ve daha sonra içe aktaracağınız NSP dosyalarının şifresini çözmek için prod.keys dosyasını bir kez içe aktarın.</string>
+    <string name="home_nsp_keys_imported">prod.keys dosyası içe aktarıldı.</string>
+    <string name="home_nsp_keys_failed">prod.keys dosyası içe aktarılamadı.</string>
     <string name="home_decrypt_nsp">NSP şifresini çöz</string>
     <string name="home_decrypting_nsp">%1$s dosyasının şifresi çözülüyor</string>
     <string name="home_decrypted_progress">%1$s GiB yazıldı</string>

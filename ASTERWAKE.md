@@ -10,7 +10,9 @@ Install the [signed Asterwake preview APK](https://github.com/Link-248/asterwake
 
 ### Import an encrypted Switch NSP
 
-In builds with encrypted NSP import, use **Add game** to pick your original Switch base-game NSP. Tap **Decrypt NSP**, then select your own console’s `prod.keys`. Asterwake reads the keys for this import and writes a separate `.nup` in app storage. Allow room for the decrypted files as well as the prepared pack.
+Tap the key icon in the top-right corner of Home and select your own console’s `prod.keys`. Asterwake keeps a private copy on the device and reuses it for future imports, including after a restart. Tap the same icon to replace the file.
+
+Use **Add game** to pick your original Switch base-game NSP, then tap **Decrypt NSP**. If you picked an encrypted NSP before importing keys, the app offers to import them and continues decryption once they are saved. Asterwake writes a separate `.nup` in app storage. Allow room for the decrypted files as well as the prepared pack.
 
 The importer supports NCA3 base games and ordinary DLC with standard AES-CTR sections, including NCAs protected by common tickets. For a game that needs an update, import a complete plaintext snapshot of that version. Asterwake checks the game and build when the converted package enters the normal **Prepare** flow.
 

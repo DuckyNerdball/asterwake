@@ -1466,6 +1466,10 @@
     <string name="settings_build_preview">Używasz wersji podglądowej (v%1$s). Wersje podglądowe mogą psuć gry. Stabilna v%2$s zastąpi ją, gdy się pojawi.</string>
     <string name="settings_build_preview_channel">Twój kanał to %1$s: gdy pojawi się stabilna v%2$s, aplikacja przeniesie Cię na nią.</string>
     <string name="settings_build_hotfix">Używasz poprawki (v%1$s): małej poprawki między wydaniami tygodniowymi. Następne wydanie tygodniowe ją zawiera.</string>
+    <string name="home_import_nsp_keys">Importuj prod.keys</string>
+    <string name="home_nsp_keys_needed">Zaimportuj prod.keys raz, aby odszyfrować ten plik NSP i kolejne.</string>
+    <string name="home_nsp_keys_imported">Zaimportowano prod.keys.</string>
+    <string name="home_nsp_keys_failed">Nie udało się zaimportować prod.keys.</string>
     <string name="home_decrypt_nsp">Odszyfruj NSP</string>
     <string name="home_decrypting_nsp">Odszyfrowywanie %1$s</string>
     <string name="home_decrypted_progress">Zapisano %1$s GiB</string>

@@ -384,6 +384,22 @@ public final class BuildConfig {
         subprocess.run(['javac', '-d', str(self.dir / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'NspCrypto', 'Nacp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'PackFind', 'Words')]
                        + [str(REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/NspJvmTest.java'), str(self.dir / 'BuildConfig.java')], check=True, capture_output=True, text=True)
 
+    def test_validate_imported_keys(self):
+        self.compile_launcher()
+        fixture = Fixture()
+        valid = fixture.keys().encode()
+        keys = self.write('synthetic.keys', valid)
+        args = ['java', '-cp', str(self.dir / 'classes'), 'dev.nxnative.android.NspJvmTest', 'validate-keys', str(keys)]
+        subprocess.run(args, check=True)
+        for contents, reason in [(fixture.keys(omit='header_key').encode(), 'missing header_key'),
+                                 (b'header_key = invalid', 'Invalid length'),
+                                 (valid + b'\n' * (1024 * 1024), 'exceeds 1 MiB')]:
+            with self.subTest(reason=reason):
+                keys.write_bytes(contents)
+                result = subprocess.run(args, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+
     @unittest.skipUnless(shutil.which('openssl'), 'no OpenSSL for independent ciphertext fixtures')
     def test_decrypt(self):
         self.compile_launcher()

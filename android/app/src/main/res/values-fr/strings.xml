@@ -1458,6 +1458,10 @@
     <string name="settings_build_preview">Tu utilises une version aperçu (v%1$s). Les aperçus peuvent casser des jeux. La version stable v%2$s la remplace dès qu\'elle sort.</string>
     <string name="settings_build_preview_channel">Ton canal est %1$s : l\'app te fait passer à la version stable v%2$s dès qu\'elle sort.</string>
     <string name="settings_build_hotfix">Tu utilises un correctif rapide (v%1$s) : un petit correctif entre deux versions hebdomadaires. La prochaine version hebdomadaire l\'inclut.</string>
+    <string name="home_import_nsp_keys">Importer prod.keys</string>
+    <string name="home_nsp_keys_needed">Importez prod.keys une seule fois pour déchiffrer ce fichier NSP et les suivants.</string>
+    <string name="home_nsp_keys_imported">prod.keys a été importé.</string>
+    <string name="home_nsp_keys_failed">Impossible d’importer prod.keys.</string>
     <string name="home_decrypt_nsp">Déchiffrer le NSP</string>
     <string name="home_decrypting_nsp">Déchiffrement de %1$s</string>
     <string name="home_decrypted_progress">%1$s Gio écrits</string>

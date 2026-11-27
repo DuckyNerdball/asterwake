@@ -1443,6 +1443,10 @@
     <string name="boot_hold_note">每個 GPU 驅動在遊戲或驅動變更後會進行一次。之後啟動將會略過。</string>
     <string name="boot_hold_skip">略過</string>
     <string name="boot_hold_skip_note">遊戲將立即開始，其餘部分編譯期間可能會卡頓。</string>
+    <string name="home_import_nsp_keys">匯入 prod.keys</string>
+    <string name="home_nsp_keys_needed">只需匯入一次 prod.keys，即可解密此 NSP 檔案及日後匯入的 NSP 檔案。</string>
+    <string name="home_nsp_keys_imported">已匯入 prod.keys。</string>
+    <string name="home_nsp_keys_failed">無法匯入 prod.keys。</string>
     <string name="home_decrypt_nsp">解密 NSP</string>
     <string name="home_decrypting_nsp">正在解密 %1$s</string>
     <string name="home_decrypted_progress">已寫入 %1$s GiB</string>

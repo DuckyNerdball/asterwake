@@ -96,6 +96,12 @@ public final class NspJvmTest {
     }
 
     public static void main(String[] a) throws Exception {
+        if (a[0].equals("validate-keys")) {
+            try (java.io.InputStream keys = Files.newInputStream(new File(a[1]).toPath())) {
+                NspCrypto.validateKeys(keys);
+            }
+            return;
+        }
         if (a[0].equals("metadata")) {
             Nup.Meta meta = Nup.open(new File(a[1])).gameMeta();
             check("Example Game".equals(meta.title), "converted title: " + meta.title);

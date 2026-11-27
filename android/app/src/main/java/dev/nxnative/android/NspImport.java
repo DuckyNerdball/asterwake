@@ -1,19 +1,23 @@
 package dev.nxnative.android;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.net.Uri;
 import android.view.WindowManager;
 import android.widget.TextView;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Convert one picked NSP into app storage, using the transient grant on the selected key file. */
+/** Convert one picked NSP into app storage with the installed prod.keys. */
 final class NspImport {
     private static final AtomicBoolean busy = new AtomicBoolean();
     private volatile boolean stopped;
@@ -21,7 +25,30 @@ final class NspImport {
 
     void stop() { stopped = true; }
 
-    static NspImport start(MainActivity a, File input, Uri keys) {
+    static File keyFile(Context context) { return new File(context.getNoBackupFilesDir(), "prod.keys"); }
+
+    static synchronized void saveKeys(Context context, Uri uri) throws IOException {
+        byte[] keys;
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("Could not open the selected key file.");
+            keys = Streams.readUpTo(in, NspCrypto.MAX_KEY_FILE_SIZE + 1);
+        }
+        try {
+            NspCrypto.validateKeys(new ByteArrayInputStream(keys));
+            Path target = keyFile(context).toPath();
+            Path staged = target.resolveSibling("prod.keys.part");
+            try {
+                Files.write(staged, keys);
+                Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(staged);
+            }
+        } finally {
+            Arrays.fill(keys, (byte) 0);
+        }
+    }
+
+    static NspImport start(MainActivity a, File input) {
         if (!busy.compareAndSet(false, true)) {
             a.error(Tx.s(R.string.prepare_a_copy_is_already_running));
             return null;
@@ -36,19 +63,18 @@ final class NspImport {
         });
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         File games = CopyPlan.games(AppStorage.root(a));
-        new Thread(() -> job.run(a, input, keys, games, dialog, progress), "nsp-import").start();
+        new Thread(() -> job.run(a, input, games, dialog, progress), "nsp-import").start();
         return job;
     }
 
-    private void run(MainActivity a, File input, Uri keys, File games, AlertDialog dialog, TextView progress) {
+    private void run(MainActivity a, File input, File games, AlertDialog dialog, TextView progress) {
         File part = new File(games, ".nsp-import.part");
         File result = null;
         String error = null;
         try {
             Files.createDirectories(games.toPath());
             Files.deleteIfExists(part.toPath());   // reclaim a conversion interrupted by process death
-            try (InputStream in = a.getContentResolver().openInputStream(keys)) {
-                if (in == null) throw new IOException("Could not open the selected key file.");
+            try (InputStream in = Files.newInputStream(keyFile(a).toPath())) {
                 Nsp.decrypt(input, in, part, () -> stopped, written -> {
                     if (written - shown < (32L << 20)) return;
                     shown = written;

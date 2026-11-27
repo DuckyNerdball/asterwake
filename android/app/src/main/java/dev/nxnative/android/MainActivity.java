@@ -425,7 +425,7 @@ public final class MainActivity extends Activity {
         Ondevice.closeSheet();   // its card goes back to the page being built
         overlayRow = null;
         selectedTile = null;
-        LinearLayout top = Ui.row(this);   // the logo alone, small, at the left; the dock (the user, Add game, the wiki, Settings) in the top right corner
+        LinearLayout top = Ui.row(this);   // the logo at the left and the dock in the top right corner
         ImageView logo = Ui.badge(this, 36);   // as big as the dock's buttons
         logo.setContentDescription(getString(R.string.app_name));
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -493,6 +493,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(dp(36), dp(36));
         up.leftMargin = up.rightMargin = dp(3);
         dockRow.addView(userButton, up);
+        dockRow.addView(dockButton(R.drawable.ic_key, Tx.s(R.string.home_import_nsp_keys), false, v -> pickNspKeys(null)));
         dockRow.addView(dockButton(R.drawable.ic_wiki, Tx.s(R.string.settings_player_wiki), false, v -> openLink(WIKI_URL)));
         settingsButton = dockButton(R.drawable.ic_settings, Tx.s(R.string.home_settings), false, v -> page(true));
         FrameLayout sb = new FrameLayout(this);   // the button with the update dot in its corner
@@ -2068,13 +2069,36 @@ public final class MainActivity extends Activity {
         startActivityForResult(i, PICK_NUP);
     }
 
+    private void pickNspKeys(File input) {
+        pendingNsp = input;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        startActivityForResult(picker, PICK_NSP_KEYS);
+    }
+
+    private void importNspKeys(Uri uri, File input) {
+        new Thread(() -> {
+            try { NspImport.saveKeys(this, uri); }
+            catch (IOException | SecurityException e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) error(Tx.s(R.string.home_nsp_keys_failed));
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (input != null) nspImport = NspImport.start(this, input);
+                else Toast.makeText(this, Tx.s(R.string.home_nsp_keys_imported), Toast.LENGTH_SHORT).show();
+            });
+        }, "nsp-keys").start();
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == PICK_NSP_KEYS) {
             File input = pendingNsp;
             pendingNsp = null;
-            if (input != null && result == RESULT_OK && data != null && data.getData() != null)
-                nspImport = NspImport.start(this, input, data.getData());
+            if (result == RESULT_OK && data != null && data.getData() != null) importNspKeys(data.getData(), input);
             return;
         }
         if (Ondevice.activityResult(this, request, result, data)) return;
@@ -2221,13 +2245,12 @@ public final class MainActivity extends Activity {
             Pick k = picks.get(0);
             if (k.error != null) {
                 if (Nsp.ENCRYPTED.equals(k.plain)) {
-                    Ui.explain(this, k.game.getName(), k.plain, k.error)
+                    boolean hasKeys = NspImport.keyFile(this).isFile();
+                    Ui.explain(this, k.game.getName(), hasKeys ? k.plain : Tx.s(R.string.home_nsp_keys_needed), k.error)
                             .setNegativeButton(android.R.string.cancel, null)
-                            .setPositiveButton(R.string.home_decrypt_nsp, (d, w) -> {
-                                pendingNsp = k.game;
-                                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                                        .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true);
-                                startActivityForResult(picker, PICK_NSP_KEYS);
+                            .setPositiveButton(hasKeys ? R.string.home_decrypt_nsp : R.string.home_import_nsp_keys, (d, w) -> {
+                                if (hasKeys) nspImport = NspImport.start(this, k.game);
+                                else pickNspKeys(k.game);
                             }).show();
                 } else if (k.plain != null) Ui.explain(this, Tx.s(R.string.home_cannot_use_this_nsp), k.plain, k.error).setPositiveButton(android.R.string.ok, null).show();
                 else error(k.error);

@@ -19,9 +19,10 @@ import javax.crypto.spec.SecretKeySpec;
 
 /** Random-access NCA3 section reader for one import. Positions are absolute within the NSP. */
 final class NspCrypto extends Nup.Source {
+    static final int MAX_KEY_FILE_SIZE = 1024 * 1024;
     private static final Pattern DERIVED = Pattern.compile("titlekek_[0-9a-f]{2}|key_area_key_(application|ocean|system)_[0-9a-f]{2}");
     private static final String[] AREAS = {"application", "ocean", "system"};
-    private final Map<String, byte[]> keys = new HashMap<>();
+    private final Map<String, byte[]> keys;
     private final Map<String, byte[]> tickets = new HashMap<>();
     private final TreeMap<Long, Section> sections = new TreeMap<>();
 
@@ -39,31 +40,43 @@ final class NspCrypto extends Nup.Source {
 
     NspCrypto(Nup.Source source, InputStream input) throws IOException {
         super(source.ch, source.size, source.key, null);
-        if (input == null) return;
+        keys = input == null ? new HashMap<>() : readKeys(input);
+    }
+
+    static void validateKeys(InputStream input) throws IOException {
+        Map<String, byte[]> keys = readKeys(input);
+        boolean hasHeader = keys.containsKey("header_key");
+        clearKeys(keys);
+        if (!hasHeader) throw new IOException("The key file is missing header_key");
+    }
+
+    private static Map<String, byte[]> readKeys(InputStream input) throws IOException {
+        Map<String, byte[]> keys = new HashMap<>();
         BufferedInputStream in = new BufferedInputStream(input);
         byte[] line = new byte[8192];
         try {
             int length = 0, total = 0;
             for (int c; (c = in.read()) >= 0;) {
-                if (++total > 1024 * 1024) throw new IOException("The key file exceeds 1 MiB");
+                if (++total > MAX_KEY_FILE_SIZE) throw new IOException("The key file exceeds 1 MiB");
                 if (c == '\n') {
-                    parseKey(line, length);
+                    parseKey(keys, line, length);
                     length = 0;
                 } else {
                     if (length == line.length) throw new IOException("A key-file line is too long");
                     line[length++] = (byte)c;
                 }
             }
-            parseKey(line, length);
+            parseKey(keys, line, length);
+            return keys;
         } catch (IOException e) {
-            clear();
+            clearKeys(keys);
             throw e;
         } finally {
             Arrays.fill(line, (byte)0);
         }
     }
 
-    private void parseKey(byte[] line, int length) throws IOException {
+    private static void parseKey(Map<String, byte[]> keys, byte[] line, int length) throws IOException {
         int start = 0, equal = -1;
         for (int i = 0; i < length; i++) {
             if (line[i] == '#' || line[i] == ';') { length = i; break; }
@@ -264,11 +277,15 @@ final class NspCrypto extends Nup.Source {
         }
     }
 
-    private void clear() {
+    private static void clearKeys(Map<String, byte[]> keys) {
         for (byte[] value : keys.values()) Arrays.fill(value, (byte)0);
+        keys.clear();
+    }
+
+    private void clear() {
+        clearKeys(keys);
         for (byte[] value : tickets.values()) Arrays.fill(value, (byte)0);
         for (Section s : sections.values()) if (s.key != null) Arrays.fill(s.key, (byte)0);
-        keys.clear();
         tickets.clear();
         sections.clear();
     }

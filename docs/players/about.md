@@ -14,7 +14,7 @@ written with an AI coding assistant (Claude) and tested by hand. Releases are on
 - **No Nintendo code, firmware, BIOS or keys.** The repository and the app contain none, and no game files are
   distributed with them.
 - **Local preparation.** The app rewrites a copy of the game's code on your own machine. For
-  [encrypted NSP import](../../ASTERWAKE.md#import-an-encrypted-switch-nsp), Asterwake reads the console key file you select
+  [encrypted NSP import](../../ASTERWAKE.md#import-an-encrypted-switch-nsp), Asterwake reuses the console key file you imported
   and writes a `.nup` on the phone.
 - **Your own dump.** You need a dump of a game you own, made from your own console. The project does not explain how
   to obtain games and does not help with it.
