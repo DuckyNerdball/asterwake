@@ -4,50 +4,43 @@ An experimental fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaN
 
 **[Download Preview 9](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw131)** · [Install and build](ASTERWAKE.md) · [All releases](https://github.com/Link-248/asterwake/releases)
 
-## Preview 9
+## What Asterwake adds
 
-Preview 9 ships **0.3.51-aw131**, built from the tagged source. It keeps everything in Preview 8 and adds:
+Asterwake keeps Banana Native's runtime and adds what a Snapdragon handheld like the AYN Thor needs to play well:
 
-- **Switch 1 games.** **Add game** now accepts Switch 1 title IDs (`0100…`). A game without a curated profile gets a generated one, then Prepare and the generic host, and the run-time shader layer (**Shaders while playing**) covers Maxwell shaders. On the Thor, DRAGON BALL: Sparking! ZERO prepares on the phone and plays: menus at 30 fps, the main menu at 59 fps and CPU battles at 55–60 fps. STAR WARS: The Force Unleashed plays at 60 fps, and Metroid Dread reaches its title screen. See [Switch 1 games](#switch-1-games-asterwake) for what is still open.
-- **Renderer fixes found on Switch 1, shared by every game.** Sampled buffer textures had been bound as empty views, which left characters and lit materials black. They are now bound as texel buffers, with offsets aligned as the device allows. Masked colour clears and depth-stencil (D24S8) texture-to-buffer copies are now supported. Shader key tables are never rewritten once published, which fixes an out-of-bounds read and a use-after-free that also reached Switch 2 games. For Switch 1 games, a render target that writes over a compressed texture's memory now updates that texture, which fixes Sparking! ZERO's black battle ground.
-- **Kirby Air Riders.** The race slowdown, the track lighting and shadow problems and the pale menu video, still open in Preview 8, are fixed. Kirby stays marked experimental ([notes](dm/games/040077201BE50000/README.md)).
-- **Faster Prepare.** The code rewrite's scan runs natively on up to four threads. On the Thor, Sparking! ZERO's main module took 140 s instead of 640 s, with byte-identical output. A private decoder service runs the game's own Oodle decoder, so Prepare can read Oodle-compressed Unreal archives. The Prepare card shows the step, elapsed time and, once the rate is steady, the time left.
-- **Encrypted NSP import.** Tap the key icon on Home to import your own `prod.keys`, then pick a base-game NSP in **Add game** and tap **Decrypt NSP** ([details](ASTERWAKE.md#import-an-encrypted-switch-nsp)).
-- **Live shader layer.** While a game runs, the layer publishes new shaders after each small group, compute shaders first, so missing effects fill in sooner. Draws that use a new layer shader can come a few frames late instead of stalling the frame. A tools update with unchanged output keeps the shaders a phone has already built.
-- **Frame rate caps for games that pick their own rate.** When the host finds no limiter in a game, its caps pace the game: 30, 40, 45 and 60, plus 90 and 120 on screens that support them. After the in-game panel raised a cap, the limiter stopped waiting (Metroid Dread ran at 118 fps on a 120 Hz screen); it now starts a new schedule.
-- **Upstream Banana Native fixes.** Five upstream changes are ported: default vertex attributes, present ordering with LSFG pacing from the game's frame time, frame-step stalls no longer counted as late, dropped frames counted as shown, and Ocarina's white cloud at the Kokiri Forest exit (NaN mist output written as 0). These had a code review only, with no phone check.
-- **Launcher.** **Add game** opens the file picker at once. **Asterwake on GitHub** replaces the Player wiki link. A new Settings › **Debug logs** toggle starts games with every log group. Controller focus and scrolling are fixed in the lists and the in-game panel. Every game, including one started from a frontend, now ends on Home. All 11 translations are updated.
-- **Game icons from the internet.** A game with no icon of its own gets one from tinfoil.media, looked up by title ID (Ocarina of Time uses a fixed cover). Only the title ID is sent, with a fixed User-Agent and no cookies. The icon is cached, and offline the game simply shows no icon.
+- **Thor integration.** A tested Turnip driver is bundled, with per-game recommendations, built-in controller labels and second-screen handling. Your driver, display and game settings stay configurable.
+- **Prepare before play.** Known graphics pipelines are prepared behind a progress screen before gameplay advances, from bundled starter recipes (4,335 for Ocarina of Time, 3,805 for Kirby Air Riders) and the recipes your device learns. Compatible driver caches are reused on later launches.
+- **Shaders while playing.** A game without a translated shader library can start at once: a run-time layer translates the shaders it asks for and publishes them in small groups while you play, compute shaders first.
+- **Switch 1 games.** **Add game** accepts Switch 1 titles. A game without a curated profile gets a generated one, then the same Prepare.
+- **Prepare on the phone.** The code rewrite scans on several cores, the game's own Oodle decoder reads compressed Unreal archives, and the Prepare card shows the step, elapsed time and time left. Prepare can be paused and resumed.
+- **Encrypted NSP import.** Import your own console's `prod.keys` once, then decrypt your base-game NSP into a `.nup` on the device ([details](ASTERWAKE.md#import-an-encrypted-switch-nsp)).
+- **Frame rate caps for every game.** Even a game that picks its own rate can be capped at 30, 40, 45 or 60, and at 90 or 120 on screens that support them.
+- **Graphics fixes measured on the Thor.** Fewer vertex-shader memory lookups in Ocarina, and texture-pool, buffer-texture and render-target fixes shared by every game ([measured progress](#measured-progress)).
+- **Launcher.** Controller navigation throughout, quiet logs by default with a Settings › **Debug logs** switch, and game icons looked up by title ID for games that have none (only the title ID is sent).
 
-The [release notes](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw131) list every change, what was measured, and the known issues. Install and update from the Asterwake release page. This build still has the upstream in-app update checker.
+## Games on the Thor
 
-## Preview 8
+Results on the AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 16 GB) with the bundled Turnip driver. Upstream compatibility on phones is in [About Banana Native](#games).
 
-Preview 8 ships **0.3.51-aw82**, built from the tagged source. It keeps everything in Preview 7 and adds:
+| Game | Status on the Thor |
+|---|---|
+| The Legend of Zelda: Ocarina of Time (`0400486024DEC000`) | Plays with full foliage; about 22–25 fps in Castle Town against a goal of 30 ([notes](dm/games/0400486024DEC000/README.md)) |
+| Kirby Air Riders (`040077201BE50000`) | Experimental; menus and races at 30 fps ([notes](dm/games/040077201BE50000/README.md)) |
+| DRAGON BALL: Sparking! ZERO (`010035F022078000`) | Switch 1, generated profile; menus 30 fps, main menu 59 fps, battles 55–60 fps; Qualcomm's own driver not tested |
+| STAR WARS: The Force Unleashed (`0100153014544000`) | Switch 1, generated profile; opening crawl and about 6 minutes of Kashyyyk at 60 fps |
+| Metroid Dread (`010093801237C000`) | Switch 1, generated profile; title screen at 51 fps, paced by the host |
 
-- **Kirby Air Riders menu lighting fixed.** The Air Ride menu bakes its lighting once per load from light-probe textures it reads through the bindless texture pool. Pool slots could still point at images that had already been released, and the first frames read probe textures that were not made yet, so the cards, the title sign or the preview came out white, cyan, grey or dark until a restart. Released slots are now rewritten, and the textures a compute pass reads through a handle table are made before the pass runs. On the Thor the menu came out correct after three fresh boots and eleven races; before, every boot broke within two races.
-- **Texture-pool handling.** A texture ID the game gives to a different texture shows the new texture at once, and a GPU-drawn image is shared with a new texture object only while it is still being drawn. These mechanisms are shared by all games; Ocarina was played in the field with no regression.
-- **Quiet logs by default.** Every log line now sits behind one switch table with log groups, and default play writes no informational log lines. Put `DM_LOG=all` in `env.txt` for the previous logs; the `logs` and `switches` control commands list and change groups and switches while a game runs.
+## Releases
 
-Install and update from the Asterwake release page. This build still has the upstream in-app update checker.
+Each release's notes list its changes, what was measured and its known issues. Install and update from the [release page](https://github.com/Link-248/asterwake/releases); the app's in-app update checker is still upstream's.
 
-## Preview 7
-
-Preview 7 ships the tested **0.3.51-aw52** APK. It brings the accumulated Asterwake work forward from Preview 6 and incorporates Banana Native **v0.3.51**. The fork originally started from v0.3.43. Our goal is at least 30 native FPS with consistent frame pacing and an accurate picture; demanding scenes still fall short.
-
-- **Prepare before play.** Known graphics pipelines are prepared behind a progress screen before gameplay advances. Compatible driver caches and learned recipes are reused on later launches. Ocarina includes 4,335 starter recipes, up from 3,456 in the upstream base. New effects can still need compilation during play.
-- **Less Ocarina vertex-shader work.** The Vulkan shader-library pass reduces repeated memory-table lookups in eligible vertex shaders. The earlier shader edits apply only when the original module digest matches, including compatible older libraries. See the [Ocarina measurements](dm/games/0400486024DEC000/README.md#asterwake-on-adreno-740).
-- **Thor integration.** A tested Turnip driver, per-game recommendations, built-in controller labels and second-screen handling are included. Your driver, display and game settings remain configurable.
-- **Experimental Kirby Air Riders 1.3.3.** The Android profile includes 3,805 observed pipeline recipes, shader/material work and memory-management changes. Floria Fields reached the finish and results on the tested 16 GB Thor. Menu instability and lighting defects remain. See the [Kirby notes](dm/games/040077201BE50000/README.md).
-- **On-device preparation.** Import and shader preparation use your own game dump, with optional compute-pipeline preparation after a shader-library import. No game dump or device-specific compiled cache is distributed.
-
-The pipeline-preparation and cache mechanisms are shared across games. The vertex-shader pass targets eligible shader patterns; its measured gains here are from Ocarina. Starter recipes, shader-edit tables and game recommendations are title-specific. Other titles have not been shown to gain the same amount.
-
-Install and update from the Asterwake release page. This frozen aw52 build still has the upstream in-app update checker.
+- **[Preview 9](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw131)** (0.3.51-aw131, latest): Switch 1 games, Kirby Air Riders fixes, faster Prepare on the phone, encrypted NSP import, the live shader layer and frame rate caps for every game.
+- **[Preview 8](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw82)** (0.3.51-aw82): Kirby Air Riders menu lighting, texture-pool handling and quiet logs.
+- **[Preview 7](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw52)** (0.3.51-aw52): Prepare before play, Ocarina vertex-shader work, Thor integration and Banana Native v0.3.51.
 
 ## Measured progress
 
-These are measurements on the Thor with Turnip 27.0.0-20261117-r3. The shader comparisons isolate individual changes in earlier development builds whose optimizations are retained in aw52. They are **not a stock Banana Native versus aw52 benchmark**, and the gains should not be added together.
+These are measurements on the Thor with Turnip 27.0.0-20261117-r3. The shader comparisons isolate individual changes in earlier development builds whose optimizations are retained in aw52 and later builds. They are **not a stock Banana Native versus aw52 benchmark**, and the gains should not be added together.
 
 | Comparison | Before | After | Scope |
 |---|---:|---:|---|
@@ -55,7 +48,7 @@ These are measurements on the Thor with Turnip 27.0.0-20261117-r3. The shader co
 | Vertex-shader rewrite, paired libraries | 49.3 ms GPU | 39.6 ms GPU | About 20% less GPU time at the same market spawn; tested on aw43, integrated in aw44 and retained in aw52 |
 | Bundled Ocarina pipeline recipes | 3,456 | 4,335 | 879 more recipes than the original and v0.3.51 upstream bases; coverage, not an FPS measurement |
 
-The saved **aw52 test-build Castle Town walk** measured **18.36 native FPS**, **74.62 ms p95** and **101.42 ms worst frame** across 112 frames, with **zero pending-pipeline skips**. It used a warm cache, full model/foliage distance, SGSR1 and frame generation off. This short capture is a regression baseline, not a claim of steady 30 FPS. A separate warm launch of the signed player APK checked 4,568 locally learned recipes in 4.2 seconds; first-time preparation can take much longer.
+The saved **aw52 test-build Castle Town walk** measured **18.36 native FPS**, **74.62 ms p95** and **101.42 ms worst frame** across 112 frames, with **zero pending-pipeline skips**. It used a warm cache, full model/foliage distance, SGSR1 and frame generation off. This short capture is a regression baseline, not a claim of steady 30 FPS. A separate warm launch of the signed player APK checked 4,568 locally learned recipes in 4.2 seconds; first-time preparation can take much longer. A later Castle Town walk on the Preview 9 tree (aw85, after the Switch 1 work) measured **22.36 native FPS**, **48.3 ms p95** and **57.8 ms worst frame**, with no frame over 66 ms.
 
 The [release notes](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw52) describe the tested build and remaining limits. Banana Native and [nxnative](https://github.com/seedds/nxnative) provide the underlying runtime, shader translation and much of the preparation machinery. The pre-play hold adapts upstream work; the Asterwake-specific changes and their measurements are documented in the game notes.
 
@@ -95,16 +88,6 @@ frame rate, and ships so that people can test it and help. Ocarina of Time: only
 tested; the first starts are slow (minutes of loading, then low fps and black frames) until the GPU driver's pipeline cache fills.
 Games with a recommendation for your phone show it at the top of their ⋯ page: one tap applies it. Game language follows the
 phone (Polish and Thai too, where the game has them) or can be set per game. [Experimental games](docs/guides/experimental-games.md) has their known problems and how to help.
-
-### Switch 1 games (Asterwake)
-
-These Switch 1 games have been run on the Thor through generated profiles. None has a curated profile, and each was tested only as far as the notes say.
-
-| Game | Status on the Thor |
-|---|---|
-| DRAGON BALL: Sparking! ZERO (`010035F022078000`) | Prepares on the phone; menus 30 fps, main menu 59 fps, CPU battles 55–60 fps with the battle ground drawn correctly. Qualcomm's own driver is not tested |
-| STAR WARS: The Force Unleashed (`0100153014544000`) | Opening crawl and about 6 minutes of Kashyyyk at 60 fps |
-| Metroid Dread (`010093801237C000`) | Title screen at 51 fps, paced by the host; the host's frame rate caps apply |
 
 ## What you need
 
