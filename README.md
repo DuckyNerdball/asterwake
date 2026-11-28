@@ -9,7 +9,8 @@ An experimental fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaN
 Preview 9 ships **0.3.51-aw131**, built from the tagged source. It keeps everything in Preview 8 and adds:
 
 - **Switch 1 games.** **Add game** now accepts Switch 1 title IDs (`0100…`). A game without a curated profile gets a generated one, then Prepare and the generic host, and the run-time shader layer (**Shaders while playing**) covers Maxwell shaders. On the Thor, DRAGON BALL: Sparking! ZERO prepares on the phone and plays: menus at 30 fps, the main menu at 59 fps and CPU battles at 55–60 fps. STAR WARS: The Force Unleashed plays at 60 fps, and Metroid Dread reaches its title screen. See [Switch 1 games](#switch-1-games-asterwake) for what is still open.
-- **Renderer fixes found on Switch 1, shared by every game.** Sampled buffer textures had been bound as empty views, which left characters and lit materials black. They are now bound as texel buffers, with offsets aligned as the device allows. Masked colour clears and depth-stencil (D24S8) texture-to-buffer copies are now supported. Shader key tables are never rewritten once published, which fixes an out-of-bounds read and a use-after-free that also reached Switch 2 games. For Switch 1 games, a render target that writes over a compressed texture's memory now updates that texture.
+- **Renderer fixes found on Switch 1, shared by every game.** Sampled buffer textures had been bound as empty views, which left characters and lit materials black. They are now bound as texel buffers, with offsets aligned as the device allows. Masked colour clears and depth-stencil (D24S8) texture-to-buffer copies are now supported. Shader key tables are never rewritten once published, which fixes an out-of-bounds read and a use-after-free that also reached Switch 2 games. For Switch 1 games, a render target that writes over a compressed texture's memory now updates that texture, which fixes Sparking! ZERO's black battle ground.
+- **Kirby Air Riders.** The race slowdown, the track lighting and shadow problems and the pale menu video, still open in Preview 8, are fixed. Kirby stays marked experimental ([notes](dm/games/040077201BE50000/README.md)).
 - **Faster Prepare.** The code rewrite's scan runs natively on up to four threads. On the Thor, Sparking! ZERO's main module took 140 s instead of 640 s, with byte-identical output. A private decoder service runs the game's own Oodle decoder, so Prepare can read Oodle-compressed Unreal archives. The Prepare card shows the step, elapsed time and, once the rate is steady, the time left.
 - **Encrypted NSP import.** Tap the key icon on Home to import your own `prod.keys`, then pick a base-game NSP in **Add game** and tap **Decrypt NSP** ([details](ASTERWAKE.md#import-an-encrypted-switch-nsp)).
 - **Live shader layer.** While a game runs, the layer publishes new shaders after each small group, compute shaders first, so missing effects fill in sooner. Draws that use a new layer shader can come a few frames late instead of stalling the frame. A tools update with unchanged output keeps the shaders a phone has already built.
@@ -101,7 +102,7 @@ These Switch 1 games have been run on the Thor through generated profiles. None 
 
 | Game | Status on the Thor |
 |---|---|
-| DRAGON BALL: Sparking! ZERO (`010035F022078000`) | Prepares on the phone; menus 30 fps, main menu 59 fps, CPU battles 55–60 fps. Open: dark marks and smears on the battle ground, choppy 60 fps pacing, a first Prepare of about 45 minutes, Qualcomm's own driver not tested |
+| DRAGON BALL: Sparking! ZERO (`010035F022078000`) | Prepares on the phone; menus 30 fps, main menu 59 fps, CPU battles 55–60 fps with the battle ground drawn correctly. Qualcomm's own driver is not tested |
 | STAR WARS: The Force Unleashed (`0100153014544000`) | Opening crawl and about 6 minutes of Kashyyyk at 60 fps |
 | Metroid Dread (`010093801237C000`) | Title screen at 51 fps, paced by the host; the host's frame rate caps apply |
 
@@ -135,7 +136,7 @@ real PC — please report how it goes.
 **Phone only** ([guide](docs/guides/getting-started.md)): copy the game folder to the phone, tap **Add game**, then
 **Prepare**. It runs in the background and can be paused; keep the phone on the charger. The first Prepare takes
 about 20–45 minutes (mostly translating shaders). Prepare is incremental: later runs reuse existing shaders and
-only rewrite code when its key changes (a few minutes). A large Switch 1 game takes longer: Sparking! ZERO's first Prepare took about 45 minutes on the Thor, most of it decrypting the game's own archives. A computer is recommended for Mario Kart World (`0400C3F00006E000`).
+only rewrite code when its key changes (a few minutes). A computer is recommended for Mario Kart World (`0400C3F00006E000`).
 
 ## Problems
 
