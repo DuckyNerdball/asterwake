@@ -93,6 +93,7 @@ Folded on a phone; tap **Show**. These are for testers; the defaults are the tes
 | **RAM saver: Strong** | Everything RAM saver does, and more: the two finest texture levels of large textures are left out (close-up textures get visibly softer), the texture cache is held to a sixth of the phone's RAM, and background pipelines compile one at a time (more stutter while new effects appear for the first time). Frame generation is not touched, so turn it off yourself to save more. For a game that is still ended by Android on a phone with 12 GB. | Off |
 | **Use fast cores** | Keeps busy threads off the small cores. Also in **Settings**. | Off: "not measured yet", and it may work against the app's own performance hints |
 | **Pause on return** | Returning from the background shows the game paused until a tap. | On |
+| **Quiet lower screen** | AYN Thor only (the row is shown only there): keeps the Thor's lower-screen home app out of the foreground while the game is visible, so the lower display stays quiet. Off shows the usual lower screen app. | On |
 | **Extra environment** | One `KEY=VALUE` line per setting, for testers. | None |
 
 ## Frame generation

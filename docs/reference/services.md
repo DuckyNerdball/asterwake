@@ -433,7 +433,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 ### The six-axis history repeated the newest sample
 
-- **Symptom:** motion aiming feels late and loses part of a quick turn, most in a 30 fps game; the present path is not behind (`DM_VK_PRESENT_TRACE=1`: a frame is on the screen about 11 ms after it is queued).
+- **Symptom:** motion aiming feels late and loses part of a quick turn, most in a 30 fps game; the present path is not behind (`DM_VK_PRESENT_TRACE=1`, a switch since removed: a frame was on the screen about 11 ms after it was queued).
 - **Cause:** `six_states` filled every entry of the history a game asks for with the newest sample. A game that reads the states since its last frame (`GetSixAxisSensorStates` once a frame) got one sample a frame: at 30 fps and a 109 Hz gyroscope, one of the three or four that arrived, and the turn the others measured never reached the game.
 - **Fix:** each motion source keeps its last 64 samples with their times (`live_motion.hist`), and entry i of a read is the sample that was current i × 5 ms ago (`motion_live_hist`: the source chosen as `motion_live` chooses it; a time before the oldest kept sample gives that one). One state read is the newest sample, as before. The first read logs `hid: the game reads N six-axis states at a time`. `t_hid` checks the history. From Peanuts Native (igawa6/peanuts-native 9ae221f87ffc); not yet confirmed by play here.
 - **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) on an AYN Thor (Peanuts Native).

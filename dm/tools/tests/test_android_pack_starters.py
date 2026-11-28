@@ -30,6 +30,10 @@ static char g_pw_path[] = "local.keys", g_pc_path[] = "driver", g_pw_shared[1];
 static const size_t dm_vk_prewarm_seed_len;
 static const unsigned char dm_vk_prewarm_seed[1];
 static const char *dm_module_dir(void) { return "."; }
+// pw_cost_load also feeds the pipeline libraries made ahead (tested in dm/host/tests/t_android_libsahead.c): off here
+static struct { int qcom_old; } V;
+static int la_on(void) { return 0; }
+static void la_learn(const uint64_t key[5], const void *kb, uint32_t klen, int known) { (void)key; (void)kb; (void)klen; (void)known; }
 '''
         fixture += section('static pthread_mutex_t g_pw_mu', 'static _Atomic uint32_t g_pw_next')
         fixture += section('static size_t pw_size(', '// Called under g_mu, once per prewarmed')

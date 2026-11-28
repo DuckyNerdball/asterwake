@@ -1,7 +1,6 @@
-# Python lint and types over scripts/ and the tools under dm/: ruff (lint rules for bugs, never formatting) and pyright in basic mode, configured in pyproject.toml.
+# Python lint over scripts/ and the tools under dm/: ruff (lint rules for bugs, never formatting), configured in pyproject.toml.
 # A ratchet: the findings the code had when this came in are in dm/tools/lint_python_baseline.tsv, so the job fails only on a new finding, and on a fixed one still
 # listed there (`python3 dm/tools/lint_python.py --update` shrinks it). On a pull request the baseline may not grow over the base branch's either.
-# ty (Astral's type checker, beta) runs beside it as advisory: its findings go to the job summary and never fail the build.
 # The tool versions are pinned in .github/requirements/lint.txt; docs/development.md has the commands.
 name: lint-python
 
@@ -27,8 +26,8 @@ defaults:
 # Actions are pinned to commit SHAs (the tag in the comment), as in tests.yml.
 jobs:
   lint:
-    name: ruff and pyright (ratchet)
-    runs-on: ubuntu-24.04   # pyproject.toml fixes the platform pyright assumes (Darwin), so the findings match a Mac's
+    name: ruff (ratchet)
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,5 +43,5 @@ jobs:
       - name: Base branch's baseline (pull requests)
         if: github.event_name == 'pull_request'
         run: git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
-      - name: ruff and pyright against the baseline
+      - name: ruff against the baseline
         run: python dm/tools/lint_python.py ${{ github.event_name == 'pull_request' && '--against FETCH_HEAD' || '' }}

@@ -159,11 +159,11 @@ Python standard library; LZ4 is loaded when decoding NSO files.
 ## Continuous integration
 
 `.github/workflows/tests.yml` runs host and CPU graphics tests, Python tool
-tests, Mac builds for NVN/Vulkan/OpenGL profiles, and iOS source compilation.
+tests and Mac builds for NVN/Vulkan/OpenGL profiles (iOS is not built in CI).
 It also runs the CPU texture layout/deswizzle test (`dm/gfx/tex/tests/t_tex`)
 and the host's `tsan` and `memory-tsan` targets for audio and memory races.
 The texture format test (`t_fmt_mtl`) creates Metal textures and stays local.
-All five macOS jobs, including the sanitizer job, run with the toolchain the
+All four macOS jobs, including the sanitizer job, run with the toolchain the
 project supports: Xcode 27.2 on GitHub's `xcode-27` image, named by path in
 `DEVELOPER_DIR` so a new default Xcode on the image does not change CI. The
 jobs that compile Metal first install the selected Xcode's separate Metal
@@ -199,16 +199,16 @@ test (an uninstrumented system framework, a test fixture); then it gets an entry
 with its reason. A fix removes any existing entry in the same change: the job
 then checks the repaired code. A change to `ignorelist.txt` rebuilds the ASan tests.
 
-A `coverage` job measures which lines the tests run, and reports only: no
-threshold fails it. It builds the host unit tests and the CPU texture test again
+Coverage is measured locally only (CI does not run it). It builds the host unit
+tests and the CPU texture test again
 with clang's source-based coverage (`make coverage`, into `build/cov` and `cov/`;
 `dm/sanitizers/coverage.mk`), and runs the tool tests (`dm/tools/tests`) under
 coverage.py over `dm/tools`, `dm/gfx/tools`, `dm/games` and `scripts`
 (configured in `pyproject.toml`, pinned in `.github/requirements/coverage.txt`).
-`dm/tools/coverage_report.py` turns the reports into the job summary: line
+`dm/tools/coverage_report.py` turns the reports into a summary: line
 coverage per area, the 15 largest files and, on a pull request, the changed lines
 the tests run and those they do not. The C areas list only the files a test
-compiles. The raw reports are the job's `coverage` artifact. Locally (about two
+compiles. Locally (about two
 minutes on an Apple-silicon Mac, most of it the tool tests):
 
 ```sh
@@ -221,7 +221,8 @@ python3 dm/tools/coverage_report.py --host dm/host/tests/build/cov/coverage.lcov
     --textures dm/gfx/tex/tests/cov/coverage.lcov --python coverage.json --base main
 ```
 
-A separate iOS job uses XcodeGen and the production project template to compile
+The iOS smoke build (local only; CI does not run it) uses XcodeGen and the
+production project template to compile
 `Launcher.swift`, link the complete app and stage synthetic resources. It uses
 tiny zero-filled embedded modules, needs no game files or keys, and neither
 signs nor installs the app. This checks build integration, not game execution.
@@ -236,11 +237,10 @@ header is generated under `dm/host/gen/` as usual. CI uploads failure logs.
 GPU regression tests still run locally with `make -C dm/gfx/tests GAME=<id> run`.
 
 `.github/workflows/lint-python.yml` lints `scripts/` and the Python tools under
-`dm/` with ruff (rules for bugs, never reformatting) and type-checks them with
-pyright in basic mode (`pyproject.toml`). It is a ratchet: today's findings are
+`dm/` with ruff (rules for bugs, never reformatting; `pyproject.toml`); there is
+no type checker. It is a ratchet: today's findings are
 in `dm/tools/lint_python_baseline.tsv`, so it fails only on a new finding, or on
-a fixed one still listed there. Astral's ty, a faster type checker, can replace
-pyright once it is stable. With the pinned tools in a new venv:
+a fixed one still listed there. With the pinned tool in a new venv:
 
 ```sh
 python3 -m venv /path/to/lint-venv && /path/to/lint-venv/bin/pip install -r .github/requirements/lint.txt
@@ -249,11 +249,17 @@ python3 -m venv /path/to/lint-venv && /path/to/lint-venv/bin/pip install -r .git
 ```
 
 The baseline never gains entries: fix a new finding, or silence it on its line
-(`# noqa: <rule>`, `# pyright: ignore[<rule>]`) with a reason. Only a raised tool
+(`# noqa: <rule>`) with a reason. Only a raised tool
 version in `.github/requirements/lint.txt` rewrites it (`--rebaseline`). On pull
-requests, only the checker whose pinned release version increased may gain
-baseline entries or counts. Comments, dependency updates and checker downgrades
-do not allow growth.
+requests, the baseline may gain entries or counts only when ruff's pinned release
+version increased. Comments, dependency updates and downgrades do not allow growth.
+
+Findings in files whose bytes are a version stay in the baseline rather than being
+fixed for the lint alone, since any edit, even a `noqa` comment, moves that version
+for every device: the rewriter's files (`REWRITER` in `scripts/pack_android.py`:
+every pack's code is rewritten again), the Vulkan chain's (`VK_FILES` in
+`vk_android_build.py`: every device rebuilds its shaders) and the shader chain's
+(`FILES` in `dmsh_chain.py`). Fix them in a change that moves the version anyway.
 
 `scripts/bug_report.py` (`-h`) collects the logs, versions and settings a bug report needs into one zip ([CONTRIBUTING.md](../CONTRIBUTING.md#reporting-a-problem)); it reads an allow-list of text files only.
 For a Mac app, it reads the name, title ID and game version from `Info.plist`, lists the chain folders in `Contents/Resources/msl`, and includes both the player's and the bundle's `env.txt`. Recorded `DMCommit` and `DMChain` values take precedence; `dm/mac/pack_app.py` and `dm/ios/tools/build_ipa.sh` write them (the packing checkout's short hash, `+dirty` with uncommitted changes to tracked files, and the chain of the libraries the app carries), and the host logs them at start (`build: commit …, shader chain …, profile …`). An app without a commit stamp (packed before these keys) reports its commit as unknown. The collector's checkout and chain are labeled separately. An NSP build lists available chain folders under `shader/cache` (Mac), `shader/ios` (iOS) and `shader`; old cached folders do not identify the chain that ran. The 4 MB file limit and 20 MB bundle limit include `report.md` and truncation markers; space for the report is reserved before logs are collected. Explicit `.keys` inputs are refused.
@@ -288,7 +294,9 @@ SDKROOT=$(xcrun --show-sdk-path) CLANG_BIN=/path/to/llvm/bin/clang CC=/path/to/l
 `.github/workflows/lint-c.yml` checks the C and Objective-C of `dm/host` and
 `dm/gfx` on a Mac (the sources need the macOS SDK), in about five minutes. It
 builds a compile database from dry runs of the Makefiles, then runs clang-tidy
-with the bug-finding checks of `.clang-tidy` and clang's static analyzer. That
+with the bug-finding checks of `.clang-tidy` and clang's static analyzer.
+Findings in the test folders (`dm/host/tests`, `dm/gfx/tests`, `dm/gfx/tex/tests`)
+do not count, though the tests are still compiled to reach the code they include. That
 is a ratchet like the Python one: `dm/tools/lint_c_baseline.tsv` counts the
 findings per file and check (no line numbers, so moving code changes nothing),
 and the job fails when a file has more findings of a check than listed, when it
@@ -309,7 +317,10 @@ python3 dm/tools/lint_c.py tidy --update       # after fixing findings: lowers t
 
 Raising `LLVM_VERSION` takes a new baseline in the same change
 (`tidy --rebaseline`; `dm/tools/tests/test_lint_c.py` checks that the two name
-the same release).
+the same release). Its findings also depend on the macOS SDK the sources are
+parsed with, so make that baseline with CI's toolchain: run the workflow by hand
+(Actions, lint-c, Run workflow) on the branch with `rebaseline` ticked, and
+commit the `lint_c_baseline.tsv` from the run's `lint-c` artifact.
 
 ## The packing script in detail
 

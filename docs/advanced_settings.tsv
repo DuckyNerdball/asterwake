@@ -38,6 +38,7 @@ DM_CHEATS_ANY_BUILD	developer	Packing			text			both
 DM_CHEATS_DEBUG	developer	Diagnostics			text			both							
 DM_CHEATS_ON	developer	Packing			text			both							
 DM_CHEATS_WINDOW	internal	Packing			text			both						Mac or iOS only	
+DM_CODEC_PICTURE_TRACE	developer	Diagnostics			text			both							
 DM_CODEC_STATS	developer	Diagnostics			text			both							
 DM_CODEC_THREAD	developer	Performance			text			both							
 DM_COOP	developer	Game			text			both							
@@ -494,6 +495,7 @@ DM_VK_BAR_NARROW	developer	Graphics			text			both
 DM_VK_BC_RT	developer	Graphics			text			both							
 DM_VK_BIGIMG_MB	developer	Diagnostics			text			both							
 DM_VK_BIND_LOG	developer	Diagnostics			text			both							
+DM_VK_BIND_LOG_ALL	developer	Diagnostics			text			both							
 DM_VK_BISECT	developer	Diagnostics			text			both							
 DM_VK_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only	
 DM_VK_CB_RELEASE	developer	Diagnostics			text			both							
@@ -573,6 +575,7 @@ DM_VK_GPU_FLOOR_KGSL	developer	Graphics			text			both
 DM_VK_GPU_FLOOR_LO	developer	Graphics			text			both							
 DM_VK_GPU_FLOOR_LOG	developer	Diagnostics			text			both							
 DM_VK_GPU_FLOOR_PERIOD	developer	Graphics			text			both							
+DM_VK_GPU_TAKEOVER_RELOAD	developer	Diagnostics			text			both							
 DM_VK_GSR2_BOXMOTW	developer	Diagnostics			text			both							
 DM_VK_GSR2_BSMOV	developer	Diagnostics			text			both							
 DM_VK_GSR2_CLARITY	developer	Graphics			text			both							
@@ -591,6 +594,8 @@ DM_VK_GS_FILL	developer	Graphics			text		1 with Qualcomm's driver, 0 with others
 DM_VK_GS_LINK	developer	Graphics			text			both							
 DM_VK_GS_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_GUEST_FPCR	developer	Diagnostics			text			both							
+DM_VK_GW_HOSTWRITE	developer	Diagnostics			text			both							
+DM_VK_GW_HOSTWRITE_LOG	developer	Diagnostics			text			both							
 DM_VK_GW_SORT_KEEP	developer	Graphics			text			both							
 DM_VK_HANG_EXIT	developer	Graphics			text			both							
 DM_VK_HANG_S	developer	Graphics			text			both							
@@ -609,12 +614,16 @@ DM_VK_IMG_RESERVE_MB	developer	Memory			text			both
 DM_VK_IMG_RETYPE	developer	Memory			text			both							
 DM_VK_IMG_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_IMG_UPGRADE	developer	Memory			text			both							
+DM_VK_IMG_WATCH	developer	Diagnostics			text			both							
+DM_VK_IMG_WATCH_LINES	developer	Diagnostics			text			both							
 DM_VK_IMPORT_PROGRESS	internal	Packing			text			both						Set by the importer	
 DM_VK_IND_PEEK	developer	Diagnostics			text			both							
 DM_VK_IND_PEEK_LINES	developer	Diagnostics			text			both							
 DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game settings > Instanced draws					
 DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both							
 DM_VK_KGSL_FILTER	developer	Graphics			text			both							
+DM_VK_KIRBY_PROBE_SHOT	developer	Diagnostics			text			both							
+DM_VK_KIRBY_TILE_LIGHTS	developer	Diagnostics			text			both							
 DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game settings > Shaders while playing					
 DM_VK_LAYER_DIR	internal	Graphics			text			both						set by the launcher	
 DM_VK_LAYER_DROP	developer	Graphics			text			both							
@@ -699,9 +708,17 @@ DM_VK_PLACE_SHADER_POOLS	developer	Memory			text			both
 DM_VK_POOL_EAGER	developer	Graphics			text			both							
 DM_VK_POOL_FB	developer	Memory			text			both							
 DM_VK_POOL_FB_EARLY	developer	Diagnostics			text			both							
+DM_VK_POOL_HANDLES	developer	Diagnostics			text			both							
+DM_VK_POOL_HANDLES_LOG	developer	Diagnostics			text			both							
+DM_VK_POOL_REL_REWRITE	developer	Diagnostics			text			both							
+DM_VK_POOL_REWRITE	developer	Diagnostics			text			both							
 DM_VK_POOL_SHARE	developer	Graphics			text			both							
+DM_VK_POOL_SHARE_FRAMES	developer	Diagnostics			text			both							
+DM_VK_POOL_SHARE_LOG	developer	Diagnostics			text			both							
+DM_VK_POOL_SHARE_REDRAWN	developer	Diagnostics			text			both							
 DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both							
 DM_VK_POOL_SWAP_LATE	developer	Graphics			text			both							
+DM_VK_POOL_SWAP_LATE_SAME	developer	Diagnostics			text			both							
 DM_VK_PREFAULT	developer	Diagnostics			text			both							
 DM_VK_PREPARE	developer	Graphics			text		1: the game waits at its start until the pipelines of earlier runs are made	both							
 DM_VK_PREPARE_CLOCK	developer	Graphics			text		1: the guest clock stands still while the game waits	both							
@@ -791,6 +808,7 @@ DM_VK_SUBGROUP_GS	developer	Graphics			text		0 (one-lane geometry subgroups) wit
 DM_VK_SUBGROUP_PIN	developer	Performance			text			both							
 DM_VK_SWAP_RB	developer	Diagnostics			text			both							
 DM_VK_SYNCLOG	developer	Diagnostics			text			both							
+DM_VK_TAKEOVER_LOG	developer	Diagnostics			text			both							
 DM_VK_TBUF	developer	Graphics			text			both							
 DM_VK_TBUF_RECOPY	developer	Diagnostics			text			both							
 DM_VK_TEST_HANG	developer	Diagnostics			text			both							
@@ -799,12 +817,14 @@ DM_VK_TEX_MEMO	developer	Memory			text			both
 DM_VK_TEX_PEEK	developer	Diagnostics			text			both							
 DM_VK_TEX_PEEK_FROM	developer	Diagnostics			text			both							
 DM_VK_TEX_PEEK_LINES	developer	Diagnostics			text			both							
+DM_VK_TEX_RELOAD	developer	Diagnostics			text			both							
 DM_VK_TEX_RETYPE	developer	Graphics			text			both							
 DM_VK_TEX_SOFT	advanced	Memory	Soft textures	the game runs out of memory; large textures lose their finest level and look a little softer	toggle	Off=0;On=1	The game's profile decides	game	Textures look slightly softer. Not measured on every game.				lmk-kill;killed;out of memory		
 DM_VK_TEX_SOFT_LEVELS	advanced	Memory	Soft texture levels	the game still runs out of memory with Soft textures on (more levels save more, textures get softer)	choice	1 level=1;2 levels=2;3 levels=3	1 level	game	Textures look softer with more levels.						
 DM_VK_TEX_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_TEX_STATS	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_DRAWS	developer	Diagnostics			text			both							
+DM_VK_TEX_STATS_HANDLES	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_LEVELS	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_LINES	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_TABLE	developer	Diagnostics			text			both							
