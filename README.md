@@ -1,8 +1,24 @@
 # Asterwake
 
-An experimental fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) focused on gameplay performance, frame pacing and visual accuracy on Android. Development and device testing focus on the Snapdragon 8 Gen 2 AYN Thor with Adreno 740, using The Legend of Zelda: Ocarina of Time and Kirby Air Riders.
+An experimental fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) focused on gameplay performance, frame pacing and visual accuracy on Android. Development and device testing focus on the Snapdragon 8 Gen 2 AYN Thor with Adreno 740, using The Legend of Zelda: Ocarina of Time and Kirby Air Riders, and since Preview 9 some Switch 1 games.
 
-**[Download Preview 8](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw82)** · [Install and build](ASTERWAKE.md) · [All releases](https://github.com/Link-248/asterwake/releases)
+**[Download Preview 9](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw131)** · [Install and build](ASTERWAKE.md) · [All releases](https://github.com/Link-248/asterwake/releases)
+
+## Preview 9
+
+Preview 9 ships **0.3.51-aw131**, built from the tagged source. It keeps everything in Preview 8 and adds:
+
+- **Switch 1 games.** **Add game** now accepts Switch 1 title IDs (`0100…`). A game without a curated profile gets a generated one, then Prepare and the generic host, and the run-time shader layer (**Shaders while playing**) covers Maxwell shaders. On the Thor, DRAGON BALL: Sparking! ZERO prepares on the phone and plays: menus at 30 fps, the main menu at 59 fps and CPU battles at 55–60 fps. STAR WARS: The Force Unleashed plays at 60 fps, and Metroid Dread reaches its title screen. See [Switch 1 games](#switch-1-games-asterwake) for what is still open.
+- **Renderer fixes found on Switch 1, shared by every game.** Sampled buffer textures had been bound as empty views, which left characters and lit materials black. They are now bound as texel buffers, with offsets aligned as the device allows. Masked colour clears and depth-stencil (D24S8) texture-to-buffer copies are now supported. Shader key tables are never rewritten once published, which fixes an out-of-bounds read and a use-after-free that also reached Switch 2 games. For Switch 1 games, a render target that writes over a compressed texture's memory now updates that texture.
+- **Faster Prepare.** The code rewrite's scan runs natively on up to four threads. On the Thor, Sparking! ZERO's main module took 140 s instead of 640 s, with byte-identical output. A private decoder service runs the game's own Oodle decoder, so Prepare can read Oodle-compressed Unreal archives. The Prepare card shows the step, elapsed time and, once the rate is steady, the time left.
+- **Encrypted NSP import.** Tap the key icon on Home to import your own `prod.keys`, then pick a base-game NSP in **Add game** and tap **Decrypt NSP** ([details](ASTERWAKE.md#import-an-encrypted-switch-nsp)).
+- **Live shader layer.** While a game runs, the layer publishes new shaders after each small group, compute shaders first, so missing effects fill in sooner. Draws that use a new layer shader can come a few frames late instead of stalling the frame. A tools update with unchanged output keeps the shaders a phone has already built.
+- **Frame rate caps for games that pick their own rate.** When the host finds no limiter in a game, its caps pace the game: 30, 40, 45 and 60, plus 90 and 120 on screens that support them. After the in-game panel raised a cap, the limiter stopped waiting (Metroid Dread ran at 118 fps on a 120 Hz screen); it now starts a new schedule.
+- **Upstream Banana Native fixes.** Five upstream changes are ported: default vertex attributes, present ordering with LSFG pacing from the game's frame time, frame-step stalls no longer counted as late, dropped frames counted as shown, and Ocarina's white cloud at the Kokiri Forest exit (NaN mist output written as 0). These had a code review only, with no phone check.
+- **Launcher.** **Add game** opens the file picker at once. **Asterwake on GitHub** replaces the Player wiki link. A new Settings › **Debug logs** toggle starts games with every log group. Controller focus and scrolling are fixed in the lists and the in-game panel. Every game, including one started from a frontend, now ends on Home. All 11 translations are updated.
+- **Game icons from the internet.** A game with no icon of its own gets one from tinfoil.media, looked up by title ID (Ocarina of Time uses a fixed cover). Only the title ID is sent, with a fixed User-Agent and no cookies. The icon is cached, and offline the game simply shows no icon.
+
+The [release notes](https://github.com/Link-248/asterwake/releases/tag/v0.3.51-aw131) list every change, what was measured, and the known issues. Install and update from the Asterwake release page. This build still has the upstream in-app update checker.
 
 ## Preview 8
 
@@ -79,14 +95,24 @@ tested; the first starts are slow (minutes of loading, then low fps and black fr
 Games with a recommendation for your phone show it at the top of their ⋯ page: one tap applies it. Game language follows the
 phone (Polish and Thai too, where the game has them) or can be set per game. [Experimental games](docs/guides/experimental-games.md) has their known problems and how to help.
 
+### Switch 1 games (Asterwake)
+
+These Switch 1 games have been run on the Thor through generated profiles. None has a curated profile, and each was tested only as far as the notes say.
+
+| Game | Status on the Thor |
+|---|---|
+| DRAGON BALL: Sparking! ZERO (`010035F022078000`) | Prepares on the phone; menus 30 fps, main menu 59 fps, CPU battles 55–60 fps. Open: dark marks and smears on the battle ground, choppy 60 fps pacing, a first Prepare of about 45 minutes, Qualcomm's own driver not tested |
+| STAR WARS: The Force Unleashed (`0100153014544000`) | Opening crawl and about 6 minutes of Kashyyyk at 60 fps |
+| Metroid Dread (`010093801237C000`) | Title screen at 51 fps, paced by the host; the host's frame rate caps apply |
+
 ## What you need
 
 - An Android 13+ phone with a Snapdragon (Adreno) GPU and at least 12 GB of RAM, 16 GB for Mario Kart World
   (`0400C3F00006E000`). Tested on a Snapdragon 8 Elite Gen 5 with 16 GB, with the phone's own Qualcomm (system) driver
   and Turnip.
 - Your own dump of the game, as a folder (or a `.nup` file of one): `base/`, and `updates/<version>/` and `dlc/` if you
-  have them, each with `exefs/` and `romfs/`. The Android app reads plaintext NSPs in place. The current Asterwake source also supports
-  [importing an encrypted Switch NSP](ASTERWAKE.md#import-an-encrypted-switch-nsp).
+  have them, each with `exefs/` and `romfs/`. The Android app reads plaintext NSPs in place, and with your own `prod.keys` it can
+  [import an encrypted Switch NSP](ASTERWAKE.md#import-an-encrypted-switch-nsp).
 - Recommended: a Windows PC or a Mac, and a phone cooler.
 
 ## Setup
@@ -94,7 +120,7 @@ phone (Polish and Thai too, where the game has them) or can be set per game. [Ex
 Each game is prepared once into a **pack** (its code rewritten for Android, its shaders translated for Vulkan). A
 computer does this much faster than the phone.
 
-Install the [Asterwake preview APK](https://github.com/Link-248/asterwake/releases) and use **Add game** to select your own dump. The single-file picker can open a supported .nup in place. Upstream APKs are available from [Banana Native Releases](https://git.eden-emu.dev/moceure/BananaNative/releases).
+Install the [Asterwake preview APK](https://github.com/Link-248/asterwake/releases) and use **Add game** to select your own dump: the file picker opens at once. Pick a `.nup` or `.nsp`, or any file inside a dump folder to add that folder. The single-file picker can open a supported .nup in place. Upstream APKs are available from [Banana Native Releases](https://git.eden-emu.dev/moceure/BananaNative/releases).
 
 **PC (Windows) or Mac** ([guide](docs/guides/pc-mac-packing.md)). Mac: tested. Windows: new and not yet tested on a
 real PC — please report how it goes.
@@ -109,7 +135,7 @@ real PC — please report how it goes.
 **Phone only** ([guide](docs/guides/getting-started.md)): copy the game folder to the phone, tap **Add game**, then
 **Prepare**. It runs in the background and can be paused; keep the phone on the charger. The first Prepare takes
 about 20–45 minutes (mostly translating shaders). Prepare is incremental: later runs reuse existing shaders and
-only rewrite code when its key changes (a few minutes). A computer is recommended for Mario Kart World (`0400C3F00006E000`).
+only rewrite code when its key changes (a few minutes). A large Switch 1 game takes longer: Sparking! ZERO's first Prepare took about 45 minutes on the Thor, most of it decrypting the game's own archives. A computer is recommended for Mario Kart World (`0400C3F00006E000`).
 
 ## Problems
 
