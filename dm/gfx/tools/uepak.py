@@ -899,8 +899,8 @@ def job(romfs, main_nso, work, decode=None):
         if len(source) == 3:
             groups = []
             def lookup(gid):
-                groups.append(gid.hex())
-                return source[2](gid)
+                groups.append(gid.hex())   # noqa: B023  # called within this iteration
+                return source[2](gid)   # noqa: B023  # called within this iteration
             b = io_archive(p, path, decode, lookup)
             open(os.path.join(work, 'archives', name), 'wb').write(b)
             listing.append(dict(name=name, pak=os.path.relpath(p.path, romfs), path=f'chunk {p.ids[path].hex()}', shaders=len(archive(b)['shaders']),

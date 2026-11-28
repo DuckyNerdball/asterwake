@@ -5,8 +5,10 @@ import sys
 import unittest
 from unittest.mock import patch
 import zlib
+from pathlib import Path
 
-import test_split_shared as fixture
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_split_shared as fixture  # noqa: E402
 from test_uepak_iostore import chunk_id, container
 
 

@@ -29,7 +29,7 @@ class Grouping(unittest.TestCase):
 
     def test_top_level_rows(self):
         b = settings_body()
-        for row in ('"Check for updates"', '"Player wiki"', '"Folders"', '"Storage"', '"Keep the screen on while preparing"', '"GPU driver"', '"Advanced"',
+        for row in ('"Check for updates"', '"Asterwake on GitHub"', '"Folders"', '"Storage"', '"Keep the screen on while preparing"', '"GPU driver"', '"Advanced"',
                     '"Readiness check"', '"Graphics self-test"', '"Share log"', '"Tester settings"', '"ADB control (debug)"', '"Time of day"', '"Frame generation"'):
             self.assertIn(row, b)
         for row in ('ctl.addView(new Ui.Setting(this, "📳", "Rumble"', 'ctl.addView(xbox.view)', 'ctl.addView(padMap.view)', 'ctl.addView(touch.view)', 'ctl.addView(padPanel.view)', 'play.addView(rot.view)'):
@@ -67,7 +67,7 @@ class PerGameInput(unittest.TestCase):
 
     def test_game_page_rows(self):
         g = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
-        for title in ('Rumble', 'On-screen controls', 'Screen rotation', 'Controller panel'):
+        for title in ('Rumble', 'On-screen controls', 'Screen rotation', 'Controller: in-game panel'):
             self.assertRegex(g, r'controls\.add\(new Ui\.Setting\(a, "[^"]+", "%s"' % re.escape(title))
         self.assertIn('Default (Settings: %1$s)', g)
         self.assertIn('As in Settings: %1$s', g)

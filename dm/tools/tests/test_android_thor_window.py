@@ -72,9 +72,11 @@ public class WindowTest {
 #include <assert.h>
 #include <stdint.h>
 #include <stdatomic.h>
+#include <stdlib.h>
+#define VKA_ENV(name, dflt) (dflt)
 typedef int VkResult;
 enum { VK_SUCCESS = 0, VK_SUBOPTIMAL_KHR = 1000001003 };
-static struct { int q; } V;
+static struct { int q; uint64_t tl_queued; } V;
 static int answer, calls;
 static int submit(int q, const int *pi) { (void)q; (void)pi; calls++; return answer; }
 static struct { int (*vkQueuePresentKHR)(int, const int *); } vk = {submit};
@@ -90,6 +92,7 @@ int main(void) {
     present(0, 0, 0); assert(nxhost_game_present() == 1);
     present(2, -1, 0); present(3, 0, -1); assert(nxhost_game_present() == 1);
     present(4, 0, VK_SUBOPTIMAL_KHR); assert(nxhost_game_present() == 4 && calls == 4);
+    assert(present_order(0) && !present_order(1));   /* a frame already queued needs no wait */
 }
 '''
         with tempfile.TemporaryDirectory() as d:

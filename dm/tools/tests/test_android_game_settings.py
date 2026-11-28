@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[3]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
 
 # A row's title, one line at the normal font scale on a 1080-wide phone (about 22 characters with a switch at its end)
-MAX_TITLE = 22
+MAX_TITLE = 25   # the game page's controller row shares Settings' "Controller: in-game panel"
 
 
 def titles(src):

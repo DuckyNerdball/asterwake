@@ -99,6 +99,7 @@ ondevice/java/dev/nxnative/android/PackService.java	an intent without \"from\"
 ondevice/java/dev/nxnative/android/PackService.java	going on anyway: the heat pause is lifted (from 
 ondevice/java/dev/nxnative/android/PackService.java	going on after Android ended the job's process (a sticky restart; 
 ondevice/java/dev/nxnative/android/PackService.java	a game runs: this end does not count toward the step's failure, and the job waits for the game
+ondevice/java/dev/nxnative/android/PackService.java	split is no longer active
 ondevice/java/dev/nxnative/android/PackService.java	the job's shaders are from the Vulkan chain 
 ondevice/java/dev/nxnative/android/PackService.java	, but the pack's library of 
 ondevice/java/dev/nxnative/android/PackService.java	 was kept for this one (known transition or sampled keep): not translating them again

@@ -3528,7 +3528,7 @@ def shared_shaders(romfs, main, files, ued, prefix, uniq):
                 header = result[1]
                 return
             for key, (i, value) in result[1].items():
-                if key not in latest or i > latest[key][0]: latest[key] = (i, value)
+                if key not in latest or i > latest[key][0]: latest[key] = (i, value)   # noqa: B023  # called within this iteration
         cache = ScanCache(os.path.join(rd, 'shared', hashlib.sha256((romfs + '\0' + name).encode()).hexdigest()),
                           digest, restore=merge) if rd else ScanCache(None)
         def save(job, records):
@@ -3537,9 +3537,9 @@ def shared_shaders(romfs, main, files, ued, prefix, uniq):
             for i, (where, st, ctl, code) in records:
                 key = skey(ctl, code)
                 if i >= batch.get(key, (-1,))[0]: batch[key] = i, entry(where, st, ctl, code, key)
-            result = (label, batch, set(), {})
+            result = (label, batch, set(), {})   # noqa: B023  # called within this iteration
             merge(job, result)
-            cache.add(job, [result])
+            cache.add(job, [result])   # noqa: B023  # called within this iteration
         try:
             if len(source) < 3:
                 if 1 not in cache.have:
@@ -3555,7 +3555,7 @@ def shared_shaders(romfs, main, files, ued, prefix, uniq):
                     cache.add(0, [(label, header, set(), {})])
                 _, _, _, ents, idx, groups = uepak.io_tables(t, i, header)
                 def owner(gid):
-                    pair = lookup(gid)
+                    pair = lookup(gid)   # noqa: B023  # called within this iteration
                     return (unlock(pair[0]), pair[1]) if pair else None
                 seen = set()
                 for g, group in enumerate(groups):

@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 import zlib
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(REPO / d) for d in ('scripts', 'dm/gfx/tools', 'dm/tools', 'dm/games')]
+sys.path[:0] = [str(REPO / d) for d in ('scripts', 'dm/gfx/tools', 'dm/tools', 'dm/games', 'dm/tools/tests')]
 from test_nup import npdm
 from test_uepak_iostore import LIB, GROUP, OTHER, chunk_id, container, library
 import split_android
@@ -194,16 +194,16 @@ class PrepareShared(unittest.TestCase):
             thread = None
             def start_client(p, game, main, log, stage):
                 nonlocal thread
-                p.sock, p.log, p.stage = client, log, stage
+                p.sock, p.log, p.stage = client, log, stage   # noqa: B023  # called within this iteration
                 p.requests, p.refused, p.shown, p.gone, p.last_log = 0, 0, 0, False, None
                 def serve():
-                    with host, host.makefile('rb') as src:
+                    with host, host.makefile('rb') as src:   # noqa: B023  # called within this iteration
                         while head := src.read(16):
                             size, raw = struct.unpack('<QQ', head)
-                            host.sendall(struct.pack('<Q', raw) + zlib.decompress(src.read(size)))
-                            calls.append(raw)
-                        if verified:
-                            log.write(f'[dm] DM_OODLE_SERVE: {len(calls)} requests, 0 failed\n'.encode())
+                            host.sendall(struct.pack('<Q', raw) + zlib.decompress(src.read(size)))   # noqa: B023  # called within this iteration
+                            calls.append(raw)   # noqa: B023  # called within this iteration
+                        if verified:   # noqa: B023  # called within this iteration
+                            log.write(f'[dm] DM_OODLE_SERVE: {len(calls)} requests, 0 failed\n'.encode())   # noqa: B023  # called within this iteration
                             log.flush()
                 thread = threading.Thread(target=serve)
                 thread.start()

@@ -155,13 +155,13 @@ class NativeScan(unittest.TestCase):
             opened, closed = [], []
             def interrupt_open(arch, mode, ptr):
                 err = cs_open(arch, mode, ptr)
-                opened.append(ptr._obj.value)
-                if len(opened) == 2:
-                    if sig: os.kill(os.getpid(), signal.SIGTERM)
+                opened.append(ptr._obj.value)   # noqa: B023  # called within this iteration
+                if len(opened) == 2:   # noqa: B023  # called within this iteration
+                    if sig: os.kill(os.getpid(), signal.SIGTERM)   # noqa: B023  # called within this iteration
                     else: ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(threading.get_ident()), ctypes.py_object(KeyboardInterrupt))
                 return err
             def close(ptr):
-                closed.append(ptr._obj.value)
+                closed.append(ptr._obj.value)   # noqa: B023  # called within this iteration
                 return cs_close(ptr)
             with ExitStack() as stack:
                 def load_scanner(_):
@@ -194,9 +194,9 @@ class NativeScan(unittest.TestCase):
                 deadline = time.monotonic() + 3
                 while time.monotonic() < deadline:
                     frame = sys._current_frames()[ident]
-                    if frame.f_code is scan.batch.__code__ and 'flags' in frame.f_locals:
-                        sent.append(time.monotonic())
-                        if sig: os.kill(os.getpid(), signal.SIGTERM)
+                    if frame.f_code is scan.batch.__code__ and 'flags' in frame.f_locals:   # noqa: B023  # called within this iteration
+                        sent.append(time.monotonic())   # noqa: B023  # called within this iteration
+                        if sig: os.kill(os.getpid(), signal.SIGTERM)   # noqa: B023  # called within this iteration
                         else: ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(ident), ctypes.py_object(KeyboardInterrupt))
                         return
                     time.sleep(.0001)

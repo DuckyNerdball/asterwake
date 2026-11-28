@@ -41,12 +41,12 @@ class Wiring(unittest.TestCase):
     def test_stop_shows_home_by_name(self):
         # A game Home started ends on Home's screen, started by name before the game's task goes: the task order does not say so where a second screen takes the
         # focus at the game's start (the Thor: its lower screen brings the game's task forward as Recents does, which puts the phone's home screen between the
-        # two tasks; aw39 to aw41 ended a game there). A frontend's game goes back to the frontend instead
+        # two tasks; aw39 to aw41 ended a game there). A frontend's game ends on Home too
         g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         end = g[g.index('    void end() {'):g.index('    void stop() {')]
         self.assertLess(end.index('backToHome();'), end.index('finishAndRemoveTask();'))
         home = g[g.index('    void backToHome() {'):]; home = home[:home.index('\n    }\n')]
-        self.assertIn('getBooleanExtra("frontend", false)) return;', home)
+        self.assertNotIn('getBooleanExtra("frontend"', home)
         self.assertIn('new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)', home)
         # the lower screen's own call stays the one that gives the game's screen the focus back: moveTaskToFront left the lower screen focused with no window (aw42)
         self.assertIn('.moveToFront()', (SRC / 'ThorLowerScreen.java').read_text(encoding='utf-8'))

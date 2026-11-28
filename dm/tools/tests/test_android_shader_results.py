@@ -79,7 +79,7 @@ class Layout(unittest.TestCase):
         src = SRC.read_text(encoding='utf-8')
         self.assertIn(f'"{magic().decode()}"', src)
         tool = TOOL.read_text(encoding='utf-8')
-        head = re.search(r"h = \{'vk': TOOLS.*?\}", tool, re.S).group(0)
+        head = re.search(r"h = \{'vk': VKV.*?\}", tool, re.S).group(0)   # stamped with the library version (VKV), not the tools digest
         self.assertLess(head.index("'st'"), head.index("'refl'"))
 
 
