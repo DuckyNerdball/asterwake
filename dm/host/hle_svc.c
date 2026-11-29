@@ -42,10 +42,10 @@ static uint8_t *g_stack; static size_t g_stack_cap;
 int dm_guest_as_contains(uintptr_t a) { uintptr_t b = (uintptr_t)g_as; return g_as && a >= b && a - b < g_reserve; }
 
 // Guest RAM the graphics layer may back with GPU memory (dm/gfx/vk_android, placed Vulkan memory at the guest addresses): the regions whose pages are opened and given back here,
-// each page range before it is opened, and the give-back (1 = done there). No-ops on the Apple builds
+// each page range before it is opened, and the give-back. The replay runs the host's page replacement while it excludes overlapping placements.
 __attribute__((weak)) void dm_gfx_guest_region(void *base, size_t size, const char *name) { (void)base; (void)size; (void)name; }
 __attribute__((weak)) void dm_gfx_guest_open(void *lo, size_t n) { (void)lo; (void)n; }
-__attribute__((weak)) int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi) { (void)lo; (void)hi; return 0; }
+__attribute__((weak)) int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi, int (*replace)(uintptr_t, uintptr_t)) { return replace(lo, hi); }
 static void *alias_windows_thread(void *arg);
 static void *regions_thread(void *arg);
 #if PLAT_ANDROID || defined(DM_TEST_ALIAS_HISTORY)
@@ -349,8 +349,7 @@ static void maps_red(const char *what, uintptr_t a, size_t n, int err) {
     if (c >= 0) LOG("[RED] %s %#lx+%#zx: ENOMEM with %d memory maps in the process (vm.max_map_count %d)%s", what, (unsigned long)a, n, c, mx,
                     c >= mx - 64 ? ": at the limit, a change that splits a mapping fails" : "");
 }
-static int guest_release(uintptr_t lo, uintptr_t hi) {
-    if (dm_gfx_guest_release(lo, hi)) return 1;
+static int guest_replace_pages(uintptr_t lo, uintptr_t hi) {
     // The block's flags and name (plat_guestmap.h): it merges with its neighbours again (without MAP_NORESERVE it stayed a mapping of its own for the process's life)
     if (mmap((void *)lo, hi - lo, PROT_NONE, PLAT_GUEST_MAP | MAP_FIXED, -1, 0) != MAP_FAILED) { plat_mem_name_guest((void *)lo, hi - lo); return 1; }
     int err = errno;
@@ -358,6 +357,9 @@ static int guest_release(uintptr_t lo, uintptr_t hi) {
     maps_red("guest_release mmap", lo, hi - lo, err);
     if (mprotect((void *)lo, hi - lo, PROT_NONE)) { err = errno; maps_red("guest_release mprotect", lo, hi - lo, err); die("guest_release mprotect %#lx+%#lx errno=%d", (unsigned long)lo, (unsigned long)(hi - lo), err); }
     return 0;
+}
+static int guest_release(uintptr_t lo, uintptr_t hi) {
+    return dm_gfx_guest_release(lo, hi, guest_replace_pages);
 }
 // UnmapMemory moves a MapMemory's contents back to the source and leaves the destination (a thread's stack in the stack region) mapped, readable and resident: a game that
 // starts and ends threads kept every ended thread's stack in RAM (docs/reference/memory.md "Unmapped guest memory stays resident"). The whole host pages inside the range
@@ -436,6 +438,19 @@ static void module_data_query(const module_t *m, uint64_t off, uint64_t *lo, uin
     if (m->back_len) module_readonly_run(off, m->back_off, m->back_off + m->back_len, lo, hi, perm);
     module_readonly_run(off, m->key_page_off, m->key_page_off + m->key_page_size, lo, hi, perm);
 }
+// Exclusive end of a loaded module's accessible run, or zero if access is denied.
+static uint64_t module_access_end(const module_t *m, uint64_t addr, int write) {
+    if (!m || !m->loaded) return 0;
+    uint64_t base = (uintptr_t)m->base, off = addr - base;
+    if (addr < base) return !write && m->patch_off < 0 ? base + m->patch_off + m->patch_len : 0;
+    if (off >= m->size) return 0;
+    if (!write) return base + m->size;
+    uint64_t lo = m->data_off ? m->data_off : (m->ro_off ? m->ro_off : m->text_end);
+    uint64_t hi = m->patch_off > 0 ? (uint64_t)m->patch_off : m->back_len ? m->back_off : m->size;
+    uint64_t perm = 3;
+    module_data_query(m, off, &lo, &hi, &perm);
+    return perm == 3 && off >= lo && off < hi ? base + hi : 0;
+}
 static int map_source_backed(uint64_t src, uint64_t size) {
     if (memory_contains((uintptr_t)g_heap, g_heap_cur, src, size)) return 1;
     int dm_ue_heap_owns(uint64_t a, uint64_t n);   // Unreal's heap on a host malloc zone outside the guest block (hle_uemalloc.c): Unreal allocates its threads' stacks there
@@ -444,12 +459,41 @@ static int map_source_backed(uint64_t src, uint64_t size) {
         return !alias_unmapped(src - (uintptr_t)g_alias, size);
     module_t *m = module_of((void *)(uintptr_t)src);
     // Active NRO data is valid backing too (FFX/X-2's launcher allocates thread stacks from its bss). Deactivation below checks borrowers under this same lock before reload can restore it.
-    if (!m || !m->loaded || !memory_contains((uintptr_t)m->base, m->size, src, size)) return 0;
-    uint64_t lo = m->data_off ? m->data_off : (m->ro_off ? m->ro_off : m->text_end);
-    uint64_t hi = m->patch_off > 0 ? (uint64_t)m->patch_off : m->back_len ? m->back_off : m->size;
-    uint64_t off = src - (uintptr_t)m->base, perm = 3;
-    module_data_query(m, off, &lo, &hi, &perm);
-    return perm == 3 && hi >= lo && memory_contains(lo, hi - lo, off, size);
+    return src + size <= module_access_end(m, src, 1);
+}
+
+static uint64_t guest_access_end(uint64_t addr, uint64_t end, int write, const dm_guest_local_memory *t) {
+    if (dm_guest_heap_readable(addr, 1)) return (uintptr_t)g_heap + g_heap_cur;
+    if (memory_contains((uintptr_t)g_alias, g_alias_cap, addr, 1)) {
+        uint64_t limit = (uintptr_t)g_alias + g_alias_cap;
+        if (limit > end) limit = end;
+        return alias_unmapped(addr - (uintptr_t)g_alias, limit - addr) ? 0 : limit;
+    }
+    int k = map_find(addr, 1);
+    if (k) return g_map[k-1].base + g_map[k-1].size;
+    if (memory_contains(t->tls.base, t->tls.size, addr, 1)) return t->tls.base + t->tls.size;
+    if (memory_contains(t->tlr.base, t->tlr.size, addr, 1)) return t->tlr.base + t->tlr.size;
+    if (memory_contains(t->main_stack.base, t->main_stack.size, t->caller_sp, 1) &&
+        addr >= t->caller_sp && addr < t->main_stack.base + t->main_stack.size)
+        return t->main_stack.base + t->main_stack.size;
+    return module_access_end(module_of((void *)(uintptr_t)addr), addr, write);
+}
+int dm_guest_copy_checked(uint64_t addr, void *local, size_t len, int write, const dm_guest_local_memory *thread) {
+    if (!addr || len > UINT64_MAX - addr) return -1;
+    pthread_mutex_lock(&g_map_lock);
+    int rc = -1;
+    if (map_source_busy(addr, len)) goto done;
+    for (uint64_t p = addr, end = addr + len; p < end;) {
+        uint64_t next = guest_access_end(p, end, write, thread);
+        if (next <= p) goto done;
+        p = next;
+    }
+    // Hold the mapping stable from validation through dirty-page preparation and the copy.
+    if (write) dm_guest_write_prepare((void *)(uintptr_t)addr, len);
+    rc = write ? plat_mem_write(addr, local, len) : plat_mem_read(addr, local, len);
+done:
+    pthread_mutex_unlock(&g_map_lock);
+    return rc;
 }
 int svc_nro_deactivate(module_t *m) {
     pthread_mutex_lock(&g_map_lock);

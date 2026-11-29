@@ -51,6 +51,7 @@
     X(DM_NVN_CAPTURE_DRY,        VKS_AT_USE, env, host, "", 0, "1: a capture that records the frame's commands and memory but submits nothing of the frame to the GPU (no...") \
     X(DM_NVN_GPU_TS,             VKS_AT_USE, env, sync, "", 0, "segment or submission: : what timestamp reports record (GPU start / end of the segment holding each report,...") \
     X(DM_NVN_SHDUMP,             VKS_AT_USE, env, shader, "", 0, "=<dir>: saves programs missing from the shader map as <key>.ctl (control section) and <key>.code, to find the...") \
+    X(DM_STEADY_LEGACY,          0, restart, host, "", 0, "1 uses awake seconds since boot for standard steady points and snapshots") \
     X(DM_TEMP,                   VKS_AT_USE, env, host, "", 0, "Temporary storage folder (default $DM_ROOT/run/platform/temp); stand-in system data goes in...") \
     X(DM_VK_ADPF,                VKS_AT_USE, restart, perf, "", 0, "0: no ADPF performance hint session (APerformanceHint, vka_perf.c): the replay reports no work durations to...") \
     X(DM_VK_ADPF_GPU,            1, live, perf, "", 0, "0: ADPF work duration reports leave out the frame's GPU time (with 1 they carry it when the platform has...") \
@@ -73,6 +74,7 @@
     X(DM_VK_CHUNK_PASS,          600, live, sync, "", 0, "=<n>: a part is also ended and submitted inside an open pass after n draws, when the pass can be split there...") \
     X(DM_VK_CLASSIC_RP,          VKS_AT_USE, restart, draw, "", 0, "1: the game's passes as VkRenderPasses begun with imageless framebuffers instead of dynamic rendering,...") \
     X(DM_VK_COALESCE_PCT,        40, live, mem, "", 0, "=<percent>: the share of vm.max_map_count the process's memory maps must reach before the Vulkan replay joins...") \
+    X(DM_VK_COPY_FMT,            1, live, tex, "", 0, "Use the texture formats for copies and convert between linear and sRGB colour") \
     X(DM_VK_CRASH_TRACE,         0, restart, sync, "", 0, "1: tracks GPU completion of guest render passes and compute dispatches. On a hang, reports the last observed...") \
     X(DM_VK_CRUMBS,              VKS_AT_USE, restart, sync, "", 0, "=<level>: GPU breadcrumbs: the GPU writes a number into host memory at each part's start and end of a...") \
     X(DM_VK_CS_ASYNC,            1, live, pso, "", 0, "0: the frame waits for a compute pipeline a dispatch needs; 1 a compute pipeline the map lacks is made on the...") \
@@ -80,6 +82,7 @@
     X(DM_VK_CS_WAIT_MS,          150, live, pso, "", 0, "=<ms>: how long a dispatch waits for a compute pipeline that neither the map nor the pipeline cache has...") \
     X(DM_VK_DEPTH_BOUNDS,        1, restart, dev, "", 0, "0: ignores NVN's depth bounds (nvnCommandBufferSetDepthBounds), as before they were applied; by default a...") \
     X(DM_VK_DEVICE_FAULT,        VKS_AT_USE, restart, sync, "", 0, "0: leaves VK_EXT_device_fault off; by default, on a device that has it, a lost device's fault report (the...") \
+    X(DM_VK_DIRECT_POOLS,        1, live, tex, "", 0, "Resolve direct descriptors against the pools selected by the executing queue") \
     X(DM_VK_DISPATCH_LOG,        0, live, draw, "", 0, "1: logs one line per dispatch (its index in the frame, shader key, groups, workgroup size, shared memory,...") \
     X(DM_VK_DISPATCH_ORDER,      0, live, sync, "", 0, "1: records a full barrier after every compute dispatch, as before 2026-11-09; default 0: the barrier after a...") \
     X(DM_VK_DISPATCH_SKIP,       VKS_AT_USE, live, draw, "", 0, "=<from>[,<to>]: dispatches from..to of each frame (by DM_VK_DISPATCH_LOG's index; default to the end) are...") \
@@ -262,6 +265,8 @@
     X(DM_VK_PASS_KEEP,           1, live, draw, "", 0, "0: a render target change ends the open pass at once instead of only when the next draw's targets differ") \
     X(DM_VK_PCACHE,              VKS_AT_USE, restart, pso, "", 0, "=<file>: the Vulkan pipeline cache file; 0 no file; default $DM_TEMP/vk_pipelines-fp0.bin...") \
     X(DM_VK_PCACHE_KEEP,         50, restart, pso, "", 0, "=<percent>: a pipeline cache file of another shader library is read while the shaders it holds that the new...") \
+    X(DM_VK_PCACHE_SAVE_BIG_S,    300, live, pso, "", 0, "=<s>: a cache over 32 MiB outside the boot hold is saved at most every s seconds, after DM_VK_PCACHE_SAVE_CALM_S quiet ones") \
+    X(DM_VK_PCACHE_SAVE_CALM_S,   10, live, pso, "", 0, "=<s>: seconds with no new pipeline before a cache over 32 MiB is saved (DM_VK_PCACHE_SAVE_BIG_S)") \
     X(DM_VK_PCACHE_SAVE_S,       20, live, pso, "", 0, "=<s>: the pipeline cache file is saved at most every s seconds while new pipelines are made, checked at each...") \
     X(DM_VK_PCACHE_SAVE_SLOW_S,  3, live, pso, "", 0, "=<s>: after a pipeline that took over 1 s on the frame path, the pipeline cache file is saved when its last...") \
     X(DM_VK_PFB_LOG,             0, live, pool, "64", 0, "=<n>: the first n pool reads of a slot that held the null view, one pfb log: line each: the texture (ID,...") \
@@ -342,12 +347,15 @@
     X(DM_VK_READTEXELS,          1, live, tex, "", 0, "0: the game's CPU texel reads (nvnTextureReadTexels) leave its destination unwritten, as before (vka_tex.c...") \
     X(DM_VK_REMAP_SPV,           VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<pixel module .spv>:<map, 16 hex digits>: that module's inputs moved or made constant by vka_spv_input_remap...") \
     X(DM_VK_REPLAY_NICE,         -8, live, sync, "", 0, "=<nice>: the replay thread's priority, as the command encoder's and the completion thread's; 0 leaves it as...") \
+    X(DM_VK_RESOLVE_FIT,         1, live, tex, "", 0, "Fit color resolves to both image rectangles and mip extents") \
     X(DM_VK_REUP_LOG,            0, live, tex, "64", 0, "=<n>: the first n re-uploads of tracked images whose pages the CPU wrote, one reup log: line each: the image,...") \
     X(DM_VK_ROWS,                1, live, tex, "", 0, "0: a tracked linear 2D texture whose storage the CPU wrote is re-uploaded whole instead of only the rows...") \
     X(DM_VK_RP_AREA,             1, live, draw, "", 0, "0: a pass that loads attachments of at least 16M pixels (Splatoon Raiders' 6400x6400 ink map) and draws...") \
     X(DM_VK_RP_SHARED,           0, restart, draw, "", 0, "1: with classic render passes (DM_VK_CLASSIC_RP), graphics pipelines are made against the same VkRenderPass...") \
     X(DM_VK_RT_LOG,              VKS_AT_USE, live, draw, "", 0, "=<w>x<h>: every render pass of that size logs its begin (rt log pass: targets, load ops, clear values, late...") \
     X(DM_VK_RT_LOG_LINES,        400, live, draw, "", 0, "=<n>: with DM_VK_RT_LOG, the most lines in a run (default 400; only logged lines count, so raising it later...") \
+    X(DM_VK_SAMP_FILTER,         1, restart, tex, "", 0, "1: select direct samplers by the bound view format and size the sampler cache to the device limit") \
+    X(DM_VK_SAMP_RAW,            1, live, tex, "", 0, "Read a type-2 sampler ID from its uniform word") \
     X(DM_VK_SB_PEEK,             VKS_AT_USE, restart, draw, "", 0, "=<hex key>[,…]: logs the storage buffers those shaders bind (draws and dispatches): their address and first...") \
     X(DM_VK_SB_PEEK_AT,          VKS_AT_USE, live, draw, "", 0, "=<word>[,<word>…]: with DM_VK_SB_PEEK, the first of the 8 words each line shows (default 0; the first 64...") \
     X(DM_VK_SB_PEEK_FROM,        0, live, draw, "", 0, "=<frame>: with DM_VK_SB_PEEK, logs only from that frame on, so the lines are not spent on the first frames...") \
@@ -382,6 +390,7 @@
     X(DM_VK_TAKEOVER_LOG,        64, live, tex, "64", 1, "=<n> (default 64, so on in play): lines for each texture that takes over a GPU-drawn image") \
     X(DM_VK_TBUF,                1, restart, tex, "", 0, "0: binds no buffer texture (as before 2026-11-13: texel buffers and buffer textures read as images are null,...") \
     X(DM_VK_TBUF_RECOPY,         0, live, tex, "", 0, "1: every dispatch copies the buffer textures it reads as images again from guest memory, to tell a copy that...") \
+    X(DM_VK_TESS,                1, live, draw, "", 0, "0: skips patch draws; 1: draws patches with the recorded size and both tessellation stages") \
     X(DM_VK_TEST_HANG,           VKS_AT_USE, restart, sync, "", 0, "=<mode>[,<ticket>]: at that present the copy waits for a timeline value no earlier batch signals: mode 1 the...") \
     X(DM_VK_TEXU_ELEM,           1, live, tex, "", 0, "0: makes an array of handles in a uniform buffer read every element from its base instead of element k from...") \
     X(DM_VK_TEX_MEMO,            1, live, tex, "", 0, "0: the recording thread looks every texture and sampler ID up again instead of reusing its memo of the last...") \
@@ -400,6 +409,7 @@
     X(DM_VK_TEX_STATS_LINES,     200, live, tex, "", 0, "=<n>: with DM_VK_TEX_STATS, the most tex stats: value lines logged for one value of it (default 200; only...") \
     X(DM_VK_TEX_STATS_TABLE,     VKS_AT_USE, live, tex, "", 0, "=<sb>,<base ub>:<word>,<bias ub>:<word>,<index ub>:<word>[/<word>…],<offset>[/<offset>…]: with...") \
     X(DM_VK_TEX_TRACK,           1, live, tex, "", 0, "0: textures whose storage the CPU may write are filled once instead of tracked and re-uploaded when their...") \
+    X(DM_VK_TF,                  V.vstores, live, draw, "", 0, "Capture direct vertex-list transform feedback under rasterizer discard when vertex storage writes are supported") \
     X(DM_VK_TL_HOST,             VKS_AT_USE, restart, dev, "", 0, "1 / 0: submissions get fences and the host signals their timeline values instead of the GPU (on for drivers...") \
     X(DM_VK_TL_POLL,             0, live, sync, "", 0, "1: the host's waits for the replay timeline (completion thread, present) read the counter every 0.25 ms...") \
     X(DM_VK_TSCAL,               0, live, sync, "16", 0, "=<n>: for the next n submissions, one gpu clock: line with the host's times beside the GPU's own (vka_exec.c...") \

@@ -2,6 +2,7 @@
 // Objects are stored in place in the NVN object memory allocated by the game, with size not exceeding the reserved size in nvn.h (FITS static assertion).
 // State objects (Blend / Color / ... 4–0x18 bytes) are small structs the game copies by value; their layout is packed in place with bit-fields.
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include "nvn.h"
@@ -114,6 +115,7 @@ enum {
     OP_WAIT_EVENT, OP_WAIT_SYNC,   // GPU waits: the queue goes on past them once the event or sync is reached (vk_android/vka_qsched.h; the Metal replay passes them at once)
     OP_DLSS,   // NVN2's DLSS evaluation (p_dlss; hle_nvn.c "NVN2's DLSS")
     OP_DEPTH_BOUNDS,   // SetDepthBounds (p_depth_bounds; nvn_dbnd.h)
+    OP_PATCH_SIZE,     // SetPatchSize: input control points per patch
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)
@@ -133,6 +135,7 @@ typedef struct {
 typedef struct { int32_t x, y, w, h; } p_scissor;
 typedef struct { float n, f; } p_depth_range;
 typedef struct { uint32_t on, index; } p_prim_restart;
+typedef struct { int32_t size; } p_patch_size;
 typedef struct { int32_t on; float lo, hi; } p_depth_bounds;   // SetDepthBounds: the enable and the bounds as the game passed them (clamped and checked at replay, nvn_dbnd.h)
 typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
@@ -162,6 +165,15 @@ static inline const p_bind_buf *bind_buf_rec(uint32_t op, const void *a, p_bind_
 }
 // defer / src: the handles of BindTexturesDeferred are read from src at execution time (h at recording time is only a fallback); the replay layer refreshes them with bh_fresh before reading the record (nvn_mtl.m)
 typedef struct { int32_t stage, first, n, defer; uint64_t src; uint64_t h[32]; } p_bind_handles; // Separate texture / sampler handles
+// Variable-length bind payload, immediately after its op_hdr. Check the prefix before reading the count.
+static inline int bind_handles_count(const p_bind_handles *b) {
+    op_hdr hdr;
+    memcpy(&hdr, (const uint8_t *)b - sizeof hdr, sizeof hdr);
+    size_t prefix = sizeof hdr + offsetof(p_bind_handles, h);
+    if (hdr.size < prefix) return -1;
+    unsigned n = (unsigned)b->n;
+    return n <= sizeof b->h / sizeof b->h[0] && n <= (hdr.size - prefix) / sizeof b->h[0] ? (int)n : -1;
+}
 // nvnCommandBufferBindTexture (one combined handle) is laid out as the hardware's command: the handle 16 bytes from the start of the record, where an engine that patches its recorded commands
 // in place writes a new one. Luigi's Mansion 3 takes the command memory base + GetCommandMemoryUsed before each such bind (main+0x7c8964) and stores a handle there + 0x10 every frame
 // (main+0xb7d0d4); in a p_bind_handles record that word is the count, and the replay read a handle as a count of 535 million. h is the handle as the game gives it (32 bits: texture ID |

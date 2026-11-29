@@ -7,6 +7,13 @@
 uint64_t g_t0_ns;
 uint64_t now_ns(void) { static uint64_t t; return t += 3000000000ull; }   // each call 3 s on: the 10 s window lines come within a test
 
+// The test runs on the host stack and has no loaded guest modules.
+__asm__(".text\n.p2align 2\n.globl " PLAT_ASM_SYM(dm_bigstack_enter) "\n"
+        PLAT_ASM_SYM(dm_bigstack_enter) ":\n    br x16\n");
+module_t *g_mod;
+int g_nmod;
+void *module_sym(module_t *m, const char *name) { (void)m; (void)name; return NULL; }
+
 static int checks, fails;
 #define CHECK(c, msg) do { checks++; if (!(c)) { fails++; fprintf(stderr, "FAIL: %s\n", msg); } } while (0)
 

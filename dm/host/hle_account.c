@@ -214,8 +214,32 @@ static const char k_profile_jpeg[] =
     "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x3f\xff\xd9";
-HLE_FORCE("_ZN2nn7account16LoadProfileImageEPmPvmRKNS0_3UidE", "user profile image: every user's is a plain 256x256 JPEG", Result, h_acc_LoadImage, uint64_t *n, void *buf, uint64_t sz, const Uid *uid) {
-    (void)uid; uint64_t len = sizeof k_profile_jpeg - 1;
+// The launcher stores one 256x256 JPEG per user. An absent or unusable picture keeps the built-in icon.
+#define USER_IMAGE_MAX (128u << 10)
+static int user_image(const Uid *uid, void *buf, uint64_t cap, uint64_t *n) {
+    const char *dir = getenv("DM_USER_IMAGES");
+    if (!dir || !*dir || user_index(uid) < 0) return 0;
+    char hex[33], path[1100];
+    uid_hex(uid, hex);
+    int path_len = snprintf(path, sizeof path, "%s/%s.jpg", dir, hex);
+    if (path_len < 0 || (size_t)path_len >= sizeof path) return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    uint8_t *bytes = malloc(USER_IMAGE_MAX + 1);
+    size_t len = bytes ? fread(bytes, 1, USER_IMAGE_MAX + 1, f) : 0;
+    int ok = !ferror(f) && len >= 4 && len <= USER_IMAGE_MAX &&
+             bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[len - 2] == 0xff && bytes[len - 1] == 0xd9;
+    fclose(f);
+    if (ok) {
+        if (buf) memcpy(buf, bytes, cap < len ? cap : len);
+        if (n) *n = len;
+    }
+    free(bytes);
+    return ok;
+}
+HLE_FORCE_BIG("_ZN2nn7account16LoadProfileImageEPmPvmRKNS0_3UidE", "user profile image: the user's 256x256 JPEG, or the built-in icon", Result, h_acc_LoadImage, uint64_t *n, void *buf, uint64_t sz, const Uid *uid) {
+    if (user_image(uid, buf, sz, n)) return RES_OK;
+    uint64_t len = sizeof k_profile_jpeg - 1;
     if (buf) memcpy(buf, k_profile_jpeg, sz < len ? sz : len);
     if (n) *n = len; return RES_OK;
 }

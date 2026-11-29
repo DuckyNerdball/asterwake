@@ -216,6 +216,8 @@ uint64_t hle_system_event_binding(void *g);   // Opaque lifetime ID of a binding
 int hle_signal_system_event_binding(uint64_t binding);   // Signal only this binding lifetime (any thread); 0 after its write handle closes
 uint32_t hle_dup_readable_handle(uint32_t h);   // hle_thread.c: a second read end of a kernel event (the copy a service hands its client), 0 if h is no read end
 uint32_t hle_new_event(uint32_t *write_end);   // hle_thread.c: a new kernel event's read end (a service's handle copied to its client); its write end in *write_end, none when NULL (never signaled)
+uint32_t hle_try_new_event(uint32_t *write_end);   // zero on exhaustion, including both ends of a requested pair
+uint32_t hle_try_dup_readable_handle(uint32_t handle);
 // Page fault hook / hook before the host writes guest memory (crash.c; used for write-protect dirty page tracking)
 void dm_fault_hook_register(int (*fn)(void *addr, int is_write, void *uc));
 void dm_fault_explain_register(void (*fn)(void *addr));   // crash.c: what an owner of guest memory knows about a fault address no hook claimed (printed in the crash report)
@@ -223,6 +225,17 @@ void dm_guest_write_prep_register(void (*fn)(void *addr, size_t len));
 void dm_res_report_register(void (*fn)(uint32_t tick, const char *why));   // Resource count callback (registered by the graphics layer): called every 250 ticks, when the loading screen has been dismissed, and on exit when the record is full
 void (*dm_res_report_cb(void))(uint32_t tick, const char *why);   // Get the registered resource count callback (null if not registered)
 void dm_guest_write_prepare(void *addr, size_t len);
+// The thread's own allocations, and the part of the main pthread stack above the guest caller's SP.
+typedef struct { uintptr_t base; size_t size; } dm_guest_span;
+typedef struct { dm_guest_span tls, tlr, main_stack; uintptr_t caller_sp; } dm_guest_local_memory;
+extern __thread dm_guest_local_memory dm_guest_local;
+int dm_guest_copy_checked(uint64_t addr, void *local, size_t len, int write, const dm_guest_local_memory *thread);
+static inline int dm_guest_read_checked(uint64_t addr, void *dst, size_t len) {
+    return dm_guest_copy_checked(addr, dst, len, 0, &dm_guest_local);
+}
+static inline int dm_guest_write_checked(uint64_t addr, const void *src, size_t len) {
+    return dm_guest_copy_checked(addr, (void *)src, len, 1, &dm_guest_local);
+}
 void dm_guest_heap_range(uint64_t *base, size_t *open_len);   // hle_svc.c: the guest heap's base and opened length (guest addresses), 0 / 0 when none
 int dm_guest_heap_read(uint64_t addr, void *out, size_t len);    // hle_svc.c: hole-free guest heap read for the cheat VM (under the memory lock); 0 = ok, 1 = a byte outside the opened span
 int dm_guest_heap_write(uint64_t addr, const void *src, size_t len);   // hle_svc.c: hole-free guest heap write (the dirty tracking sees it first)

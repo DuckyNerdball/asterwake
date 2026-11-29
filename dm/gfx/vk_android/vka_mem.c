@@ -1574,7 +1574,10 @@ static void rss_start_once(void) { pthread_t th; if (!pthread_create(&th, NULL, 
 static void rss_start(void) { static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_once(&o, rss_start_once); }
 
 // The hook hle_svc.c calls when it gives guest memory back (weak no-op there for the Apple builds; its region and open hooks stay the weak no-ops)
-int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi) { return vka_mem_release(lo, hi); }
+int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi, int (*replace)(uintptr_t, uintptr_t)) {
+    if (vka_mem_release(lo, hi)) return 1;
+    return replace(lo, hi);
+}
 // A guest code address as module and offset (log lines; vka_draw.c's dispatch census): 0 = in no module
 int vka_mod_off(uint64_t addr, const char **name, uint64_t *off) {
     module_t *m = addr ? module_of((const void *)(uintptr_t)addr) : NULL;

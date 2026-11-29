@@ -108,9 +108,14 @@ static pthread_key_t g_keythr;
 static uint64_t g_next_id = 0x51;
 static thr_t *g_wait;          // All waiting threads (lock / condition / address / synchronization)
 
-static uint32_t h_new(int type, void *obj) {     // Caller holds G
+static uint32_t h_try_new(int type, void *obj) {     // Caller holds G
     for (int i = 1; i < MAX_H; i++) if (!g_h[i].type) { g_h[i].type = type; g_h[i].obj = obj; return 0x1000 + i; }
-    die("handle table full");
+    return 0;
+}
+static uint32_t h_new(int type, void *obj) {
+    uint32_t h = h_try_new(type, obj);
+    if (!h) die("handle table full");
+    return h;
 }
 static void *h_peek(uint32_t h, int type) {      // Lookup only, no report
     if (h == H_CUR_THREAD && type == O_THREAD) return pthread_getspecific(g_keythr);
@@ -1296,17 +1301,41 @@ void hle_bind_system_event(void *ev, int autoclear) {      // Must be called on 
     g_se[g_nse].ev = ev; g_se[g_nse].wh = wh; g_se[g_nse++].id = g_next_se_id++;
     pthread_mutex_unlock(&g_se_lock);
 }
-uint32_t hle_dup_readable_handle(uint32_t h) {   // A second read end of the same kernel event, as a service's handle copied to its client: each end closes on its own (refs); 0 if h is no read end
+static uint32_t dup_readable_handle(uint32_t h, int required) {
     pthread_mutex_lock(&G);
     event_t *e = h_get(h, O_EVENT_R); uint32_t r = 0;
-    if (e) { e->refs++; r = h_new(O_EVENT_R, e); }
+    if (e) {
+        r = required ? h_new(O_EVENT_R, e) : h_try_new(O_EVENT_R, e);
+        if (r) e->refs++;
+    }
     pthread_mutex_unlock(&G);
     return r;
 }
+uint32_t hle_dup_readable_handle(uint32_t h) {   // A second read end of the same kernel event, as a service's handle copied to its client: each end closes on its own (refs); 0 if h is no read end
+    return dup_readable_handle(h, 1);
+}
+uint32_t hle_try_dup_readable_handle(uint32_t h) { return dup_readable_handle(h, 0); }
 uint32_t hle_new_event(uint32_t *write_end) {   // A new kernel event, as svcCreateEvent makes it, for a host service to copy to its client: its read end; its write end in *write_end, or none when NULL
-    event_t *e = calloc(1, sizeof *e); if (!e) die("event calloc");
+    uint32_t h = hle_try_new_event(write_end);
+    if (!h) die("cannot allocate event");
+    return h;
+}
+uint32_t hle_try_new_event(uint32_t *write_end) {
+    if (write_end) *write_end = 0;
+    event_t *e = calloc(1, sizeof *e);
+    if (!e) return 0;
     e->refs = write_end ? 2 : 1;
-    pthread_mutex_lock(&G); uint32_t r = h_new(O_EVENT_R, e); if (write_end) *write_end = h_new(O_EVENT_W, e); pthread_mutex_unlock(&G);
+    pthread_mutex_lock(&G);
+    uint32_t r = h_try_new(O_EVENT_R, e);
+    if (r && write_end) {
+        *write_end = h_try_new(O_EVENT_W, e);
+        if (!*write_end) {
+            g_h[r - 0x1000] = (typeof(g_h[0])){0};
+            r = 0;
+        }
+    }
+    pthread_mutex_unlock(&G);
+    if (!r) free(e);
     return r;
 }
 uint64_t hle_system_event_binding(void *ev) {

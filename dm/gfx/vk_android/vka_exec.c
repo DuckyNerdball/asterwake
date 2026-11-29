@@ -5,6 +5,7 @@
 // until the shader side lands. Every transfer op is followed by a full memory barrier: correct, not fast
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_tf.h"
 #include "vka_hangparts.h"
 #include "../nvn/nvn_mtl.h"
 #include "../nvn/nvn_timestamp.h"
@@ -21,8 +22,9 @@
 #include <string.h>
 #include "vka_tstick.h"
 
-typedef struct { uint64_t serial; p_set_rt rt; int has_rt; p_scissor sc; int has_sc; int64_t copy_stride, copy_img_stride; int rc_skip, rc_eval, rc_gpu, rc_cat; uint32_t rc_slot, rc_inv; vka_dstate d; } qstate;   // what a queue keeps between submissions (d: the draw state, vka_draw.c; rc_gpu .. rc_inv: Render conditions on the GPU)
+typedef struct { uint64_t serial; p_set_rt rt; int has_rt; p_scissor sc; int has_sc; int64_t copy_stride, copy_img_stride; int rc_skip, rc_eval, rc_gpu, rc_cat; uint32_t rc_slot, rc_inv; vka_dstate d; vka_tf_queue tf; } qstate;   // what a queue keeps between submissions (d: the draw state, vka_draw.c; rc_gpu .. rc_inv: Render conditions on the GPU)
 static qstate S;
+vka_tf_queue *vka_tf_current(void) { return &S.tf; }
 enum { NQS = 8 };
 static qstate g_qs[NQS]; static int g_nqs;
 enum { NSLOT = 8 };
@@ -30,6 +32,7 @@ enum { NCHUNK = 32 };
 static struct { VkCommandBuffer cb; uint64_t fence; VkCommandBuffer x[NCHUNK]; VkFence vf; int vf_on; } g_slot[NSLOT];   // vf: set when its commit had no timeline signal (vf_on)   // x: the command buffers a submission goes on in once it hands its first part to the queue (chunk)
 static unsigned g_slot_i;
 static int g_chunk_draws = -1, g_nx; static uint64_t g_chunk_d0;   // chunk(): draws a part, parts this submission, draws at its part's start
+static int g_copy_fmt;
 static VkCommandPool g_pool;
 static VkCommandBuffer g_cb;   // the submission being recorded (NULL without a device)
 VkCommandBuffer vka_rp_cb(void) { return g_cb; }
@@ -852,6 +855,7 @@ void vka_rp_sub_begin(void) {
     if (!cont) { uint64_t tp0 = now_ns(); vka_tex_prepare(g_cb); g_t_prep += now_ns() - tp0;
                  vka_barrier(g_cb); }   // the re-uploads of CPU-written textures before the submission's draws read them
     vka_draw_sub_begin(g_cb, k);
+    g_copy_fmt = VKA_ENV("DM_VK_COPY_FMT", 1);
     { void vka_pso_pause(int on); vka_pso_pause(0); }   // the game submits: resumed (mtl_drain paused the pipeline threads)
     g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 600);   // live: from the next submission
     g_nx = 0; g_chunk_d0 = g_stat_draws;
@@ -1644,6 +1648,63 @@ static int t2t_depth_draw(vka_img *s, vka_img *d, VkImageSubresourceLayers ss, V
                                                             (unsigned long long)s->serial, ss.mipLevel, (unsigned long long)d->serial, ds.mipLevel, dr.extent.width, dr.extent.height);
     return 1;
 }
+// A texture can share another format's image over the same bytes. A blit interprets those bytes,
+// including sRGB encoding, using the VkImage's format. Stage that side in the texture's format.
+static vka_fmt t2t_format(const vka_img *im, int format) {
+    vka_fmt f;
+    if (format != im->d.format && vka_fmt_of(format, &f) && f.kind < 3 &&
+        f.bpb == im->f.bpb && f.bw == im->f.bw && f.bh == im->f.bh) return f;
+    return im->f;
+}
+typedef struct { VkImage img; vka_imem mem; VkFormat format; uint32_t w, h; uint64_t fence; } t2t_slot;
+static void t2t_free(void *arg) {
+    t2t_slot *slot = arg;
+    vk.vkDestroyImage(V.dev, slot->img, NULL);
+    vka_imem_free(&slot->mem);
+    free(slot);
+}
+static VkImage t2t_scratch(VkFormat format, uint32_t w, uint32_t h, int exact, VkImage exclude) {
+    static t2t_slot *slots[8];
+    uint64_t fence = vka_rp_fence();
+    int replace = -1;
+    for (int i = 0; i < 8; i++) {
+        t2t_slot *slot = slots[i];
+        if (!slot) { replace = i; break; }
+        if (slot->img == exclude) continue;
+        if (slot->format == format && (exact ? slot->w == w && slot->h == h : slot->w >= w && slot->h >= h)) {
+            if (slot->fence < fence) slot->fence = fence;
+            return slot->img;
+        }
+        if (replace < 0 || slot->fence < slots[replace]->fence) replace = i;
+    }
+    VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = {w, h, 1},
+        .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
+    t2t_slot *slot = calloc(1, sizeof *slot);
+    if (!slot) return VK_NULL_HANDLE;
+    if (vk.vkCreateImage(V.dev, &ci, NULL, &slot->img)) { free(slot); return VK_NULL_HANDLE; }
+    VkMemoryRequirements mr; vk.vkGetImageMemoryRequirements(V.dev, slot->img, &mr);
+    uint32_t type = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+    if (type == UINT32_MAX || vka_imem_bind(slot->img, type, &mr, &slot->mem)) {
+        vk.vkDestroyImage(V.dev, slot->img, NULL); free(slot); return VK_NULL_HANDLE;
+    }
+    if (slots[replace]) vka_after(slots[replace]->fence, t2t_free, slots[replace]);
+    slots[replace] = slot; slot->format = format; slot->w = w; slot->h = h; slot->fence = fence;
+    vka_img_barrier(g_cb, slot->img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    return slot->img;
+}
+
+// Clip both ends in the common coordinate system of a one-to-one resolve.
+static uint32_t resolve_axis(int32_t *src, int32_t *dst, int32_t src_n, int32_t dst_n, uint32_t src_limit, uint32_t dst_limit) {
+    int64_t first = 0, end = src_n < dst_n ? src_n : dst_n;
+    if (first < -(int64_t)*src) first = -(int64_t)*src;
+    if (first < -(int64_t)*dst) first = -(int64_t)*dst;
+    if (end > (int64_t)src_limit - *src) end = (int64_t)src_limit - *src;
+    if (end > (int64_t)dst_limit - *dst) end = (int64_t)dst_limit - *dst;
+    if (end <= first) return 0;
+    *src += first; *dst += first;
+    return (uint32_t)(end - first);
+}
 static void copy_t2t(const p_copy_t2t *c) {
     if (!c->src || !c->dst) return;
     vka_img *s = vka_tex_get(c->src, g_cb), *d = vka_tex_get(c->dst, g_cb);
@@ -1659,19 +1720,65 @@ static void copy_t2t(const p_copy_t2t *c) {
     int s3 = s->depth > 1, d3 = d->depth > 1, nz = c->sr.depth > 0 ? c->sr.depth : 1;
     VkImageSubresourceLayers ss = {sa, sl, s3 ? 0 : sz0 + (uint32_t)c->sr.zoffset, s3 ? 1 : (uint32_t)nz}, ds = {sa, dl, d3 ? 0 : dz0 + (uint32_t)c->dr.zoffset, d3 ? 1 : (uint32_t)nz};
     if (ss.baseArrayLayer + ss.layerCount > s->layers || ds.baseArrayLayer + ds.layerCount > d->layers) { VRED_ONCE("texture copy layers out of range"); return; }
+    VkRect2D stored = {{c->dr.xoffset, c->dr.yoffset}, {c->dr.width, c->dr.height}};
     if (c->flags & DM_COPY_RESOLVE && s->samples > 1 && d->samples == 1) {
         VkImageResolve r = {ss, {c->sr.xoffset, c->sr.yoffset, 0}, ds, {c->dr.xoffset, c->dr.yoffset, 0}, {(uint32_t)c->sr.width, (uint32_t)c->sr.height, 1}};
+        if (sa == VK_IMAGE_ASPECT_COLOR_BIT && VKA_ENV("DM_VK_RESOLVE_FIT", 1)) {
+            uint32_t sw, sh, dw, dh;
+            level_size(s, sl, &sw, &sh); level_size(d, dl, &dw, &dh);
+            r.extent.width = resolve_axis(&r.srcOffset.x, &r.dstOffset.x, c->sr.width, c->dr.width, sw, dw);
+            r.extent.height = resolve_axis(&r.srcOffset.y, &r.dstOffset.y, c->sr.height, c->dr.height, sh, dh);
+            if (!r.extent.width || !r.extent.height) return;
+            stored = (VkRect2D){{r.dstOffset.x, r.dstOffset.y}, {r.extent.width, r.extent.height}};
+        }
         if (sa == VK_IMAGE_ASPECT_COLOR_BIT) vk.vkCmdResolveImage(g_cb, s->img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
         else VRED_ONCE("depth resolve is not on Vulkan yet");
-    } else if (c->sr.width == c->dr.width && c->sr.height == c->dr.height && !(c->flags & (NVN_COPY_FLAGS_MIRROR_X_BIT | NVN_COPY_FLAGS_MIRROR_Y_BIT | NVN_COPY_FLAGS_MIRROR_Z_BIT))
-               && s->samples == d->samples && s->f.bpb == d->f.bpb && s->f.bw == d->f.bw && s->f.bh == d->f.bh) {
+        goto written;
+    }
+    int plain = c->sr.width == c->dr.width && c->sr.height == c->dr.height && !(c->flags & (NVN_COPY_FLAGS_MIRROR_X_BIT | NVN_COPY_FLAGS_MIRROR_Y_BIT | NVN_COPY_FLAGS_MIRROR_Z_BIT))
+             && s->samples == d->samples && s->f.bpb == d->f.bpb && s->f.bw == d->f.bw && s->f.bh == d->f.bh;
+    int formats = 0;
+    const vka_fmt *sf = &s->f, *df = &d->f;
+    vka_fmt sv, dv;
+    if (g_copy_fmt && sa == VK_IMAGE_ASPECT_COLOR_BIT && !s3 && !d3) {
+        int sn = c->has_sv && c->sv.set_format ? c->sv.format : c->src->d.format;
+        int dn = c->has_dv && c->dv.set_format ? c->dv.format : c->dst->d.format;
+        formats = plain ? sn != dn : sn != s->d.format || dn != d->d.format || sf->srgb != df->srgb ||
+                                      (sf->srgb && (c->flags & NVN_COPY_FLAGS_LINEAR_FILTER_BIT));
+        if (formats && sn != s->d.format) { sv = t2t_format(s, sn); sf = &sv; }
+        if (formats && dn != d->d.format) { dv = t2t_format(d, dn); df = &dv; }
+    }
+    // Keep size-compatible bits when the requested conversion has no blit path.
+    if (plain && (!formats || sf->view == df->view || sf->kind || df->kind || sf->bw > 1 || sf->bh > 1 || s->samples > 1)) {
+bit_copy:
+        ;
         VkImageCopy r = {ss, {c->sr.xoffset, c->sr.yoffset, s3 ? c->sr.zoffset : 0}, ds, {c->dr.xoffset, c->dr.yoffset, d3 ? c->dr.zoffset : 0}, {(uint32_t)c->sr.width, (uint32_t)c->sr.height, s3 ? (uint32_t)nz : 1}};
         vk.vkCmdCopyImage(g_cb, s->img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
     } else {   // a scaled, mirrored or format-changing copy: a blit (filtered with LINEAR_FILTER), or a draw into a depth format that is no blit destination (vka_t2tpath.h)
-        VkFormatProperties dp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, d->f.vk, &dp);
-        int path = t2t_path(0, s->f.kind, d->f.kind, s->f.bw > 1 || d->f.bw > 1, s->samples > 1 || d->samples > 1, (dp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0);
+        VkFormat bs = s->f.vk, bd = d->f.vk;
+        VkImage src = s->img, dst = d->img;
+        if (formats && !sf->kind && !df->kind && sf->bw == 1 && df->bw == 1 && s->samples == 1 && d->samples == 1) {
+            // A linear blit of two sRGB textures also needs both real formats for filtering.
+            int gamma = sf->srgb != df->srgb || (c->flags & NVN_COPY_FLAGS_LINEAR_FILTER_BIT);
+            bs = gamma ? sf->view : sf->vk; bd = gamma ? df->view : df->vk;
+            if (bs != s->f.vk || bd != d->f.vk) {
+                if (c->sr.width <= 0 || c->sr.height <= 0 || c->dr.width <= 0 || c->dr.height <= 0) return;
+                int exact = (c->flags & NVN_COPY_FLAGS_LINEAR_FILTER_BIT) && (c->dr.width > c->sr.width || c->dr.height > c->sr.height);
+                if (bs != s->f.vk) src = t2t_scratch(bs, c->sr.width, c->sr.height, exact, VK_NULL_HANDLE);
+                if (bd != d->f.vk) dst = t2t_scratch(bd, c->dr.width, c->dr.height, 0, src);
+                if (!src || !dst) {
+                    if (plain) goto bit_copy;
+                    src = s->img; dst = d->img;
+                    sf = &s->f; df = &d->f;
+                    bs = sf->vk; bd = df->vk;
+                }
+            }
+        }
+        VkFormatProperties dp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, bd, &dp);
+        int path = t2t_path(0, sf->kind, df->kind, sf->bw > 1 || df->bw > 1, s->samples > 1 || d->samples > 1, (dp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0);
         if (path == T2T_NONE) {
-            VRED_ONCE("texture copy %#x → %#x needs a draw (integer, compressed, multisampled, stencil, or into a format that is no blit destination, VkFormat %d)", c->src->d.format, c->dst->d.format, d->f.vk); return; }
+            if (plain) goto bit_copy;
+            VRED_ONCE("texture copy %#x → %#x needs a draw (integer, compressed, multisampled, stencil, or into a format that is no blit destination, VkFormat %d)", c->src->d.format, c->dst->d.format, bd); return; }
         int x0 = c->sr.xoffset, x1 = x0 + c->sr.width, y0 = c->sr.yoffset, y1 = y0 + c->sr.height, t;
         if (c->flags & NVN_COPY_FLAGS_MIRROR_X_BIT) { t = x0; x0 = x1; x1 = t; }
         if (c->flags & NVN_COPY_FLAGS_MIRROR_Y_BIT) { t = y0; y0 = y1; y1 = t; }
@@ -1680,13 +1787,46 @@ static void copy_t2t(const p_copy_t2t *c) {
             vka_img_written(d); g_stat_ops++; vka_barrier(g_cb); return;
         }
         VkImageBlit r = {ss, {{x0, y0, 0}, {x1, y1, 1}}, ds, {{c->dr.xoffset, c->dr.yoffset, 0}, {c->dr.xoffset + c->dr.width, c->dr.yoffset + c->dr.height, 1}}};
-        VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, s->f.vk, &fp);
+        VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, bs, &fp);
+        if (formats && !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT)) {
+            if (plain) goto bit_copy;
+            VRED_ONCE("texture copy source format %d cannot be blitted: skipped", bs); return;
+        }
         VkFilter fl = (c->flags & NVN_COPY_FLAGS_LINEAR_FILTER_BIT) && sa == VK_IMAGE_ASPECT_COLOR_BIT && (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-        vk.vkCmdBlitImage(g_cb, s->img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r, fl);
+        if (src == s->img && dst == d->img) {
+            vk.vkCmdBlitImage(g_cb, src, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_GENERAL, 1, &r, fl);
+        } else {
+            VkImageSubresourceLayers layer = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            VkImageCopy in = {ss, {c->sr.xoffset, c->sr.yoffset, 0}, layer, {0, 0, 0}, {c->sr.width, c->sr.height, 1}};
+            VkImageCopy out = {layer, {0, 0, 0}, ds, {c->dr.xoffset, c->dr.yoffset, 0}, {c->dr.width, c->dr.height, 1}};
+            in.srcSubresource.layerCount = out.dstSubresource.layerCount = 1;
+            if (src != s->img) for (int i = 0; i < 2; i++) { r.srcOffsets[i].x -= c->sr.xoffset; r.srcOffsets[i].y -= c->sr.yoffset; }
+            if (dst != d->img) {
+                r.dstOffsets[0] = (VkOffset3D){0, 0, 0}; r.dstOffsets[1] = (VkOffset3D){c->dr.width, c->dr.height, 1};
+            }
+            for (uint32_t i = 0; i < ss.layerCount; i++) {
+                uint32_t k = s->img == d->img && ds.baseArrayLayer > ss.baseArrayLayer ? ss.layerCount - 1 - i : i;
+                in.srcSubresource.baseArrayLayer = ss.baseArrayLayer + k;
+                out.dstSubresource.baseArrayLayer = ds.baseArrayLayer + k;
+                r.srcSubresource = src == s->img ? in.srcSubresource : layer;
+                r.dstSubresource = dst == d->img ? out.dstSubresource : layer;
+                if (i) vka_barrier(g_cb);   // the previous layer's reads finish before scratch is reused
+                if (src != s->img) {
+                    vk.vkCmdCopyImage(g_cb, s->img, VK_IMAGE_LAYOUT_GENERAL, src, VK_IMAGE_LAYOUT_GENERAL, 1, &in);
+                    vka_barrier(g_cb);
+                }
+                vk.vkCmdBlitImage(g_cb, src, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_GENERAL, 1, &r, fl);
+                if (dst != d->img) {
+                    vka_barrier(g_cb);
+                    vk.vkCmdCopyImage(g_cb, dst, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &out);
+                }
+            }
+        }
     }
-    vka_img_written(d); g_stat_ops++;
-    d->block_wrote = 1; if (d->block_writer) vka_block_store(g_cb, d, dl, ds.baseArrayLayer, ds.layerCount,
-                                         (VkRect2D){{c->dr.xoffset, c->dr.yoffset}, {c->dr.width, c->dr.height}});
+written:
+    vka_img_written(d);
+    g_stat_ops++;
+    d->block_wrote = 1; if (d->block_writer) vka_block_store(g_cb, d, dl, ds.baseArrayLayer, ds.layerCount, stored);
     vka_barrier(g_cb);
 }
 
@@ -2098,8 +2238,10 @@ static int memu_allowed(uint32_t op) {
     case OP_END: case OP_JUMP: case OP_BEGIN: case OP_CALL: case OP_DRAW: case OP_DRAW_IDX: case OP_SCISSOR: case OP_COPY_STRIDE: case OP_CLEAR_COLOR: case OP_CLEAR_DS:
     case OP_REPORT_COUNTER: case OP_RESET_COUNTER: case OP_FENCE_SYNC: case OP_VIEWPORTS: case OP_DEPTH_RANGE: case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_VATTR:
     case OP_BIND_VSTREAM: case OP_BIND_VBUF: case OP_BIND_VBUF1: case OP_BIND_UBO: case OP_BIND_UBO_SMALL: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_TEX1: case OP_BIND_SAMP:
-    case OP_BIND_IMG: case OP_STENCIL: case OP_POLY_OFFSET: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: case OP_BLEND_COLOR: case OP_DEPTH_CLAMP: case OP_TF_BIND: case OP_TF_STATE:
+    case OP_BIND_IMG: case OP_STENCIL: case OP_POLY_OFFSET: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: case OP_BLEND_COLOR: case OP_DEPTH_CLAMP: case OP_TF_BIND:
     case OP_DEPTH_BOUNDS: case OP_RAST_DISCARD: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_PUSH_CONST: return 1;
+    case OP_PATCH_SIZE: return 1;
+    case OP_TF_STATE: return !vka_tf_enabled();  // saved control and stream writes must precede later mesh work
     default: return 0;
     }
 }
@@ -2251,6 +2393,14 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         default: if (g_cb && !vka_state_op(&S.d, h.op, a)) vka_rp_end(); else if (!g_cb) vka_state_op(&S.d, h.op, a); break;
         }
         switch (h.op) {
+        case OP_TF_BIND: {
+            const p_tf_bind *b = a;
+            if ((unsigned)b->index < 4) S.tf.stream[b->index] = *b;
+            break;
+        }
+        case OP_TF_STATE:
+            if (g_cb && vka_tf_enabled()) { mdx_write(); qdx_write(); }
+            vka_tf_state(&S.tf, g_cb, a); break;
         case OP_END: return 0;
         case OP_BEGIN: break;
         case OP_JUMP: memcpy(&p, a, 8); continue;

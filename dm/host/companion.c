@@ -16,12 +16,11 @@ static uint32_t *frame;
 static unsigned width, height;
 static int fresh;
 
-// ponytail: guest heap only until the host's checked copy (dm_guest_copy_checked, the host-changes group) is in; then dm_guest_read/write_checked again
 static int guest_read(void *user, uint64_t address, void *out, size_t size) {
-    return !dm_guest_heap_read(address, out, size);
+    return !dm_guest_read_checked(address, out, size);
 }
 static int guest_write(void *user, uint64_t address, const void *in, size_t size) {
-    return !dm_guest_heap_write(address, in, size);
+    return !dm_guest_write_checked(address, in, size);
 }
 static void heap_range(void *user, uint64_t *base, uint64_t *length) {
     size_t size;

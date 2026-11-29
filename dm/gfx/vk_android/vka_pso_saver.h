@@ -28,6 +28,17 @@ static inline void vka_save_request(vka_save_queue *q, enum vka_save_work work) 
     pthread_mutex_unlock(&q->mutex);
 }
 
+// The periodic driver-cache save (vka_pso_save, force 0, or 2 after a pipeline over 1 s on the frame path): how old the last save must be, in seconds, or -1 when none is due now.
+// A cache over 32 MiB outside the boot hold (big) costs a copy of all of it: in Ocarina of Time's Water Temple (2026-11-28) a save of 400-490 MB faulted ~115,000 pages back in
+// while the phone was short of memory, and a frame-path pipeline beside it took 2.4 s. So it is saved only after calm_s seconds with no new pipeline, at most every big_s, and a
+// slow pipeline does not ask for it: the recipes, saved within seconds of each pipeline, have the next start make what such a save would have kept before play (the boot hold)
+static inline int vka_save_wait_s(int force, int big, double quiet_s, int save_s, int slow_s, int big_s, int calm_s) {
+    int s = force == 2 ? slow_s : save_s; if (s < 1) s = 1;
+    if (!big) return s;
+    if (force == 2 || quiet_s < calm_s) return -1;
+    return big_s > s ? big_s : s;
+}
+
 static inline enum vka_save_work vka_save_next(vka_save_queue *q) {
     pthread_mutex_lock(&q->mutex);
     while (!q->pending) pthread_cond_wait(&q->changed, &q->mutex);

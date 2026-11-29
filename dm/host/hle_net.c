@@ -70,7 +70,27 @@ int dm_sk_geterr(void) { return t_skerr; }   // hle_coop.c: the co-op module's B
 // on Poll(fds, 0, 33 ms), 11,000 calls a second. An endless wait on nothing never returns on hardware; here it returns 0 after 100 ms: a thread in a host hook pauses for a garbage
 // collector (IL2CPP's, hle_thread.c) only once the hook returns, and the caller can still see a shutdown
 void dm_guest_sleep_ns(int64_t ns);
-static int sk_idle(int64_t ms) { dm_guest_sleep_ns((ms < 0 ? 100 : ms) * 1000000); return 0; }
+#ifndef __ANDROID__
+// Standalone socket tests link this file without the guest scheduler.
+__attribute__((weak)) void dm_thread_native_wait(int entering) { (void)entering; }
+#endif
+static int g_net_native_wait;
+static void net_wait_init(void) {
+    const char *e = getenv("DM_NET_NATIVE_WAIT");
+    g_net_native_wait = !e || !*e || strcmp(e, "0") != 0;   // on unless =0
+}
+static int net_native_wait(void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, net_wait_init);
+    return g_net_native_wait;
+}
+static void sk_sleep_ns(int64_t ns) {
+    int native = ns > 0 && net_native_wait();
+    if (native) dm_thread_native_wait(1);
+    dm_guest_sleep_ns(ns);
+    if (native) dm_thread_native_wait(0);
+}
+static int sk_idle(int64_t ms) { sk_sleep_ns((ms < 0 ? 100 : ms) * 1000000); return 0; }
 
 // ---------- eventfd: a local counter, not networking, so it is served offline as well ----------
 // nn::socket::EventFd is Linux's eventfd on the bsd service: a 64-bit counter that write adds to and read takes (all of it, or 1 with the semaphore flag), readable while
@@ -96,7 +116,11 @@ static int efd_wait(int64_t ms) {   // waits for a change of any counter, at mos
     struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
     int64_t ns = ts.tv_nsec + (ms < 0 || ms > 100 ? 100 : ms) * 1000000;
     ts.tv_sec += ns / 1000000000; ts.tv_nsec = ns % 1000000000;
-    return pthread_cond_timedwait(&g_efd_cv, &g_efd_mu, &ts) != ETIMEDOUT;
+    int native = net_native_wait();
+    if (native) dm_thread_native_wait(1);
+    int r = pthread_cond_timedwait(&g_efd_cv, &g_efd_mu, &ts);
+    if (native) dm_thread_native_wait(0);
+    return r != ETIMEDOUT;
 }
 static int efd_close(int fd) {   // 1 when fd was an eventfd (now closed)
     pthread_mutex_lock(&g_efd_mu); int i = efd_slot(fd); if (i >= 0) g_efd[i].used = 0; pthread_mutex_unlock(&g_efd_mu);
@@ -179,7 +203,7 @@ static int coop_mixed_poll(coop_node *cn, sk_pollfd *p, uint64_t n, int ms) {
             base += count;
         }
         if (ready || left <= 0) return ready;
-        dm_guest_sleep_ns(2000000);
+        sk_sleep_ns(2000000);
         left -= 2;
     }
 }

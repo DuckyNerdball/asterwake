@@ -286,6 +286,16 @@ int android_text_input(const char *title, const char *sub, const char *guide, co
     return r > 0 ? 1 : 0;
 }
 // ---- User selector: the launcher's picker (front_user_select), the input held around it as for the input box ----
+static int g_ui_native_wait;
+static void ui_wait_init(void) {
+    const char *e = getenv("DM_UI_NATIVE_WAIT");
+    g_ui_native_wait = !e || !*e || strcmp(e, "0") != 0;   // on unless =0
+}
+static int ui_native_wait(void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, ui_wait_init);
+    return g_ui_native_wait;
+}
 static nxhost_user_select_fn _Atomic g_us_fn; static void *_Atomic g_us_ctx;
 void nxhost_user_select_callback(nxhost_user_select_fn fn, void *ctx) {
     atomic_store(&g_us_ctx, ctx); atomic_store(&g_us_fn, fn);
@@ -295,7 +305,10 @@ int android_user_select(const char *const *names, const int *offered, int n, int
     nxhost_user_select_fn fn = atomic_load(&g_us_fn);
     if (!fn) return -2;
     input_hold(1);
+    int native = ui_native_wait();
+    if (native) dm_thread_native_wait(1);
     int r = fn(atomic_load(&g_us_ctx), names, offered, n, def);
+    if (native) dm_thread_native_wait(0);
     input_hold(0);
     return r;
 }
@@ -345,8 +358,13 @@ int android_controller_support(const void *arg, int *count) {
     LOGQ(input, "controller applet: the join screen opens for %d to %d players%s, %d already joined", g_join.min, g_join.max, g_join.a.take_over ? "" : " (no take over)", pad_join_count(&g_join));
     pthread_mutex_unlock(&g_mu);
     fn(atomic_load(&g_ctrl_ctx), 1);
+    int native = ui_native_wait();
     pthread_mutex_lock(&g_mu);
-    while (!g_join.done) pthread_cond_wait(&g_join_cv, &g_mu);
+    while (!g_join.done) {
+        if (native) dm_thread_native_wait(1);
+        pthread_cond_wait(&g_join_cv, &g_mu);
+        if (native) dm_thread_native_wait(0);
+    }
     int ok = g_join.done == 1;
     if (ok) { join_apply(); if (count) *count = pad_join_count(&g_join); }
     g_joining = 0;

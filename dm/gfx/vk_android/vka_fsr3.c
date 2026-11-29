@@ -244,6 +244,7 @@ static void pass(VkCommandBuffer cb, int p, const VkImageView *views, uint32_t g
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
     if (vka_gp_active) vka_gp_mark(cb, "fsr3-pass", 1000 + p);   // DM_VK_GPUPROF: each pass a step (site fsr3-pass:1000 + pass)
+    vka_compute_push_invalidate();
 }
 static uint32_t dc(uint32_t v, uint32_t t) { return (v + t - 1) / t; }
 static uint32_t fbits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
