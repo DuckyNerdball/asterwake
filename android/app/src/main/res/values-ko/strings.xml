@@ -25,6 +25,8 @@
     <string name="cheats_off">치트 없음</string>
     <string name="cheats_files_title">치트 파일</string>
     <string name="cheats_files_note">게임 자체 파일과, 이 게임 빌드용으로 가져온 Atmosphère 형식 파일</string>
+    <string name="cheats_files_note_import">이 게임 빌드용으로 가져온 Atmosphère 형식 치트 파일(.txt)</string>
+    <string name="cheats_imported_count">%1$d개 가져옴</string>
     <string name="cheats_shipped">%1$s (앱에 포함)</string>
     <string name="cheats_shipped_missing">게임 자체 파일: 다시 준비하면 이 게임의 팩에 추가돼요</string>
     <string name="cheats_import_file">치트 파일 가져오기…</string>
@@ -178,6 +180,23 @@
     <string name="settings_needs_no_game">게임 없이 가능</string>
     <string name="settings_on_the_controller_or_the">컨트롤러에서, 컨트롤러가 없으면 휴대폰에서</string>
     <string name="settings_overlay">오버레이</string>
+    <string name="settings_lower_screen">아래쪽 화면</string>
+    <string-array name="arr_lower_screen">
+        <item>통계</item>
+        <item>커버</item>
+        <item>@string/game_off</item>
+    </string-array>
+    <string name="lower_screen_waiting">프레임 대기 중…</string>
+    <string name="lower_screen_stale">프레임 데이터 없음</string>
+    <string name="lower_screen_rates">게임: %1$.1f fps · 화면 표시: %2$.1f fps</string>
+    <string name="lower_screen_times">프레임 시간: %1$s · GPU: %2$s</string>
+    <string name="lower_screen_ms">%1$.1f ms</string>
+    <string name="lower_screen_graph">프레임 시간 · 최근 60초 · 33 ms 기준선</string>
+    <string name="lower_screen_device">SoC: %1$s · 게임 CPU 사용률: %2$s · 배터리: %3$s</string>
+    <string name="lower_screen_celsius">%1$d °C</string>
+    <string name="lower_screen_cpu_cap">CPU 클럭 상한: %1$s</string>
+    <string name="lower_screen_driver">GPU 드라이버: %1$s</string>
+    <string name="lower_screen_unknown">—</string>
     <string name="settings_picture_from_the_release_notes">릴리스 노트의 그림</string>
     <string name="settings_update_channel">업데이트 채널</string>
     <string name="settings_channel_stable">Stable</string>
@@ -1403,7 +1422,7 @@
     <string name="game_mods_none">없음</string>
     <string name="game_mods_on_of">%2$d개 중 %1$d개 켬</string>
     <string name="game_mods_on">켬</string>
-    <string name="game_mods_note">텍스트나 텍스처 모드, 번역처럼 다음 실행 때 게임 데이터 위에 덮어씌우는 교체 파일이에요. 게임 덤프는 바뀌지 않아요. 셰이더 파일을 교체하는 모드는 아직 지원하지 않아요.</string>
+    <string name="game_mods_note">모드는 .zip으로 가져와요. 텍스트, 텍스처, 번역 같은 교체 파일(romfs/)은 다음 실행 때 적용돼요. 코드 모드(exefs/ 또는 exefs_patches/의 .ips 패치)는 ‘모드를 적용해 빌드’ 후에 적용돼요. 게임 덤프는 바뀌지 않아요. 셰이더 파일을 교체하는 모드는 아직 지원하지 않아요.</string>
     <string name="game_mods_title">모드 · %1$s</string>
     <string name="game_mods_import">모드 가져오기(.zip)…</string>
     <string name="game_mods_files">파일 %1$d개</string>
@@ -1446,7 +1465,7 @@
     <string name="pipelines_ready">예열 완료 · 100%</string>
     <string name="pipelines_incomplete">파이프라인 예열 미완료</string>
     <string name="pipelines_unsaved">파이프라인 준비 완료 · 캐시 저장 실패</string>
-    <string name="boot_hold_title">셰이더 컴파일 중</string>
+    <string name="boot_hold_title">파이프라인 컴파일 중</string>
     <string name="boot_hold_count">%2$s개 중 %1$s개</string>
     <string name="boot_hold_left_unknown">남은 시간 계산 중</string>
     <string name="boot_hold_left_soon">거의 완료</string>
@@ -1467,4 +1486,84 @@
     <string name="home_decrypting_nsp">%1$s 복호화 중</string>
     <string name="home_decrypted_progress">%1$s GiB 기록됨</string>
     <string name="home_decrypt_failed">이 NSP 파일을 복호화할 수 없습니다. %1$s</string>
+    <string name="home_import_keys_file">prod.keys 또는 title.keys 가져오기</string>
+    <string name="home_pick_base_dump">기본 게임 덤프 선택</string>
+    <string name="home_update_needs_base">이 파일은 %1$s의 업데이트예요. 기본 게임 파일을 선택하세요. 앱이 두 파일을 하나의 NUP로 합친 뒤 게임을 다시 준비해요. 저장 데이터는 그대로예요.</string>
+    <string name="home_key_file_failed">키 파일을 가져올 수 없습니다. %1$s</string>
+    <string name="home_key_file_saved">키 파일을 가져왔습니다.</string>
+    <string name="home_pick_dump_archive">게임의 NUP, NSP, XCI, NSZ 또는 XCZ 파일을 선택하세요. 업데이트 파일도 돼요. 그러면 앱이 기본 게임 파일을 요청해요.</string>
+    <string name="home_importing_dump">%1$s 가져오는 중</string>
+    <string name="home_dump_failed">이 덤프를 가져올 수 없습니다. %1$s</string>
+
+    <string name="picture_crop_hint">드래그하여 이동하고 두 손가락을 모으거나 벌려 확대하거나 축소하세요. 방향 버튼으로 이동하고 L1 또는 R1로 확대하거나 축소할 수 있습니다.</string>
+    <string name="user_picker_current">%1$s · 현재</string>
+    <string name="mii_title">Mii</string>
+    <string name="mii_new">Mii 만들기</string>
+    <string name="mii_default_name">Mii</string>
+    <string name="mii_import">Mii 가져오기</string>
+    <string name="mii_importing">파일을 읽는 중…</string>
+    <string name="mii_import_hint">다른 에뮬레이터의 Mii 데이터베이스 또는 해당 파일이 들어 있는 ZIP을 선택하세요.</string>
+    <string name="mii_empty">아직 Mii가 없습니다.</string>
+    <string name="mii_edit">Mii 편집</string>
+    <string name="mii_duplicate">Mii 복제</string>
+    <string name="mii_remove_question">%1$s을(를) 삭제하시겠습니까?</string>
+    <string name="mii_save">저장</string>
+    <string name="mii_file_error">Mii를 읽거나 저장할 수 없습니다.</string>
+    <string name="mii_full">Mii 데이터베이스가 가득 찼습니다.</string>
+    <string name="mii_import_error">이 파일에서 Mii 데이터베이스를 읽을 수 없습니다.</string>
+    <string name="mii_import_result">추가한 Mii: %1$d개</string>
+    <string name="mii_name_required">이 Mii의 이름을 입력하세요.</string>
+    <string name="mii_field">%1$s · %2$s</string>
+    <string name="mii_field_value">%1$s · %2$d</string>
+    <string-array name="mii_parts">
+        <item>성별</item>
+        <item>좋아하는 색</item>
+        <item>키</item>
+        <item>체격</item>
+        <item>얼굴</item>
+        <item>주름</item>
+        <item>화장</item>
+        <item>머리카락</item>
+        <item>눈</item>
+        <item>눈썹</item>
+        <item>코</item>
+        <item>입</item>
+        <item>턱수염</item>
+        <item>콧수염</item>
+        <item>안경</item>
+        <item>점</item>
+    </string-array>
+    <string-array name="mii_properties">
+        <item>모양</item>
+        <item>색</item>
+        <item>스타일</item>
+        <item>가르마 반전</item>
+        <item>크기</item>
+        <item>세로 늘이기</item>
+        <item>회전</item>
+        <item>간격</item>
+        <item>세로 위치</item>
+        <item>가로 위치</item>
+    </string-array>
+    <string name="game_played">플레이 시간</string>
+    <string name="settings_ui_haptics">인터페이스 햅틱 피드백</string>
+    <string name="prepare_queue">준비 대기열</string>
+    <string name="prepare_name_queued">%1$s 게임이 준비 대기열에 추가되었습니다</string>
+    <string name="prepare_cancel_queued_name">준비 대기열에서 %1$s 게임을 제거할까요?</string>
+    <string name="game_fps_locker">프레임 타이밍 (1.2.1)</string>
+    <string name="mods_build">모드를 적용해 빌드</string>
+    <string name="mods_play">모드로 플레이</string>
+    <string name="mods_play_normal">일반 버전 플레이</string>
+    <string name="mods_build_first">플레이하기 전에 선택한 모드를 적용해 다시 빌드하세요.</string>
+    <string name="mods_no_target">%1$s에 맞는 코드 모듈이 없습니다. 모듈 이름과 빌드 ID를 확인하세요.</string>
+    <string name="mods_imported">%1$s을(를) 가져왔습니다(파일 %2$d개). 코드 변경 사항을 적용하려면 ‘모드를 적용해 빌드’를 선택하세요.</string>
+    <string name="mods_busy">게임이나 빌드가 실행 중입니다. 끝난 후 다시 시도하세요.</string>
+    <string name="mods_need_pack">먼저 일반 게임 팩을 준비하세요.</string>
+    <string name="companion_title">보조 화면</string>
+    <string name="companion_import">보조 화면 패키지 가져오기…</string>
+    <string name="companion_package">%1$s · %2$s\n게임 ID %3$s</string>
+    <string name="companion_current">설치된 버전: %1$s</string>
+    <string name="companion_trust">이 패키지에는 앱과 동일한 파일 접근 권한으로 실행되는 네이티브 코드가 포함되어 있습니다. 출처를 신뢰할 수 있을 때만 설치하세요.</string>
+    <string name="companion_newer">이 보조 화면을 사용하려면 앱을 업데이트하세요.</string>
+    <string name="companion_invalid">보조 화면을 설치할 수 없습니다. 패키지와 남은 저장 공간을 확인하세요.</string>
 </resources>

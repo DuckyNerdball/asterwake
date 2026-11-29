@@ -1,6 +1,11 @@
 package dev.nxnative.android;
 
 import android.app.AlertDialog;
+import android.graphics.Bitmap;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.TextView;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -61,6 +66,22 @@ final class UserPicker {
         if (a.isFinishing()) { Native.note("[RED] user selector: the game's screen closed while it was up: the game gets a cancel"); finish(r, -1); }
     }
 
+    static ArrayAdapter<String> pictureRows(android.app.Activity a, List<String> labels, List<Bitmap> pictures) {
+        return new ArrayAdapter<String>(a, android.R.layout.simple_list_item_1, labels) {
+            @Override public View getView(int position, View convert, ViewGroup parent) {
+                TextView row = (TextView) super.getView(position, convert, parent);
+                Bitmap photo = pictures.get(position);
+                android.graphics.drawable.Drawable icon = photo == null ? null
+                        : new android.graphics.drawable.BitmapDrawable(a.getResources(), photo);
+                int side = Ui.dp(a, 36);
+                if (icon != null) icon.setBounds(0, 0, side, side);
+                row.setCompoundDrawablePadding(Ui.dp(a, 12));
+                row.setCompoundDrawablesRelative(icon, null, null, null);
+                return row;
+            }
+        };
+    }
+
     private static void show() {   // UI thread
         Request r;
         synchronized (UserPicker.class) { r = pending; }
@@ -71,7 +92,23 @@ final class UserPicker {
             if (r.offered[i] == 0) continue;
             idx.add(i); labels.add(r.names[i] + (i == r.def ? "  ·  current" : ""));
         }
-        AlertDialog d = new PadFocus.Builder(a).setTitle(Tx.s(R.string.settings_select_a_user)).setItems(labels.toArray(new String[0]), (x, w) -> finish(r, idx.get(w)))
+        List<Users.User> users = Users.list(a);
+        List<Bitmap> pictures = new ArrayList<>();
+        for (int i : idx) {
+            pictures.add(i < users.size() && r.names[i].equals(users.get(i).name)
+                    ? UsersUi.photo(a, users.get(i).uid) : null);
+        }
+        PadFocus.Builder builder = new PadFocus.Builder(a);
+        builder.setTitle(Tx.s(R.string.settings_select_a_user));
+        if (pictures.stream().anyMatch(b -> b != null)) {
+            for (int row = 0; row < idx.size(); row++) {
+                if (idx.get(row) == r.def) labels.set(row, Tx.s(R.string.user_picker_current, r.names[r.def]));
+            }
+            builder.setAdapter(pictureRows(a, labels, pictures), (x, w) -> finish(r, idx.get(w)));
+        } else {
+            builder.setItems(labels.toArray(new String[0]), (x, w) -> finish(r, idx.get(w)));
+        }
+        AlertDialog d = builder
                 .setNegativeButton(Tx.s(R.string.common_cancel), (x, w) -> finish(r, -1)).setCancelable(true).create();
         d.setCanceledOnTouchOutside(false);
         d.setOnCancelListener(x -> finish(r, -1));   // Back

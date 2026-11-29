@@ -461,16 +461,114 @@ class PrepareShared(unittest.TestCase):
                 self.assertEqual({r[3] for r in self.publish()}, {'39bded2c92589b48', 'e90e3cb8c17e5da5'})
                 ask.assert_called_once_with(packed(b), len(b))
 
+    def test_inline_table_lookalikes_do_not_hide_shaders(self):
+        self.mark_decoder()
+        a, b = pixel(1), pixel(2)
+        cache_code = b'\x8c\x86' + zlib.compress(a)
+        table = shader_table([(cache_code, a)])
+        metadata_row = shader_table([(b'field', bytes(16))])
+        cache = metadata_row + shader_table([(table, table)])   # a byte array around the real table
+        pak_file(self.rom / 'Game.pak', [('Engine/GlobalShaderCache-X.bin', cache)])
+        metadata = b'export' + struct.pack('<I', 2) + bytes(40) + struct.pack('<II', 2, 0xffff) + b'\x8c\x06'
+        package = zen('levelsequence', metadata + shader_table([(packed(b), b)]))
+        container(self.rom, 'Game.utoc', [(chunk_id(7, 1), package)], names=['Content/Sequence.uasset'])
+        def decode(code, n):
+            return (None if code == b'field' else zlib.decompress(code[2:])), False
+        with patch.object(split, 'oodle_ask', side_effect=decode) as ask:
+            rows = self.publish()
+        self.assertEqual({r[3]: r[4].split('#')[-1] for r in rows},
+                         {'39bded2c92589b48': f'UE{cache.index(cache_code):x}', 'e90e3cb8c17e5da5': f'UE{package.index(packed(b)):x}'})
+        self.assertEqual(ask.call_count, 3)
+
+    def test_global_table_decodes_each_proven_row(self):
+        self.mark_decoder()
+        a, b = pixel(1), pixel(2)
+        first, second = packed(a), b'\x8c\x86' + zlib.compress(b)
+        table = shader_table([(first, a), (second, b)])
+        cache = 'Engine/GlobalShaderCache-X.bin'
+        pak_file(self.rom / 'Game.pak', [(cache, b'cache' + table)])
+        with patch.object(split, 'oodle_ask', side_effect=[(a, False), (b, False)]) as ask:
+            self.assertEqual({r[3] for r in self.publish()}, {'39bded2c92589b48', 'e90e3cb8c17e5da5'})
+            self.assertEqual([call.args for call in ask.call_args_list], [(first, len(a)), (second, len(b))])
+        pak_file(self.rom / 'Game.pak', [(cache, b'cache' + table[:-1])])
+        with patch.object(split, 'oodle_ask', return_value=(a, False)):
+            with self.assertRaisesRegex(SystemExit, 'incomplete shader table.*1 of 2'): self.publish()
+        self.assertFalse(self.marker.exists())
+
     def test_refused_declared_shader_blocks_publication(self):
         self.mark_decoder()
         raw = pixel(2)
         table = shader_table([(packed(raw), raw)])
-        for name in ('Engine/GlobalShaderCache-X.bin', 'Content/Material.uexp'):
+        for name in ('Engine/GlobalShaderCache-X.bin', 'Plugin/Shaders/Library.bin'):
             with self.subTest(name=name):
                 pak_file(self.rom / 'Game.pak', [('Content/M.uexp', inline(pixel(1))), (name, table)])
                 with patch.object(split, 'oodle_ask', return_value=(None, False)):
                     with self.assertRaisesRegex(SystemExit, 'unreadable.*' + name): self.publish()
                 self.assertFalse(self.marker.exists())
+
+    def test_refused_export_candidate_leaves_its_payload_searchable(self):
+        self.mark_decoder()
+        raw = pixel(1)
+        real = packed(raw)
+        candidate = b'\x8c\x06' + shader_table([(real, raw)])
+        other = b'other field'
+        table = shader_table([(candidate, bytes(2048)), (other, bytes(64))])
+        package = zen('geometrycollection', table)
+        container(self.rom, 'Game.utoc', [(chunk_id(7, 1), package)], names=['Content/Geometry.uasset'])
+        for reply in (None, bytes(2048)):
+            with self.subTest(refused=reply is None), patch.object(
+                    split, 'oodle_ask', side_effect=[(reply, False), (None, False), (raw, False)]) as ask:
+                rows = self.publish()
+                self.assertEqual([(r[3], r[4].split('#')[-1]) for r in rows],
+                                 [('39bded2c92589b48', f'UE{package.index(real):x}')])
+                self.assertEqual([c.args for c in ask.call_args_list], [(candidate, 2048), (other, 64), (real, len(raw))])
+
+    def test_export_with_one_unfamiliar_compressed_row(self):
+        self.mark_decoder()
+        raw = pixel(2)
+        stored = b'\x8c\x86' + zlib.compress(raw)
+        pak_file(self.rom / 'Game.pak', [('Content/M.uexp', shader_table([(stored, raw)]))])
+        with patch.object(split, 'oodle_ask', return_value=(raw, False)) as ask:
+            self.assertEqual([r[3] for r in self.publish()], ['e90e3cb8c17e5da5'])
+            ask.assert_called_once_with(stored, len(raw))
+
+    def test_later_export_row_proves_a_damaged_table(self):
+        self.mark_decoder()
+        raw = pixel(2)
+        bad, good = packed(pixel(1)), packed(raw)
+        table = shader_table([(bad, bytes(2048)), (good, raw)])
+        pak_file(self.rom / 'Game.pak', [('Content/M.uexp', table), ('Content/N.uexp', inline(pixel(1)))])
+        with patch.object(split, 'oodle_ask', side_effect=[(None, False), (raw, False)]) as ask:
+            with self.assertRaisesRegex(SystemExit, f'Content/M.uexp: .*{table.index(bad):#x}'): self.publish()
+            self.assertEqual([c.args for c in ask.call_args_list], [(bad, 2048), (good, len(raw))])
+        self.assertFalse(self.marker.exists())
+
+    def test_implausible_export_sizes_never_reach_decoder(self):
+        self.mark_decoder()
+        sizes = [(1682, 133496832), (2691, 335360), (1683, 731136), (1678, 121044992),
+                 (3206, 235601920), (1678, 39845888)]
+        counts = struct.pack('<I', 1) + bytes(20) + struct.pack('<I', 1)
+        tables = bytearray()
+        for n, raw in sizes:
+            stored = b'\x8c\x06' + bytes(n - 2)
+            tables += counts + inline(stored) + struct.pack('<IB', raw, 3)
+        cache = counts + inline(b'x') + struct.pack('<IB', 13631488, 3) + inline(pixel(2))
+        pak_file(self.rom / 'Game.pak', [('Engine/GlobalShaderCache-X.bin', cache), ('Content/M.uexp', tables)])
+        with patch.object(split, 'oodle_ask', return_value=(None, False)) as ask:
+            self.assertEqual([r[3] for r in self.publish()], ['e90e3cb8c17e5da5'])
+            self.assertEqual([(len(code), raw) for code, raw in (c.args for c in ask.call_args_list)],
+                             [(2691, 335360), (1683, 731136), (1678, 39845888)])
+
+    def test_established_export_with_refused_row_blocks_publication(self):
+        self.mark_decoder()
+        raw = pixel(1)
+        bad = b'\x8c\x86' + b'x' * 30
+        table = shader_table([(packed(raw), raw), (bad, bytes(1682))])
+        pak_file(self.rom / 'Game.pak', [('Content/M.uexp', table)])
+        with patch.object(split, 'oodle_ask', side_effect=[(raw, False), (None, False)]) as ask:
+            with self.assertRaisesRegex(SystemExit, 'Content/M.uexp: decoder refused shader'): self.publish()
+            self.assertEqual([c.args for c in ask.call_args_list], [(packed(raw), len(raw)), (bad, 1682)])
+        self.assertFalse(self.marker.exists())
 
     def test_mixed_shared_and_inline_sources(self):
         pak_file(self.rom / 'Game.pak', [('Shaders/X.ushaderbytecode', archive(pixel(1))),

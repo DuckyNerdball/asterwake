@@ -213,7 +213,7 @@ int main(void) {
         assert(handle[0] == work && allocations == a && !map_key);
         h_ar_Close(handle[0], handle[1]);
     }
-    // Two renderers open at once (upstream nxnative 18b435ac38; this case is Peanuts Native's). Each gets a slot and a render thread, Close ends its own and frees its slot
+    // Two renderers open at once (upstream nxnative 18b435ac38; this case is a fork's). Each gets a slot and a render thread, Close ends its own and frees its slot
     // for the next open, and the other renderer goes on
     void *work2, *handle2[2]; assert(!posix_memalign(&work2, WORK_PAGE, SDK_WORK));
     s = starts; int j = joins;

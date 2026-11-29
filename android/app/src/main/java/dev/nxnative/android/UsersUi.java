@@ -3,7 +3,6 @@ package dev.nxnative.android;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.StateListDrawable;
@@ -21,10 +20,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.List;
 
 /**
@@ -54,51 +49,25 @@ final class UsersUi {
 
     // ---- Pictures: the player's own (a square of 256 px made from a photo, in the app's files) or an icon ----
 
-    private static File photoFile(Activity a, String uid) { return new File(new File(a.getFilesDir(), "users"), uid + ".png"); }
-
-    /** The player's own picture, or null (the icon is shown) */
+    /** The player's own picture, or null (the icon is shown). */
     static Bitmap photo(Activity a, String uid) {
         synchronized (PHOTOS) {
-            if (PHOTOS.containsKey(uid)) return PHOTOS.get(uid);
-            File f = photoFile(a, uid);
-            Bitmap b = f.isFile() ? BitmapFactory.decodeFile(f.getPath()) : null;
-            PHOTOS.put(uid, b);
-            return b;
+            if (!PHOTOS.containsKey(uid)) PHOTOS.put(uid, UserImages.photo(a, uid));
+            return PHOTOS.get(uid);
         }
     }
 
-    static void removePhoto(Activity a, String uid) {
-        //noinspection ResultOfMethodCallIgnored
-        photoFile(a, uid).delete();
+    static void invalidatePhoto(String uid) {
         synchronized (PHOTOS) { PHOTOS.remove(uid); }
     }
 
-    /** A photo from the picker: its middle square, 256 px, kept for the player; false when it cannot be read */
-    static boolean setPhoto(Activity a, String uid, Uri uri) {
-        try {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            try (InputStream in = a.getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
-            if (o.outWidth <= 0) return false;
-            int s = 1;
-            while (Math.min(o.outWidth, o.outHeight) / (s * 2) >= 512) s *= 2;
-            o = new BitmapFactory.Options();
-            o.inSampleSize = s;
-            Bitmap b;
-            try (InputStream in = a.getContentResolver().openInputStream(uri)) { b = BitmapFactory.decodeStream(in, null, o); }
-            if (b == null) return false;
-            int side = Math.min(b.getWidth(), b.getHeight());
-            Bitmap sq = Bitmap.createBitmap(b, (b.getWidth() - side) / 2, (b.getHeight() - side) / 2, side, side);
-            Bitmap out = Bitmap.createScaledBitmap(sq, 256, 256, true);
-            File f = photoFile(a, uid);
-            //noinspection ResultOfMethodCallIgnored
-            f.getParentFile().mkdirs();
-            try (FileOutputStream os = new FileOutputStream(f)) { out.compress(Bitmap.CompressFormat.PNG, 100, os); }
-            synchronized (PHOTOS) { PHOTOS.put(uid, out); }
-            return true;
-        } catch (IOException | RuntimeException e) {
-            return false;
-        }
+    private static void removePhoto(Activity a, String uid) {
+        UserImages.remove(a, uid);
+        invalidatePhoto(uid);
+    }
+
+    static boolean setPhoto(MainActivity a, String uid, Uri uri) {
+        return PictureCrop.show(a, uid, uri);
     }
 
     private static void roundClip(View v) {
@@ -248,6 +217,9 @@ final class UsersUi {
         TextView hint = Ui.small(a, Tx.s(R.string.settings_users_hint));
         hint.setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0);
         Ui.add(content, hint, 10);
+        LinearLayout miis = Ui.add(content, Ui.listCard(a), 12);
+        miis.addView(new Ui.Setting(a, "👤", Tx.s(R.string.mii_title),
+                v -> a.startActivity(new Intent(a, MiiActivity.class))).chevron(a).view);
     }
 
     private static void player(MainActivity a, LinearLayout content, Users.User user) {

@@ -15,7 +15,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Data mods for a game whose profile has the mods key (game.tsv): folders of replacement files laid over the game's RomFS by the host (DM_ROMFS_OVERLAY, a colon list:
+ * Data mods, for every game: folders of replacement files laid over the game's RomFS by the host (DM_ROMFS_OVERLAY, a colon list:
  * the first folder that has a file wins, then the dump). Each mod is a folder of the player's own, &lt;files&gt;/mods/&lt;title ID&gt;/&lt;name&gt;/, made from a .zip
  * ({@link #importZip}); the dump and the save are never touched. No Android classes: ModsJvmTest runs it on the JVM.
  * <ul>
@@ -53,11 +53,64 @@ final class Mods {
         return Arrays.asList(fs);
     }
 
+    static boolean moduleName(String name) { return name.matches("main|sdk|rtld|subsdk[0-9]"); }
+
+    static boolean patchFile(File f) {
+        String name = f.getName().toLowerCase(Locale.ROOT);
+        return f.isFile() && (name.endsWith(".ips") || name.endsWith(".ips32"));
+    }
+
+    static List<File> children(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return Collections.emptyList();
+        Arrays.sort(files);
+        return Arrays.asList(files);
+    }
+
+    static boolean codeMod(File dir) {
+        for (File f : children(new File(dir, "exefs_patches"))) {
+            if (patchFile(f)) return true;
+            if (f.isDirectory()) for (File patch : children(f)) if (patchFile(patch)) return true;
+        }
+        for (File file : children(new File(dir, "exefs")))
+            if ((file.isFile() && moduleName(file.getName())) || patchFile(file)) return true;
+        return false;
+    }
+
+    /** A code archive can wrap its ExeFS and patch sets together, or place ExeFS under contents/<title ID>. */
+    private static File codeRoot(File top, String titleId) throws IOException {
+        for (int depth = 0; depth <= 4; depth++) {
+            boolean patches = codeMod(top);
+            File contents = new File(top, "contents");
+            File selected = null;
+            boolean titleCode = false;
+            for (File title : children(contents)) {
+                if (title.getName().equalsIgnoreCase(titleId)) selected = title;
+                if (codeMod(title)) titleCode = true;
+            }
+            if ((patches || titleCode) && contents.isDirectory()) {
+                if (selected == null) throw new IOException("contents/" + titleId);
+                File sets = new File(top, "exefs_patches");
+                if (sets.isDirectory()) Files.move(sets.toPath(), new File(selected, "exefs_patches").toPath());
+                return selected;
+            }
+            if (patches) return top;
+            File[] kids = top.listFiles(f -> !f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store"));
+            if (kids == null || kids.length != 1 || !kids[0].isDirectory() || kids[0].getName().equalsIgnoreCase("romfs")) break;
+            top = kids[0];
+        }
+        return null;
+    }
+
     /** The overlay's folders: the mods that are not turned off, in order; "" when none */
     static String overlay(File root, Set<String> off) {
         StringBuilder out = new StringBuilder();
         for (File f : list(root)) {
             if (off.contains(f.getName())) continue;
+            if (codeMod(f)) {
+                f = new File(f, "romfs");
+                if (!f.isDirectory()) continue;
+            }
             if (out.length() > 0) out.append(':');
             out.append(f.getPath());
         }
@@ -101,10 +154,15 @@ final class Mods {
         try {
             int files = extract(in, tmp);
             if (files == 0) throw new IOException("the zip has no files");
-            File top = tmp;
-            for (int i = 0; i < 4; i++) {
-                File[] kids = top.listFiles(f -> !f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store"));
-                if (kids != null && kids.length == 1 && kids[0].isDirectory() && wrapper(kids[0].getName(), base)) top = kids[0]; else break;
+            File top = codeRoot(tmp, root.getName());
+            if (top != null) {
+                Files.write(new File(top, ".installation").toPath(), java.util.UUID.randomUUID().toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            } else {
+                top = tmp;
+                for (int i = 0; i < 4; i++) {
+                    File[] kids = top.listFiles(f -> !f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store"));
+                    if (kids != null && kids.length == 1 && kids[0].isDirectory() && wrapper(kids[0].getName(), base)) top = kids[0]; else break;
+                }
             }
             String name = base;
             for (int n = 2; new File(root, name).exists(); n++) name = base + " " + n;

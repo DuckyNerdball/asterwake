@@ -846,8 +846,80 @@ static void half_tick(void) {
     } else if (!(cur & m)) g_half.ours = 0;   // the game cleared it itself
 }
 
+static uint32_t *locker_rate, *locker_period;
+void dm_fpslocker_rate_start(uint32_t *rate, uint32_t *period) {
+    locker_rate = rate;
+    locker_period = period;
+}
+static void rate_pair_tick(void) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static int refused, announced;
+    pthread_mutex_lock(&lock);
+    if (!refused) {
+        uint32_t rate = __atomic_load_n(locker_rate, __ATOMIC_RELAXED);
+        uint32_t period = __atomic_load_n(locker_period, __ATOMIC_RELAXED);
+        if (!((rate == 30 && period == 33333) || (rate == 60 && period == 16667))) {
+            LOG("[RED] FPS locker: unexpected timing pair %u fps, %u us; writes disabled", rate, period);
+            refused = 1;
+        } else {
+            int target = dm_fps_target(), limit = limit_raw();
+            unsigned want = (target && target < 60) || (limit && limit < 60) ? 30 : 60;
+            if (rate != want) {
+                dm_guest_write_prepare(locker_period, 4);
+                dm_guest_write_prepare(locker_rate, 4);
+                __atomic_store_n(locker_period, want == 30 ? 33333 : 16667, __ATOMIC_RELAXED);
+                __atomic_store_n(locker_rate, want, __ATOMIC_RELAXED);
+            }
+            if (!announced) { LOG("FPS locker: native %u fps mode", want); announced = 1; }
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+// Initialized by the loader before the game starts. Each present publishes the
+// smoothed step in sixtieths and in seconds to the module's private clock page.
+static uint64_t *frame_clock;
+static int locker_interval;
+int dm_fpslocker_interval(int requested) { return locker_interval ? 1 : requested; }
+static void publish_clock(float seconds) {
+    float pair[] = { seconds * 60.f, seconds };
+    uint64_t bits;
+    memcpy(&bits, pair, sizeof bits);
+    __atomic_store_n(frame_clock, bits, __ATOMIC_RELAXED);
+}
+void dm_fpslocker_start(void *page, int interval) {
+    frame_clock = page;
+    publish_clock(1.f / 60.f);
+    locker_interval = interval;
+}
+static void frame_clock_tick(void) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static double samples[5];
+    static unsigned count, next;
+    static uint64_t previous;
+    pthread_mutex_lock(&lock);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now = (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+    uint64_t delta = now - previous;
+    previous = now;
+    if (delta < 1000000 || delta > 250000000) {
+        count = next = 0;
+    } else {
+        samples[next] = delta * 1e-9;
+        next = (next + 1) % 5;
+        if (count < 5) ++count;
+        double sum = 0;
+        for (unsigned i = 0; i < count; ++i) sum += samples[i];
+        double seconds = sum / count;
+        publish_clock(seconds < 1.0 / 15 ? seconds : 1.0 / 15);
+    }
+    pthread_mutex_unlock(&lock);
+}
 void dm_fps_lock_tick(void) {
     fps_limit_wait();
+    if (frame_clock) frame_clock_tick();
+    if (locker_rate) rate_pair_tick();
     atomic_fetch_add_explicit(&g_presents, 1, memory_order_relaxed);   // sead_rate's frame count
     dynamic_resolution_tick();   // separate from the FPS cap
     half_tick();   // before the rows: its module may not be main, and it needs none of them

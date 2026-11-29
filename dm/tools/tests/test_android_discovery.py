@@ -1,7 +1,5 @@
 """Unlisted AArch64 dumps use the same survey, pack and split publication from folders and NUP descriptors."""
-import contextlib
 import hashlib
-import io
 import os
 import signal
 from pathlib import Path
@@ -141,10 +139,33 @@ class Discovery(unittest.TestCase):
             results = []
             for label, dump in [('folder', self.dump), ('fd', stand)]:
                 out = self.root / label; profiles = self.root / f'{label}-profiles'
-                with mock.patch.dict(os.environ, {'DM_GAMES_DIR': str(profiles)}), contextlib.redirect_stdout(io.StringIO()):
-                    for mode in ('--code-only', '--keep-code'):
-                        args = ['pack_android.py', str(dump), '--out', str(out), mode, '--in-process', '--no-shaders']
-                        with mock.patch.object(sys, 'argv', args): pack_android.main()
+                log = self.root / 'pack.log'
+                def run(mode):
+                    args = [dump, '--out', out, mode, '--in-process', '--no-shaders']
+                    return pack_android.run_in_process(REPO / 'scripts/pack_android.py', args, {'DM_GAMES_DIR': str(profiles)}, log)
+                self.assertEqual(run('--code-only'), 0, log.read_text())
+                if label == 'fd':
+                    key = out / 'main.android.key'
+                    current = key.read_bytes()
+                    key.write_text('old target=android\n')
+                    self.assertEqual(run('--keep-code'), 3, log.read_text())
+                    self.assertIn('[RED] main: rewritten code differs', log.read_text())
+                    self.assertEqual(run('--code-only'), 0, log.read_text())
+                    self.assertEqual(key.read_bytes(), current)
+                    g = game.Game(profiles / f'{TITLE:016X}')
+                    android_profile.replace_value(g, 'survey_revision', 'obsolete')
+                    g.table('split.tsv').write_text('completed split')
+                    self.assertIn(current.decode().strip(), pack_android.rewrite_keys(self.exe / 'main', g, out))
+                    self.assertEqual(run('--keep-code'), 4, log.read_text())
+                    self.assertIn('survey tools changed', log.read_text())
+                    self.assertEqual(run('--code-only'), 0, log.read_text())
+                    self.assertFalse(g.table('split.tsv').exists())
+                    # the launcher's code update after a survey-tools change: its pack step (with shaders) must ask for the split again (exit 4), not stop on the emptied map
+                    cache = self.root / 'empty-cache'; cache.mkdir(exist_ok=True)
+                    args = [dump, '--out', out, '--keep-code', '--in-process', '--shader-cache', cache]
+                    self.assertEqual(pack_android.run_in_process(REPO / 'scripts/pack_android.py', args, {'DM_GAMES_DIR': str(profiles)}, log), 4, log.read_text())
+                    self.assertIn('surveyed again since its shader split', log.read_text())
+                self.assertEqual(run('--keep-code'), 0, log.read_text())
                 profile = (out / 'game.tsv').read_bytes()
                 self.assertIn(b'mem_used\t0x4000000', profile)
                 self.assertIn(b'provisional\t1', profile)

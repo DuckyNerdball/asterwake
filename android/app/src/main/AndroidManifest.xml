@@ -50,6 +50,10 @@
             android:name="${applicationId}.Launch"
             android:targetActivity=".FrontendLaunch"
             android:exported="true" />
+        <activity-alias
+            android:name="${applicationId}.RecentGame"
+            android:targetActivity=".FrontendLaunch"
+            android:exported="false" />
         <!-- A .nup a file manager opens ("Open with"): its own alias, so the filter never restricts the frontends' one -->
         <activity-alias
             android:name="${applicationId}.Open"
@@ -99,6 +103,11 @@
         <!-- The crop screen of a game's cover image (CropActivity, Covers) -->
         <activity
             android:name=".CropActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Banana"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
+        <activity
+            android:name=".MiiActivity"
             android:exported="false"
             android:theme="@style/Theme.Banana"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />

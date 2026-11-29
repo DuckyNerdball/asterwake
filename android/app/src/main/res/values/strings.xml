@@ -31,6 +31,8 @@
     <string name="cheats_off">No cheats</string>
     <string name="cheats_files_title">Cheat files</string>
     <string name="cheats_files_note">The game\'s own file, and Atmosphère-format files you import for this game\'s build</string>
+    <string name="cheats_files_note_import">Atmosphère-format cheat files (.txt) you import for this game’s build</string>
+    <string name="cheats_imported_count">%1$d imported</string>
     <string name="cheats_shipped">%1$s (comes with the app)</string>
     <string name="cheats_shipped_missing">The game\'s own file: Prepare again to add it to this game\'s pack</string>
     <string name="cheats_import_file">Import cheat file…</string>
@@ -193,6 +195,23 @@
     <string name="settings_needs_no_game">Needs no game</string>
     <string name="settings_on_the_controller_or_the">On the controller, or the phone without one</string>
     <string name="settings_overlay">Overlay</string>
+    <string name="settings_lower_screen">Lower screen</string>
+    <string-array name="arr_lower_screen">
+        <item>Stats</item>
+        <item>Cover</item>
+        <item>@string/game_off</item>
+    </string-array>
+    <string name="lower_screen_waiting">Waiting for frames…</string>
+    <string name="lower_screen_stale">Frame data unavailable</string>
+    <string name="lower_screen_rates">Game %1$.1f fps · Presented %2$.1f fps</string>
+    <string name="lower_screen_times">Frame %1$s · GPU %2$s</string>
+    <string name="lower_screen_ms">%1$.1f ms</string>
+    <string name="lower_screen_graph">Frame time · Last 60 s · Line at 33 ms</string>
+    <string name="lower_screen_device">SoC %1$s · Game CPU %2$s · Battery %3$s</string>
+    <string name="lower_screen_celsius">%1$d °C</string>
+    <string name="lower_screen_cpu_cap">CPU clock cap %1$s</string>
+    <string name="lower_screen_driver">GPU driver %1$s</string>
+    <string name="lower_screen_unknown">—</string>
     <string name="settings_picture_from_the_release_notes">Picture from the release notes</string>
     <string name="settings_update_channel">Update channel</string>
     <string name="settings_channel_stable">Stable</string>
@@ -1494,7 +1513,7 @@
     <string name="game_mods_none">None</string>
     <string name="game_mods_on_of">%1$d of %2$d on</string>
     <string name="game_mods_on">On</string>
-    <string name="game_mods_note">Replacement files laid over the game\'s data at the next start, as a text or texture mod or a translation. The game\'s dump is not changed. A mod that replaces shader files is not supported yet.</string>
+    <string name="game_mods_note">Import a mod as a .zip. Replacement files (romfs/), such as text, textures or a translation, apply at the next start. Code mods (exefs/, or .ips patches in exefs_patches/) apply after Build with mods. The game’s dump is not changed. Mods that replace shader files are not supported yet.</string>
     <string name="game_mods_title">Mods · %1$s</string>
     <string name="game_mods_import">Import mod (.zip)…</string>
     <string name="game_mods_files">%1$d files</string>
@@ -1539,7 +1558,7 @@
     <string name="prepare_wait_play">a game is being played: preparing goes on by itself when the game closes</string>
     <string name="prepare_gpu_failed">Optional GPU preparation did not finish. You can play now or retry it.</string>
     <!-- The compiling-shaders screen (PrepareScreen: the boot hold, DM_VK_PREPARE) -->
-    <string name="boot_hold_title">Compiling shaders</string>
+    <string name="boot_hold_title">Compiling pipelines</string>
     <string name="boot_hold_count">%1$s of %2$s</string>
     <string name="boot_hold_left_unknown">Working out the time left</string>
     <string name="boot_hold_left_soon">Almost done</string>
@@ -1559,4 +1578,84 @@
     <string name="home_decrypting_nsp">Decrypting %1$s</string>
     <string name="home_decrypted_progress">%1$s GiB written</string>
     <string name="home_decrypt_failed">Could not decrypt this NSP. %1$s</string>
+    <string name="home_import_keys_file">Import prod.keys or title.keys</string>
+    <string name="home_pick_base_dump">Pick the base game</string>
+    <string name="home_update_needs_base">This file is an update for %1$s. Pick the base game’s file: the app combines the two into one NUP, then the game is prepared again. Saves stay.</string>
+    <string name="home_key_file_failed">Could not import the key file. %1$s</string>
+    <string name="home_key_file_saved">Key file imported.</string>
+    <string name="home_pick_dump_archive">Pick your game’s NUP, NSP, XCI, NSZ or XCZ file. An update file works too: the app then asks for the base game.</string>
+    <string name="home_importing_dump">Importing %1$s</string>
+    <string name="home_dump_failed">Could not import this dump. %1$s</string>
+
+    <string name="picture_crop_hint">Drag to move, pinch to zoom. Use the D-pad to move and L1 or R1 to zoom.</string>
+    <string name="user_picker_current">%1$s · current</string>
+    <string name="mii_title">Miis</string>
+    <string name="mii_new">Create Mii</string>
+    <string name="mii_default_name">Mii</string>
+    <string name="mii_import">Import Miis</string>
+    <string name="mii_importing">Reading the file…</string>
+    <string name="mii_import_hint">Choose another emulator’s Mii database or a ZIP containing it.</string>
+    <string name="mii_empty">No Miis yet.</string>
+    <string name="mii_edit">Edit Mii</string>
+    <string name="mii_duplicate">Duplicate Mii</string>
+    <string name="mii_remove_question">Delete %1$s?</string>
+    <string name="mii_save">Save</string>
+    <string name="mii_file_error">Could not read or save your Miis.</string>
+    <string name="mii_full">The Mii database is full.</string>
+    <string name="mii_import_error">Could not read a Mii database from this file.</string>
+    <string name="mii_import_result">Miis added: %1$d</string>
+    <string name="mii_name_required">Enter a name for this Mii.</string>
+    <string name="mii_field">%1$s · %2$s</string>
+    <string name="mii_field_value">%1$s · %2$d</string>
+    <string-array name="mii_parts">
+        <item>Gender</item>
+        <item>Favourite colour</item>
+        <item>Height</item>
+        <item>Build</item>
+        <item>Face</item>
+        <item>Wrinkles</item>
+        <item>Makeup</item>
+        <item>Hair</item>
+        <item>Eyes</item>
+        <item>Eyebrows</item>
+        <item>Nose</item>
+        <item>Mouth</item>
+        <item>Beard</item>
+        <item>Mustache</item>
+        <item>Glasses</item>
+        <item>Mole</item>
+    </string-array>
+    <string-array name="mii_properties">
+        <item>Shape</item>
+        <item>Colour</item>
+        <item>Style</item>
+        <item>Parting flip</item>
+        <item>Size</item>
+        <item>Vertical stretch</item>
+        <item>Rotation</item>
+        <item>Spacing</item>
+        <item>Vertical position</item>
+        <item>Horizontal position</item>
+    </string-array>
+    <string name="game_played">Played</string>
+    <string name="settings_ui_haptics">UI haptics</string>
+    <string name="prepare_queue">Prepare queue</string>
+    <string name="prepare_name_queued">%1$s added to the Prepare queue</string>
+    <string name="prepare_cancel_queued_name">Remove %1$s from the Prepare queue?</string>
+    <string name="game_fps_locker">Frame clock (1.2.1)</string>
+    <string name="mods_build">Build with mods</string>
+    <string name="mods_play">Play with mods</string>
+    <string name="mods_play_normal">Play normal game</string>
+    <string name="mods_build_first">Build again with the selected mods before playing.</string>
+    <string name="mods_no_target">No matching code module for %1$s. Check the module name and build ID.</string>
+    <string name="mods_imported">Imported %1$s (%2$d files). Choose Build with mods to apply the code changes.</string>
+    <string name="mods_busy">A game or build is running. Try again when it finishes.</string>
+    <string name="mods_need_pack">Prepare the normal game pack first.</string>
+    <string name="companion_title">Companion</string>
+    <string name="companion_import">Import companion package…</string>
+    <string name="companion_package">%1$s · %2$s\nGame ID %3$s</string>
+    <string name="companion_current">Installed version: %1$s</string>
+    <string name="companion_trust">This package contains native code that runs with the app’s access to files. Install it only if you trust its source.</string>
+    <string name="companion_newer">This companion needs a newer version of the app.</string>
+    <string name="companion_invalid">Could not install this companion. Check the package and available storage.</string>
 </resources>

@@ -121,9 +121,6 @@ class GameSettingsPage(unittest.TestCase):
             self.assertGreater(len(d), 40, r[2]); self.assertLess(len(d), 260, r[2])
             for word in ('guest memory', 'allocation', 'update step', 'capped at', ';', '|'): self.assertNotIn(word, d, f'{r[2]}: {word}')
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 def setUpModule():
     javatext.install()   # the launcher text is in strings.xml: this module reads the Java source with its English

@@ -1651,14 +1651,14 @@ Asterwake reports background preparation beside the FPS and GPU readings. The pe
 - **Symptom:** `[RED] vk: fence N: its completion effects' ops ... are those of the record run just before`, without invalid-op diagnostics or a GPU hang.
 - **Cause:** the completion thread remembered the previous array's address after `post_run` freed it. A later submission can allocate a new array at that same address. Address equality across those separate lifetimes does not establish repeated execution.
 - **Fix:** remove that invalid address comparison. The existing checks for duplicate fence records, late posts and invalid operation kinds remain; completion ordering and ownership are unchanged.
-- **Found on:** Xenoblade Chronicles X: Definitive Edition (`0100453019AA8000`, Peanuts Native), on both system and Turnip drivers. From Peanuts Native (igawa6/peanuts-native 05b3dedae984).
+- **Found on:** Xenoblade Chronicles X: Definitive Edition (`0100453019AA8000`, a fork), on both system and Turnip drivers. From a fork.
 
 ### Integer unbound-image placeholders using normalized views (Android)
 
 - **Symptom:** on the first run, 1x1 `VkFormat 37` placeholders request views in formats 41 and 42, then log `which its format list does not have: viewed in its own format`.
 - **Cause:** `placeholder` shared one RGBA8 UNORM image across float, signed-integer and unsigned-integer descriptors. Its format list allowed UNORM/sRGB views only. Integer views were learned too late for the existing image and fell back to normalized views, which do not match an integer shader declaration. The affected images are host placeholders for unbound descriptors, not the game's scene targets.
 - **Fix:** create one image per shape and numeric class, using native RGBA8, RGBA8I or RGBA8UI storage from its first use. No learned format pair is needed for typed zero. A regression test runs the production placeholder function with strict format-list stubs, across sampled/storage descriptors and 2D, array, cube and 3D shapes; the original code fails on the first integer view.
-- **Found on:** Xenoblade Chronicles X: Definitive Edition (`0100453019AA8000`, Peanuts Native), on the system Qualcomm driver (which needs placeholders). The same lines (`VkFormat 37 (NVN 0x25, 1x1) asked for a view as VkFormat 42`) are in a log of [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md) on the system driver ([issue #424](https://git.eden-emu.dev/moceure/BananaNative/issues/424)). From Peanuts Native (igawa6/peanuts-native 05b3dedae984); the test (`test_vk_placeholder.py`) needs a C compiler and skips without one.
+- **Found on:** Xenoblade Chronicles X: Definitive Edition (`0100453019AA8000`, a fork), on the system Qualcomm driver (which needs placeholders). The same lines (`VkFormat 37 (NVN 0x25, 1x1) asked for a view as VkFormat 42`) are in a log of [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md) on the system driver (a user report). From a fork; the test (`test_vk_placeholder.py`) needs a C compiler and skips without one.
 
 ### Textures of two formats over one image on the Vulkan replay
 

@@ -202,7 +202,7 @@ final class PickedNup implements Nup.Opener {
         return found;
     }
 
-    private static String displayName(ContentResolver cr, Uri u) {
+    static String displayName(ContentResolver cr, Uri u) {
         try (Cursor c = cr.query(u, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             return c != null && c.moveToFirst() ? c.getString(0) : null;
         } catch (RuntimeException e) {

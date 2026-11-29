@@ -242,6 +242,7 @@ and task and mesh shader lowering from [switch2mac](https://github.com/azmasm/sw
 ([dm/third_party/ryujinx](dm/third_party/ryujinx/README.md)). A few shader translator fixes are adapted from
 [nx2android](https://github.com/shirai91/nx2android) (MIT), credited in [android/NOTICE.md](android/NOTICE.md). The
 bundled driver is [The412Banner's Turnip build](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261117-r3).
+The per-game second-screen companion runtime also uses the GPL-3.0-or-later licence.
 
 Built on **[Banana Native](https://git.eden-emu.dev/moceure/BananaNative)** and its contributors, and
 **[nxnative](https://github.com/seedds/nxnative)** by seedds (MIT) and everything it credits in its

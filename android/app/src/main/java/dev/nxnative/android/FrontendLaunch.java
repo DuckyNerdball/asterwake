@@ -27,8 +27,17 @@ public final class FrontendLaunch extends Activity {
         if (saved != null) { finish(); return; }   // recreated after it handed the game on
         Intent i = getIntent();
         String tid = Frontend.titleId(i.getStringExtra("title_id"));
+        if (i.getComponent() != null && Shortcuts.recentActivity(this).equals(i.getComponent().getClassName())) {
+            Game game = null;
+            for (Game g : Game.load(this)) {
+                if (g.titleId.equalsIgnoreCase(tid) && (game == null || g.used > game.used)) game = g;
+            }
+            if (game == null) home(null);
+            else byGame(game, true);
+            return;
+        }
         Game pg = tid == null ? pickedGame(i) : null;   // a .nup used where it is, named by its document or by a path the app cannot open
-        if (pg != null) { byGame(pg); return; }
+        if (pg != null) { byGame(pg, false); return; }
         if (!Environment.isExternalStorageManager() && !copiedGame(tid)) {   // a game copied into the app (GameCopy) needs no All files access
             Toast.makeText(this, Tx.s(R.string.err_turn_on_all_files_access, getString(R.string.app_name)), Toast.LENGTH_LONG).show();
             home(null);
@@ -128,18 +137,20 @@ public final class FrontendLaunch extends Activity {
     private void byTitleId(String tid) {
         for (Game g : Game.load(this)) {
             if (!g.titleId.equalsIgnoreCase(tid)) continue;
-            byGame(g);
+            byGame(g, false);
             return;
         }
         fail(Tx.s(R.string.err_no_game_with_title_id) + tid + Tx.s(R.string.err_is_on_home_add_it) + getString(R.string.app_name) + " first, or send the game's file instead.");
     }
 
     /** A card on the list: played when it can start now, else Home shows it (its Play says what is missing: a lost .nup offers to pick it again) */
-    private void byGame(Game g) {
+    private void byGame(Game g, boolean recent) {
         File game = new File(g.gameDir);
         new Thread(() -> {
-            Game r = PickedNup.is(this, g.gameDir) && PickedNup.problem(this, game) != null ? null : ready(game, g.titleId);
-            runOnUiThread(() -> { if (isFinishing()) return; if (r != null) play(r); else home(game); });
+            boolean picked = PickedNup.is(this, g.gameDir);
+            boolean missing = picked ? PickedNup.problem(this, game) != null : recent && !game.canRead();
+            Game r = missing ? null : ready(game, g.titleId);
+            runOnUiThread(() -> { if (isFinishing()) return; if (r != null) play(r); else home(recent ? null : game); });
         }, "nx-frontend").start();
     }
 

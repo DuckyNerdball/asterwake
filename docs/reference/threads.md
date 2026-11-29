@@ -211,7 +211,7 @@ The yield back-off (`DM_YIELD_BACKOFF`) and the rewriter's spin waits (`patch_ns
 - **Symptom:** after the phone's clock is set back during play (network time, the user), a game thread that waits with a timeout sleeps for the time the clock went back; a game that polls with timed waits stops, as if a wake-up were lost.
 - **Cause:** a guest wait's timeout was a `pthread_cond_timedwait` deadline taken on `CLOCK_REALTIME`, the condition variable's default clock. Set back by an hour during a 2 ms `TimedWait`, the timeout came an hour late.
 - **Fix:** on Android a thread's condition variables (`cv`, `pcv`) are made for `CLOCK_MONOTONIC` (`wait_cv_init` in `hle_thread.c`) and their deadlines are taken on it (`WAIT_CLOCK`). Apple has no `pthread_condattr_setclock`: its waits keep the wall clock.
-- **Found on:** no game run: found in Peanuts Native's stress test of the host's waits, written while looking for a rare freeze of [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md) (this was not shown to be that freeze's cause).
+- **Found on:** no game run: found in a fork's stress test of the host's waits, written while looking for a rare freeze of [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md) (this was not shown to be that freeze's cause).
 - **Check:** `t_pollwait` on Android (NDK build, run on the phone): a thread's wait condition variable keeps a deadline of the monotonic clock's now + 50 ms (it returns at once without the fix).
 
 ### Yields that make progress return at once (`thr_yield`)

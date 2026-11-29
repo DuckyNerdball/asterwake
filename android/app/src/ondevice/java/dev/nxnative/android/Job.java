@@ -1,6 +1,14 @@
 package dev.nxnative.android;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
 import android.content.Context;
+import android.content.Intent;
+import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
 import android.os.SystemClock;
 
 import org.json.JSONArray;
@@ -13,6 +21,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.Locale;
 
 /**
@@ -249,11 +258,45 @@ final class Job {
     synchronized File dump() { return new File(o.optString("dump")); }
     synchronized File work() { return new File(o.optString("work")); }
     synchronized File pack() { return new File(o.optString("pack")); }
+    // Only the private variant build supplies extra arguments. Ordinary job manifests can never redirect a rewrite.
+    private String[] modArgs = {};
+    String[] modArgs() { return modArgs; }
+
+    void reuseShaders(File normalPack) throws JSONException {
+        o.put("shader_cache", new File(normalPack, "shaders").getPath());
+    }
+
+    String[] rewriteArgs() {
+        String[] args = modArgs();
+        String[] base = {dump().getPath(), "--version", String.valueOf(version()), "--out", pack().getPath(),
+                args.length == 0 ? "--code-only" : "--optional-shaders", "-j", "1", "--in-process"};
+        if (args.length == 0) return base;
+        // Finish the variant in the same invocation, with a read-only shader cache.
+        java.util.List<String> all = new java.util.ArrayList<>(java.util.Arrays.asList(base));
+        all.add("--shader-cache");
+        all.add(shaderCache().getPath());
+        java.util.Collections.addAll(all, args);
+        return all.toArray(new String[0]);
+    }
+
     /** A job with no shader translation (create / adopt codeOnly): its split and shaders steps are done as not wanted, and its pack step packs without a library when none is current */
     synchronized boolean codeOnly() { return o.optBoolean("code_only"); }
 
     /** Whether the job makes the game's code: a whole Prepare, or an adopted pack's code update (adopt's redo_code; an adopted job from before that field: no) */
     synchronized boolean redoesCode() { return o.optBoolean("redo_code", !o.has("adopted")); }
+
+    synchronized void retryRewrite(boolean staleSurvey) {
+        try { o.put("redo_code", true); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+        stepState("rewrite", "pending");
+        if (staleSurvey) {
+            stepState("split", "pending");
+            stepState("shaders", "pending");
+            o.remove("shader_cache");   // pack the library built from the new survey
+        }
+        stepState("pack", "pending");
+    }
+
     synchronized void codeOnly(boolean on) {
         try {
             o.put("code_only", on);
@@ -837,5 +880,165 @@ final class Job {
 
     static void remember(Context c, File jobFile) {
         Prefs.open(c, "ondevice").edit().putString("job", jobFile == null ? null : jobFile.getPath()).commit();
+    }
+
+    static File completedDir(Context c) { return new File(c.getFilesDir(), "prepare-completed"); }
+
+    /** Keep the finished pack discoverable when the next job takes over before Home sees it. */
+    static void rememberCompleted(Context c, Job job) {
+        if (!("done".equals(job.state()) || job.gpuPhase()) || job.apkChanged() || !job.publishedPack()) return;
+        String entry = job.created() + "\n" + job.file.getPath();
+        byte[] bytes = entry.getBytes(StandardCharsets.UTF_8);
+        android.util.AtomicFile receipt = new android.util.AtomicFile(
+                new File(completedDir(c), java.util.UUID.nameUUIDFromBytes(bytes) + ".job"));
+        FileOutputStream out = null;
+        try {
+            out = receipt.startWrite();
+            out.write(bytes);
+            receipt.finishWrite(out);
+        } catch (IOException e) {
+            receipt.failWrite(out);
+            android.util.Log.e("nxpack", "Could not record finished Prepare", e);
+        }
+    }
+
+    static Job readCompleted(File receipt) throws IOException {
+        String[] entry = new String(Files.readAllBytes(receipt.toPath()), StandardCharsets.UTF_8).split("\n", 2);
+        if (entry.length != 2) return null;
+        File file = new File(entry[1]);
+        if (!file.isFile()) return null;
+        Job job = read(file);
+        return Long.toString(job.created()).equals(entry[0]) ? job : null;
+    }
+
+    /** Build from the selected dump in the packer's process. Publish only a complete variant. */
+    public static final class ModBuildService extends Service {
+        private static final String CHANNEL = "mod-build";
+        private static final int NOTE = 714;
+        private Thread worker;
+        private volatile boolean timedOut, runningTool;
+
+        static Intent intent(Context c, Game g, ModsUi.ModVariant v) {
+            return new Intent(c, ModBuildService.class).putExtra("title", g.titleId).putExtra("name", g.name)
+                    .putExtra("dump", g.gameDir).putExtra("normal", g.packDir).putExtra("selection", v.selection);
+        }
+
+        static File log(Context c, Game g) {
+            return new File(AppStorage.moddedPack(c, g).getParentFile(), "build.log");
+        }
+
+        @Override public IBinder onBind(Intent intent) { return null; }
+
+        private Notification note(String title, String detail) {
+            return new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle(title).setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail)).build();
+        }
+
+        @Override public int onStartCommand(Intent i, int flags, int startId) {
+            if (i == null) { stopSelf(startId); return START_NOT_STICKY; }
+            if (worker != null) {
+                android.widget.Toast.makeText(this, Tx.s(R.string.mods_busy), android.widget.Toast.LENGTH_LONG).show();
+                return START_NOT_STICKY;
+            }
+            Game g = new Game(i.getStringExtra("title"), i.getStringExtra("name"), i.getStringExtra("dump"), i.getStringExtra("normal"));
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, Tx.s(R.string.mods_build), NotificationManager.IMPORTANCE_LOW));
+            try { startForeground(NOTE, note(Tx.s(R.string.mods_build), g.name)); }
+            catch (RuntimeException e) {
+                nm.notify(NOTE + 1, note(Tx.s(R.string.prepare_could_not_prepare_name, g.name), e.toString()));
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            timedOut = false;
+            worker = new Thread(() -> {
+                File log = log(this, g);
+                String title;
+                String detail;
+                try {
+                    Files.createDirectories(log.getParentFile().toPath());
+                    Files.write(log.toPath(), new byte[0]);
+                    PowerManager.WakeLock wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nxnative:mods");
+                    if (Ondevice.gameRunning(this) || !PackLock.tryLayer()) throw new IOException(Tx.s(R.string.mods_busy));
+                    try {
+                        wake.acquire();
+                        build(g, i.getStringExtra("selection"), log);
+                    } finally {
+                        if (wake.isHeld()) wake.release();
+                        PackLock.endLayer();
+                    }
+                    title = Tx.s(R.string.prepare_name_is_ready_title, g.name);
+                    detail = Tx.s(R.string.mods_play);
+                } catch (Exception | UnsatisfiedLinkError e) {
+                    title = Tx.s(R.string.prepare_could_not_prepare_name, g.name);
+                    detail = String.valueOf(e.getMessage());
+                    try {
+                        Files.write(log.toPath(), ("\n" + title + "\n" + detail + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
+                    } catch (IOException ignored) { }
+                }
+                Notification result = note(title, detail);
+                getMainExecutor().execute(() -> {
+                    nm.notify(NOTE + 1, result);
+                    worker = null;
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                    stopSelf();
+                });
+            }, "mod-build");
+            worker.start();
+            return START_NOT_STICKY;
+        }
+
+        private void build(Game g, String selection, File log) throws Exception {
+            File dump = new File(g.gameDir);
+            Pack normal = Pack.read(new File(g.packDir));
+            if (!normal.titleId.equals(g.titleId) || normal.simulated || normal.program != 0 || "fake".equals(BuildConfig.NX_PACK_ENGINE))
+                throw new IOException(Tx.s(R.string.mods_need_pack));
+            String problem = PackCheck.blocking(this, normal, dump);
+            if (problem != null) throw new IOException(problem);
+            ModsUi.ModVariant variant = new ModsUi.ModVariant(this, g, normal, ModsUi.ModVariant.enabled(this, g));
+            if (!selection.equals(variant.selection)) throw new IOException(Tx.s(R.string.mods_build_first));
+            File part = new File(variant.pack.getParentFile(), "building");
+            Job.deleteTree(part);
+            try (ParcelFileDescriptor fd = Nup.picked(dump) ? PickedNup.descriptor(this, dump) : null) {
+                DumpCheck.Result r = new DumpCheck.Result();
+                r.dump = dump;
+                r.titleId = g.titleId;
+                r.version = Long.parseLong(normal.gameVersion(dump));
+                r.work = variant.pack.getParentFile();
+                Job job = Job.create(r, part, true);
+                job.modArgs = variant.args.toArray(new String[0]);
+                job.reuseShaders(normal.dir);
+                PackNative.context(this);
+                File tool = new File(PackNative.repo(), "scripts/pack_android.py");
+                String[] env = java.util.Arrays.asList("DM_GAME=" + g.titleId, "DM_GAMES_DIR=", "DM_GAMES_FIRST=", "DM_REWRITE_J=1",
+                        "DM_PACKER_COMMIT=" + BuildConfig.NX_COMMIT, "TMPDIR=" + getCacheDir(),
+                        "DM_NUP_FD=" + (fd == null ? "" : fd.getFd() + ":" + dump.getAbsolutePath())).toArray(new String[0]);
+                if (timedOut || PackLock.layerStopAsked()) throw new IOException(Tx.s(R.string.mods_busy));
+                int rc;
+                runningTool = true;
+                try { rc = PackNative.run0(tool.getPath(), job.rewriteArgs(), env, log.getPath()); }
+                finally { runningTool = false; }
+                if (rc != 0) {
+                    String tail = ExitWatch.tail(log, 4096).trim();
+                    int red = tail.lastIndexOf("[RED] ");
+                    throw new IOException(red >= 0 ? tail.substring(red + 6) : tail);
+                }
+                Pack made = Pack.read(part);
+                if (!g.titleId.equals(made.titleId) || made.unfinishedModule() != null || !BuildCheck.builds(made).equals(BuildCheck.builds(normal))
+                        || !selection.equals(new ModsUi.ModVariant(this, g, normal, ModsUi.ModVariant.enabled(this, g)).selection))
+                    throw new IOException(Tx.s(R.string.mods_build_first));
+                if (timedOut || Ondevice.gameRunning(this)) throw new IOException(Tx.s(R.string.mods_busy));
+                Files.write(new File(part, "selection").toPath(), selection.getBytes(StandardCharsets.US_ASCII));
+                PackZip.swapIn(part, variant.pack);
+            } finally {
+                Job.deleteTree(part);
+            }
+        }
+
+        @Override public void onTimeout(int startId, int type) {
+            timedOut = true;
+            if (runningTool) PackNative.packInterrupt();
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+        }
     }
 }

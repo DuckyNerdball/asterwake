@@ -47,7 +47,7 @@ static void vksm_del_ent(vksm *m, smap_ent *e) { if (e->im) e->im->smap_n--; e->
 static int vksm_del(vksm *m, uint64_t s) { smap_ent *e = vksm_get(m, s); if (e) vksm_del_ent(m, e); return e != NULL; }
 // Every entry of im out; how many.
 // The image counts its entries (smap_n, a field of VKA_SMAP_IM kept by put and del; an image is in one map with a non-NULL entry), so an image with none costs nothing
-// and the scan ends at its last entry. Before, every image let go scanned the whole table under the includer's lock: a game streaming terrain textures (Peanuts Native,
+// and the scan ends at its last entry. Before, every image let go scanned the whole table under the includer's lock: a game streaming terrain textures (a fork,
 // AYN Thor, a 30 s profile) spent 3.2 s of CPU here in nvnTextureFinalize on the game's threads while the replay thread waited 5.5 s for the lock (stalls of 50-140 ms)
 static int vksm_del_im(vksm *m, VKA_SMAP_IM *im) {
     int n = 0; uint32_t want = im->smap_n;

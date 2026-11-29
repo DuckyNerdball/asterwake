@@ -68,6 +68,9 @@ def payoff(gap):   # the Gaps order: open gaps, then blocked, kept and unreviewe
 
 # The host's build-keyed rows: (table, the start of the row's label ('' = any), main build ('' = any), entry); the first that fits classifies a row
 HOST_BINDING = [
+    ('', '', 'd4a7205845845bca707f9b2f60a7096b', {'what': 'The Hundred Line -Last Defense Academy- frame-rate and frame-period pair the FPS locker selects in main 1.2.1', 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
+     'why': 'the rate and its microsecond period are two fields of this build, checked together before either is written; an unexpected pair stops the locker',
+     'blocked': 'one build on hand'}),
     ('', '', 'e0f3ccfaf50065ae4ea01eb5aeb13b1a', {'what': 'Ocarina of Time camera and 2D layer aspect callback, and foliage distance and fog callbacks, in main v131072', 'now': 'build', 'goal': 'game', 'purpose': 'rendering',
      'why': "the aspect callback reads sead's PerspectiveProjection fields, the same in every title of this engine, but its eight gates (five cameras, the HUD canvas, the movie viewport and the save picture) are fixed addresses of this build; the foliage callback's six gates are loads of the foliage update of this build, the fog callback's two gates the scene manager's loads of its sky in this build",
      'blocked': 'one build on hand; the projection reads are plain sead code a function fingerprint could find'}),

@@ -49,6 +49,16 @@ Frame rates in the table are what the project's notes say for the tested phones.
 
 Each profile is made for one update version of the game (the "Update" column). If your dump holds another version, the app warns you; you may still try it, but nothing is promised. See [First start and Prepare](First-Start-and-Prepare).
 
+## Add a game update
+
+An update file (NSP, XCI, NSZ or XCZ) is added like a game: **Add game**, then pick the update file.
+
+1. The app reads it and, if it has not seen the base game yet, says "This file is an update for <title ID>" with **Pick the base game**.
+2. Pick the base game's file. The app combines the two into one NUP and the game is prepared again. Saves stay.
+3. A base game the app already knows is found by itself, so a later update needs only the update file.
+
+A dump folder with `base/` and `updates/` works too: pick the folder. Check the "Update" column above for the version each profile is made for.
+
 ## Reports
 
 Phone-by-phone reports are collected in [Device reports](Device-Reports) and [Tested devices](Tested-Devices).

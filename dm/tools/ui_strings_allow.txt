@@ -100,6 +100,7 @@ ondevice/java/dev/nxnative/android/PackService.java	going on anyway: the heat pa
 ondevice/java/dev/nxnative/android/PackService.java	going on after Android ended the job's process (a sticky restart; 
 ondevice/java/dev/nxnative/android/PackService.java	a game runs: this end does not count toward the step's failure, and the job waits for the game
 ondevice/java/dev/nxnative/android/PackService.java	split is no longer active
+ondevice/java/dev/nxnative/android/PackService.java	the build was interrupted; Android has no matching exit record for pack process 
 ondevice/java/dev/nxnative/android/PackService.java	the job's shaders are from the Vulkan chain 
 ondevice/java/dev/nxnative/android/PackService.java	, but the pack's library of 
 ondevice/java/dev/nxnative/android/PackService.java	 was kept for this one (known transition or sampled keep): not translating them again
@@ -121,6 +122,8 @@ ondevice/java/dev/nxnative/android/PackService.java	the shader build ended: the 
 ondevice/java/dev/nxnative/android/PackService.java	shader_map.tsv without 
 ondevice/java/dev/nxnative/android/PackService.java	 shaders of other versions of the game
 ondevice/java/dev/nxnative/android/PackService.java	 names none of the shaders of its shader_map.tsv
+# Shader capture startup goes to logcat and the step log.
+ondevice/java/dev/nxnative/android/PackService.java	Booting to capture run-time shaders; log: 
 ondevice/java/dev/nxnative/android/PackService.java	before the pack step
 ondevice/java/dev/nxnative/android/PackService.java	 step's outputs are gone right after it finished (pack folder 
 ondevice/java/dev/nxnative/android/PackService.java	 went missing while it prepared the game. Tap Retry.

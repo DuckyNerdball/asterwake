@@ -43,7 +43,7 @@ Ocarina of Time has these, each with a line saying what it does. They apply at t
 Default for all: off. See the game's page in [Games](Games) for the current state.
 
 ### Cheats
-Ocarina of Time and Fire Emblem: Fortune's Weave have a **Cheats** switch (Experimental, off by default) and a **Cheat files** sheet. See [Cheats](Cheats).
+Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat files** sheet, where you import Atmosphère-format `.txt` files for the game's build. Ocarina of Time and Fire Emblem: Fortune's Weave also come with a file of their own. See [Cheats](Cheats).
 
 ### Link Play
 - Pokémon Pokopia (`0400A3A01EE4C000`) has a **Link Play** row: an opt-in way for the phone to join a world hosted on a PC (in Recompia). You enter the host's IPv4 address, and for Internet / Tailscale its room code. It applies at the next start; the choices are **Off**, **Join PC host** (shown as **Join PC host - same Wi-Fi** or **Join PC host - Internet / Tailscale**) and, experimental, **Host a world**, where this phone hosts and shows its address (see [Multiplayer](Multiplayer)). In the game you then use PC > Link Play > Local connection > Visit.
@@ -53,8 +53,8 @@ Ocarina of Time and Fire Emblem: Fortune's Weave have a **Cheats** switch (Exper
 - **What to expect:** some events start, not all (the game checks more than we answer). It shows only on the game's page, not in the in-game panel. Applies at the next start.
 - **Default:** off.
 
-### Mods (Pokopia, experimental)
-- **What it does:** imports a mod (a .zip of replacement files) and lays it over the game's data at the start. See [Mods](Mods).
+### Mods (experimental)
+- **What it does:** every game. Imports a mod as a .zip: replacement data files (text, textures, a translation) apply at the next start; code mods (`exefs/`, `exefs_patches/` .ips) apply after **Build with mods**. See [Mods](Mods).
 - **Default:** none installed.
 
 ### Game language

@@ -630,8 +630,8 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 
 - **Symptom:** with display timing (`VK_GOOGLE_display_timing`) a frame meant to be held for its period went out late or untimed after a slow present: the desired time handed to `vkQueuePresentKHR` was already past.
 - **Cause:** `vka_present.c` `present_one` chose the image's desired time (`g_last_desired` plus the period, at least now) before its waits: the frame's timeline value (`DM_VK_PRESENT_PREWAIT`), a pending gate (`DM_VK_PRESENT_GATE_WAIT`, 30 ms on Turnip), the queue lock and the copy's submission. A time chosen at the start could be past by the present, and a submission that failed still advanced the next frame's time.
-- **Fix:** the desired time is chosen after the submission, under the same queue lock, just before `vkQueuePresentKHR`, and only when the submission succeeded. The waits, their order and the semaphores are unchanged. From Peanuts Native (igawa6/peanuts-native ea2fe46bc0e1), whose present grid had the same order; not measured on a device here.
-- **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) on an AYN Thor (Peanuts Native: walking judder at a capped 30 fps).
+- **Fix:** the desired time is chosen after the submission, under the same queue lock, just before `vkQueuePresentKHR`, and only when the submission succeeded. The waits, their order and the semaphores are unchanged. From a fork, whose present grid had the same order; not measured on a device here.
+- **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) on an AYN Thor (a fork: walking judder at a capped 30 fps).
 
 ### Shin'en engine runs at half speed under a 30 fps cap
 

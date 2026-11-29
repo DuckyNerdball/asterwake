@@ -25,6 +25,8 @@
     <string name="cheats_off">Без читів</string>
     <string name="cheats_files_title">Файли читів</string>
     <string name="cheats_files_note">Власний файл гри та файли формату Atmosphère, імпортовані вами для цієї збірки гри</string>
+    <string name="cheats_files_note_import">Файли чітів формату Atmosphère (.txt), імпортовані вами для цієї збірки гри</string>
+    <string name="cheats_imported_count">Імпортовано: %1$d</string>
     <string name="cheats_shipped">%1$s (вбудовано в додаток)</string>
     <string name="cheats_shipped_missing">Власний файл гри: виконайте «Підготувати знову», щоб додати його до паку цієї гри</string>
     <string name="cheats_import_file">Імпортувати файл читів…</string>
@@ -178,6 +180,23 @@
     <string name="settings_needs_no_game">Не потребує гри</string>
     <string name="settings_on_the_controller_or_the">На геймпаді або на екрані телефона без нього</string>
     <string name="settings_overlay">Оверлей</string>
+    <string name="settings_lower_screen">Нижній екран</string>
+    <string-array name="arr_lower_screen">
+        <item>Статистика</item>
+        <item>Обкладинка</item>
+        <item>@string/game_off</item>
+    </string-array>
+    <string name="lower_screen_waiting">Очікування кадрів…</string>
+    <string name="lower_screen_stale">Дані про кадри недоступні</string>
+    <string name="lower_screen_rates">Гра: %1$.1f fps · На екрані: %2$.1f fps</string>
+    <string name="lower_screen_times">Час кадру: %1$s · GPU: %2$s</string>
+    <string name="lower_screen_ms">%1$.1f мс</string>
+    <string name="lower_screen_graph">Час кадру · Останні 60 с · Лінія на рівні 33 мс</string>
+    <string name="lower_screen_device">SoC: %1$s · Навантаження гри на CPU: %2$s · Батарея: %3$s</string>
+    <string name="lower_screen_celsius">%1$d °C</string>
+    <string name="lower_screen_cpu_cap">Обмеження частоти CPU: %1$s</string>
+    <string name="lower_screen_driver">Драйвер GPU: %1$s</string>
+    <string name="lower_screen_unknown">—</string>
     <string name="settings_picture_from_the_release_notes">Зображення з приміток до релізу</string>
     <string name="settings_update_channel">Канал оновлень</string>
     <string name="settings_channel_stable">Stable</string>
@@ -1427,7 +1446,7 @@
     <string name="game_mods_none">Немає</string>
     <string name="game_mods_on_of">Увімкнено %1$d з %2$d</string>
     <string name="game_mods_on">Увімк.</string>
-    <string name="game_mods_note">Файли заміни, що накладаються поверх даних гри під час наступного запуску (текстові моди, текстури або переклади). Дамп гри при цьому не змінюється. Моди, які замінюють файли шейдерів, поки не підтримуються.</string>
+    <string name="game_mods_note">Імпортуйте мод як .zip. Файли заміни (romfs/), як-от текст, текстури чи переклад, діють з наступного запуску. Моди коду (exefs/ або латки .ips в exefs_patches/) діють після «Зібрати з модами». Дамп гри не змінюється. Моди, які замінюють файли шейдерів, поки не підтримуються.</string>
     <string name="game_mods_title">Моди · %1$s</string>
     <string name="game_mods_import">Імпортувати мод (.zip)…</string>
     <string name="game_mods_files">%1$d файлів</string>
@@ -1470,7 +1489,7 @@
     <string name="pipelines_ready">Прогрівання завершено · 100%</string>
     <string name="pipelines_incomplete">Прогрівання конвеєрів не завершено</string>
     <string name="pipelines_unsaved">Конвеєри готові · не вдалося зберегти кеш</string>
-    <string name="boot_hold_title">Компіляція шейдерів</string>
+    <string name="boot_hold_title">Компіляція конвеєрів</string>
     <string name="boot_hold_count">%1$s з %2$s</string>
     <string name="boot_hold_left_unknown">Обчислення часу, що залишився</string>
     <string name="boot_hold_left_soon">Майже готово</string>
@@ -1491,4 +1510,84 @@
     <string name="home_decrypting_nsp">Розшифрування %1$s</string>
     <string name="home_decrypted_progress">Записано %1$s ГіБ</string>
     <string name="home_decrypt_failed">Не вдалося розшифрувати цей файл NSP. %1$s</string>
+    <string name="home_import_keys_file">Імпортувати prod.keys або title.keys</string>
+    <string name="home_pick_base_dump">Вибрати файл базової гри</string>
+    <string name="home_update_needs_base">Цей файл — оновлення для %1$s. Виберіть файл базової гри: застосунок об’єднає обидва в один NUP, а потім гру буде підготовлено знову. Збереження залишаться.</string>
+    <string name="home_key_file_failed">Не вдалося імпортувати файл ключів. %1$s</string>
+    <string name="home_key_file_saved">Файл ключів імпортовано.</string>
+    <string name="home_pick_dump_archive">Виберіть файл гри у форматі NUP, NSP, XCI, NSZ або XCZ. Підійде й файл оновлення: тоді застосунок попросить базову гру.</string>
+    <string name="home_importing_dump">Імпортування %1$s</string>
+    <string name="home_dump_failed">Не вдалося імпортувати цей дамп. %1$s</string>
+
+    <string name="picture_crop_hint">Перетягніть, щоб перемістити, або зведіть чи розведіть пальці, щоб змінити масштаб. Для переміщення використовуйте хрестовину, а для масштабування — L1 або R1.</string>
+    <string name="user_picker_current">%1$s · поточний</string>
+    <string name="mii_title">Mii</string>
+    <string name="mii_new">Створити Mii</string>
+    <string name="mii_default_name">Mii</string>
+    <string name="mii_import">Імпортувати Mii</string>
+    <string name="mii_importing">Читання файлу…</string>
+    <string name="mii_import_hint">Виберіть базу даних Mii з іншого емулятора або ZIP-архів із нею.</string>
+    <string name="mii_empty">Поки що немає жодного Mii.</string>
+    <string name="mii_edit">Редагувати Mii</string>
+    <string name="mii_duplicate">Дублювати Mii</string>
+    <string name="mii_remove_question">Видалити %1$s?</string>
+    <string name="mii_save">Зберегти</string>
+    <string name="mii_file_error">Не вдалося прочитати або зберегти ваші Mii.</string>
+    <string name="mii_full">База даних Mii заповнена.</string>
+    <string name="mii_import_error">Не вдалося прочитати базу даних Mii із цього файлу.</string>
+    <string name="mii_import_result">Додано Mii: %1$d</string>
+    <string name="mii_name_required">Введіть ім’я для цього Mii.</string>
+    <string name="mii_field">%1$s · %2$s</string>
+    <string name="mii_field_value">%1$s · %2$d</string>
+    <string-array name="mii_parts">
+        <item>Стать</item>
+        <item>Улюблений колір</item>
+        <item>Зріст</item>
+        <item>Статура</item>
+        <item>Обличчя</item>
+        <item>Зморшки</item>
+        <item>Макіяж</item>
+        <item>Волосся</item>
+        <item>Очі</item>
+        <item>Брови</item>
+        <item>Ніс</item>
+        <item>Рот</item>
+        <item>Борода</item>
+        <item>Вуса</item>
+        <item>Окуляри</item>
+        <item>Родимка</item>
+    </string-array>
+    <string-array name="mii_properties">
+        <item>Форма</item>
+        <item>Колір</item>
+        <item>Стиль</item>
+        <item>Віддзеркалення проділу</item>
+        <item>Розмір</item>
+        <item>Розтягнення по вертикалі</item>
+        <item>Поворот</item>
+        <item>Відстань</item>
+        <item>Положення по вертикалі</item>
+        <item>Положення по горизонталі</item>
+    </string-array>
+    <string name="game_played">Час гри</string>
+    <string name="settings_ui_haptics">Тактильний відгук інтерфейсу</string>
+    <string name="prepare_queue">Черга підготовки</string>
+    <string name="prepare_name_queued">%1$s додано до черги підготовки</string>
+    <string name="prepare_cancel_queued_name">Вилучити %1$s із черги підготовки?</string>
+    <string name="game_fps_locker">Таймер кадрів (1.2.1)</string>
+    <string name="mods_build">Зібрати з модами</string>
+    <string name="mods_play">Грати з модами</string>
+    <string name="mods_play_normal">Грати у звичайну версію</string>
+    <string name="mods_build_first">Перед грою зберіть пакет знову з вибраними модами.</string>
+    <string name="mods_no_target">Для %1$s немає відповідного модуля коду. Перевірте назву модуля та ідентифікатор збірки.</string>
+    <string name="mods_imported">Імпортовано %1$s (файлів: %2$d). Виберіть «Зібрати з модами», щоб застосувати зміни коду.</string>
+    <string name="mods_busy">Зараз триває гра або збирання. Повторіть спробу після завершення.</string>
+    <string name="mods_need_pack">Спочатку підготуйте звичайний пакет гри.</string>
+    <string name="companion_title">Допоміжний екран</string>
+    <string name="companion_import">Імпортувати пакет допоміжного екрана…</string>
+    <string name="companion_package">%1$s · %2$s\nІдентифікатор гри %3$s</string>
+    <string name="companion_current">Встановлена версія: %1$s</string>
+    <string name="companion_trust">Цей пакет містить нативний код, який має такі самі права доступу до файлів, як і застосунок. Встановлюйте його, лише якщо довіряєте джерелу.</string>
+    <string name="companion_newer">Для цього допоміжного екрана потрібна новіша версія застосунку.</string>
+    <string name="companion_invalid">Не вдалося встановити пакет. Перевірте пакет і вільне місце у сховищі.</string>
 </resources>

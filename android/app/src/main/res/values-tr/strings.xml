@@ -25,6 +25,8 @@
     <string name="cheats_off">Hile yok</string>
     <string name="cheats_files_title">Hile dosyaları</string>
     <string name="cheats_files_note">Oyunun kendi dosyası ve bu oyunun sürümü için içe aktardığınız Atmosphère biçimli dosyalar</string>
+    <string name="cheats_files_note_import">Bu oyunun sürümü için içe aktardığınız Atmosphère biçimli hile dosyaları (.txt)</string>
+    <string name="cheats_imported_count">%1$d içe aktarıldı</string>
     <string name="cheats_shipped">%1$s (uygulamayla gelir)</string>
     <string name="cheats_shipped_missing">Oyunun kendi dosyası: bu oyunun paketine eklemek için Yeniden hazırla</string>
     <string name="cheats_import_file">Hile dosyasını içe aktar…</string>
@@ -178,6 +180,23 @@
     <string name="settings_needs_no_game">Oyun gerektirmez</string>
     <string name="settings_on_the_controller_or_the">Kumandada veya kumandasız telefonda</string>
     <string name="settings_overlay">Bindirme</string>
+    <string name="settings_lower_screen">Alt ekran</string>
+    <string-array name="arr_lower_screen">
+        <item>İstatistikler</item>
+        <item>Kapak</item>
+        <item>@string/game_off</item>
+    </string-array>
+    <string name="lower_screen_waiting">Kareler bekleniyor…</string>
+    <string name="lower_screen_stale">Kare verileri yok</string>
+    <string name="lower_screen_rates">Oyun: %1$.1f fps · Ekranda: %2$.1f fps</string>
+    <string name="lower_screen_times">Kare süresi: %1$s · GPU: %2$s</string>
+    <string name="lower_screen_ms">%1$.1f ms</string>
+    <string name="lower_screen_graph">Kare süresi · Son 60 sn · 33 ms çizgisi</string>
+    <string name="lower_screen_device">SoC: %1$s · Oyunun CPU kullanımı: %2$s · Pil: %3$s</string>
+    <string name="lower_screen_celsius">%1$d °C</string>
+    <string name="lower_screen_cpu_cap">CPU saat hızı sınırı: %1$s</string>
+    <string name="lower_screen_driver">GPU sürücüsü: %1$s</string>
+    <string name="lower_screen_unknown">—</string>
     <string name="settings_picture_from_the_release_notes">Sürüm notlarından resim</string>
     <string name="settings_update_channel">Güncelleme kanalı</string>
     <string name="settings_channel_stable">Stable</string>
@@ -1411,7 +1430,7 @@
     <string name="game_mods_none">Yok</string>
     <string name="game_mods_on_of">%1$d / %2$d açık</string>
     <string name="game_mods_on">Açık</string>
-    <string name="game_mods_note">Bir sonraki başlatmada oyunun verilerinin üzerine konan yedek dosyalar; metin veya doku modu ya da çeviri gibi. Oyunun dökümü değişmez. Gölgelendirici dosyalarını değiştiren mod henüz desteklenmiyor.</string>
+    <string name="game_mods_note">Modu .zip olarak içe aktarın. Metin, doku veya çeviri gibi yedek dosyalar (romfs/) bir sonraki başlatmada uygulanır. Kod modları (exefs/ veya exefs_patches/ içindeki .ips yamaları) “Modlarla derle” sonrasında uygulanır. Oyunun dökümü değişmez. Gölgelendirici dosyalarını değiştiren mod henüz desteklenmiyor.</string>
     <string name="game_mods_title">Modlar · %1$s</string>
     <string name="game_mods_import">Mod içe aktar (.zip)…</string>
     <string name="game_mods_files">%1$d dosya</string>
@@ -1455,7 +1474,7 @@
     <string name="pipelines_ready">Ön hazırlık tamamlandı · %100</string>
     <string name="pipelines_incomplete">Hatların ön hazırlığı tamamlanmadı</string>
     <string name="pipelines_unsaved">Hatlar hazır · önbellek kaydedilemedi</string>
-    <string name="boot_hold_title">Gölgelendiriciler derleniyor</string>
+    <string name="boot_hold_title">İşlem hatları derleniyor</string>
     <string name="boot_hold_count">%1$s / %2$s</string>
     <string name="boot_hold_left_unknown">Kalan süre hesaplanıyor</string>
     <string name="boot_hold_left_soon">Neredeyse bitti</string>
@@ -1475,4 +1494,84 @@
     <string name="home_decrypting_nsp">%1$s dosyasının şifresi çözülüyor</string>
     <string name="home_decrypted_progress">%1$s GiB yazıldı</string>
     <string name="home_decrypt_failed">Bu NSP dosyasının şifresi çözülemedi. %1$s</string>
+    <string name="home_import_keys_file">prod.keys veya title.keys dosyasını içe aktar</string>
+    <string name="home_pick_base_dump">Temel oyun dosyasını seç</string>
+    <string name="home_update_needs_base">Bu dosya %1$s için bir güncelleme. Temel oyunun dosyasını seçin: uygulama ikisini tek bir NUP dosyasında birleştirir, ardından oyun yeniden hazırlanır. Kayıtlar korunur.</string>
+    <string name="home_key_file_failed">Anahtar dosyası içe aktarılamadı. %1$s</string>
+    <string name="home_key_file_saved">Anahtar dosyası içe aktarıldı.</string>
+    <string name="home_pick_dump_archive">Oyunun NUP, NSP, XCI, NSZ veya XCZ dosyasını seçin. Güncelleme dosyası da olur: uygulama ardından temel oyunu ister.</string>
+    <string name="home_importing_dump">%1$s içe aktarılıyor</string>
+    <string name="home_dump_failed">Oyun dosyası içe aktarılamadı. %1$s</string>
+
+    <string name="picture_crop_hint">Taşımak için sürükleyin, yakınlaştırmak veya uzaklaştırmak için iki parmağınızı kullanın. Yön tuşlarıyla taşıyın, L1 veya R1 ile yakınlaştırın veya uzaklaştırın.</string>
+    <string name="user_picker_current">%1$s · geçerli</string>
+    <string name="mii_title">Mii’ler</string>
+    <string name="mii_new">Mii oluştur</string>
+    <string name="mii_default_name">Mii</string>
+    <string name="mii_import">Mii’leri içe aktar</string>
+    <string name="mii_importing">Dosya okunuyor…</string>
+    <string name="mii_import_hint">Başka bir emülatörün Mii veritabanını veya bu veritabanını içeren bir ZIP dosyasını seçin.</string>
+    <string name="mii_empty">Henüz Mii yok.</string>
+    <string name="mii_edit">Mii’yi düzenle</string>
+    <string name="mii_duplicate">Mii’yi çoğalt</string>
+    <string name="mii_remove_question">%1$s silinsin mi?</string>
+    <string name="mii_save">Kaydet</string>
+    <string name="mii_file_error">Mii’ler okunamadı veya kaydedilemedi.</string>
+    <string name="mii_full">Mii veritabanı dolu.</string>
+    <string name="mii_import_error">Bu dosyadan bir Mii veritabanı okunamadı.</string>
+    <string name="mii_import_result">Eklenen Mii sayısı: %1$d</string>
+    <string name="mii_name_required">Bu Mii için bir ad girin.</string>
+    <string name="mii_field">%1$s · %2$s</string>
+    <string name="mii_field_value">%1$s · %2$d</string>
+    <string-array name="mii_parts">
+        <item>Cinsiyet</item>
+        <item>Favori renk</item>
+        <item>Boy</item>
+        <item>Vücut yapısı</item>
+        <item>Yüz</item>
+        <item>Kırışıklıklar</item>
+        <item>Makyaj</item>
+        <item>Saç</item>
+        <item>Gözler</item>
+        <item>Kaşlar</item>
+        <item>Burun</item>
+        <item>Ağız</item>
+        <item>Sakal</item>
+        <item>Bıyık</item>
+        <item>Gözlük</item>
+        <item>Ben</item>
+    </string-array>
+    <string-array name="mii_properties">
+        <item>Şekil</item>
+        <item>Renk</item>
+        <item>Stil</item>
+        <item>Saç ayrımını ters çevir</item>
+        <item>Boyut</item>
+        <item>Dikey esnetme</item>
+        <item>Döndürme</item>
+        <item>Aralık</item>
+        <item>Dikey konum</item>
+        <item>Yatay konum</item>
+    </string-array>
+    <string name="game_played">Oynama süresi</string>
+    <string name="settings_ui_haptics">Arayüzde dokunsal geri bildirim</string>
+    <string name="prepare_queue">Hazırlama sırası</string>
+    <string name="prepare_name_queued">%1$s hazırlama sırasına eklendi</string>
+    <string name="prepare_cancel_queued_name">%1$s hazırlama sırasından çıkarılsın mı?</string>
+    <string name="game_fps_locker">Kare zamanlaması (1.2.1)</string>
+    <string name="mods_build">Modlarla derle</string>
+    <string name="mods_play">Modlarla oyna</string>
+    <string name="mods_play_normal">Normal sürümü oyna</string>
+    <string name="mods_build_first">Oynamadan önce seçili modlarla yeniden derleyin.</string>
+    <string name="mods_no_target">%1$s için eşleşen kod modülü yok. Modül adını ve derleme kimliğini kontrol edin.</string>
+    <string name="mods_imported">%1$s içe aktarıldı (%2$d dosya). Kod değişikliklerini uygulamak için “Modlarla derle” seçeneğini kullanın.</string>
+    <string name="mods_busy">Bir oyun veya derleme çalışıyor. Bittiğinde tekrar deneyin.</string>
+    <string name="mods_need_pack">Önce normal oyun paketini hazırlayın.</string>
+    <string name="companion_title">Yardımcı ekran</string>
+    <string name="companion_import">Yardımcı ekran paketini içe aktar…</string>
+    <string name="companion_package">%1$s · %2$s\nOyun kimliği %3$s</string>
+    <string name="companion_current">Yüklü sürüm: %1$s</string>
+    <string name="companion_trust">Bu paket, uygulamanın dosya erişim izinleriyle çalışan yerel kod içerir. Yalnızca kaynağına güveniyorsanız yükleyin.</string>
+    <string name="companion_newer">Bu yardımcı ekran için uygulamanın daha yeni bir sürümü gerekiyor.</string>
+    <string name="companion_invalid">Yardımcı ekran paketi yüklenemedi. Paketi ve kullanılabilir depolama alanını kontrol edin.</string>
 </resources>

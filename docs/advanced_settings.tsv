@@ -14,6 +14,7 @@ DMSH_VK_REQUIRE_ALL	developer	Packing			text			both
 DMSH_VK_RESULTS	developer	Diagnostics			text			both							
 DMSH_VK_XLATE_J	developer	Packing			text			both							
 DM_AB	developer	Diagnostics			text			both							
+DM_AES_LIB	developer	Diagnostics			text			both							
 DM_ALIAS_SIZE	internal	Diagnostics			text			both						Mac or iOS only	
 DM_ALIAS_WINDOWS	developer	Diagnostics			text			both							
 DM_ALLOW_OTHER_METAL	internal	Game			text			both						Mac or iOS only	
@@ -76,6 +77,10 @@ DM_FIXED_TIME	developer	Game			text			both
 DM_FONT_DIR	developer	Diagnostics			text			both							
 DM_FORCE_STRICT	developer	Diagnostics			text			both							
 DM_FPS	developer	Performance			text			both							
+DM_FPSLOCKER	advanced	Performance	Frame clock (1.2.1)		toggle			game		Game settings > Frame clock (1.2.1)		010015100B514000			
+DM_FPSLOCKER_INTERVAL	developer	Performance			text			game				010015100B514000			
+DM_FPSLOCKER_OWNED	developer	Performance			text			game				010015100B514000			
+DM_FPSLOCKER_PLAN	developer	Performance			text			game				010015100B514000			
 DM_FPS_DECOUPLE	developer	Performance			text			both							
 DM_FPS_HOLD	developer	Performance			text			both							
 DM_FPS_HOLD60	developer	Performance			text			both							
@@ -164,6 +169,7 @@ DM_MEM_KEEP_MB	developer	Memory			text			both
 DM_MEM_RSSLOG	developer	Memory			text			both							
 DM_METAL_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only	
 DM_METAL_HUD	internal	Game			text			both						Mac or iOS only	
+DM_MII_DB	internal	Game			text			both						Private Mii database handed off by the launcher	
 DM_MODULE_ARENA	developer	Memory			text			both							
 DM_MOTION	developer	Input			text			both							
 DM_MOTION_ACC_SIGN	developer	Input			text			both							
@@ -440,7 +446,9 @@ DM_SPIN_LIST	developer	Diagnostics			text			both
 DM_SPIN_POLL	developer	Performance			text			both							
 DM_SPLIT_DUMP	developer	Diagnostics			text			both							
 DM_SPLIT_FILES	developer	Diagnostics			text			both							
+DM_SPLIT_GENERIC	developer	Diagnostics			text			both							
 DM_SPLIT_LARGE	developer	Diagnostics			text			both							
+DM_SPLIT_NVN	developer	Diagnostics			text			both							
 DM_SPLIT_RESUME	internal	Diagnostics			text			both						Mac or iOS only	
 DM_SPLIT_SELECTED	developer	Packing			text			both							
 DM_SPLIT_SPILL	developer	Diagnostics			text			both							
@@ -485,6 +493,7 @@ DM_UE_SHADERS	developer	Diagnostics			text			both
 DM_UE_TEXTURE_POOL	internal	Memory			text			both						Mac or iOS only	
 DM_USER	developer	Game			text			both							
 DM_USERS	developer	Game			text			both							
+DM_USER_IMAGES	internal	Game			text			both						Private account pictures handed off by the launcher	
 DM_VK_ADPF	developer	Graphics			text			both							
 DM_VK_ADPF_GPU	developer	Graphics			text			both							
 DM_VK_ADPF_PIPELINE	developer	Graphics			text			both							

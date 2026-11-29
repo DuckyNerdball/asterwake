@@ -12,6 +12,83 @@ PRESENT = REPO / 'dm/gfx/vk_android/vka_present.c'
 
 class ThorWindow(unittest.TestCase):
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'JDK required')
+    def test_busy_lower_worker_across_resume(self):
+        src = ACTIVITY.with_name('ThorLowerScreen.java').read_text()
+        fields = src[src.index('    private Handler worker;'):src.index('    private final Runnable sample')]
+        lifecycle = src[src.index('    @Override protected void onResume()'):src.index('    private void sampleStats()')]
+        lifecycle = lifecycle.replace('android.os.Process.THREAD_PRIORITY_BACKGROUND', '0')
+        code = '''
+import java.util.*;
+class Activity {
+    protected void onResume() {} protected void onPause() {} boolean isFinishing() { return false; }
+}
+class HandlerThread implements Runnable {
+    static List<HandlerThread> started = new ArrayList<>();
+    boolean quit;
+    HandlerThread(String name, int priority) {}
+    void start() { started.add(this); }
+    HandlerThread getLooper() { return this; }
+    void quit() { quit = true; }
+    public void run() { assert quit; } // The test releases an in-flight read explicitly.
+}
+class Handler {
+    final HandlerThread thread;
+    final List<Runnable> queue = new ArrayList<>();
+    Handler(HandlerThread t) { thread = t; }
+    HandlerThread getLooper() { return thread; }
+    void post(Runnable r) { queue.add(r); }
+    void removeCallbacks(Runnable r) { queue.removeIf(task -> task == r); }
+}
+class Intent {}
+class Game { Intent getIntent() { return new Intent(); } }
+class R { static class string { static int lower_screen_waiting; } }
+class ThorLowerScreen extends Activity {
+    static ThorLowerScreen lower;
+    static Game game = new Game();
+    Game owner = game;
+    static final Handler ui = new Handler(null);
+    final Runnable sample = () -> {};
+    Object art = new Object();
+    boolean coverReady, devicePending, hadFrames;
+    long nextText;
+    static class DeviceReadings {}
+    DeviceReadings readings;
+    static class Text { void setText(Object s) {} }
+    Text rates, times;
+    void loadCover(Handler session, Intent intent) {}
+    FIELDS
+    LIFECYCLE
+    static void finishRead(int index) {
+        HandlerThread.started.get(index).run();
+        while (!ui.queue.isEmpty()) ui.queue.remove(0).run();
+    }
+    public static void main(String[] args) {
+        lower = new ThorLowerScreen();
+        lower.onResume();
+        Handler first = lower.worker;
+        for (int i = 0; i < 8; i++) { lower.onPause(); lower.onResume(); }
+        assert HandlerThread.started.size() == 1 && !lower.active(first);
+        finishRead(0);
+        assert HandlerThread.started.size() == 2 && lower.active(lower.worker);
+        lower.onPause();
+        lower = new ThorLowerScreen();
+        lower.onResume();
+        assert HandlerThread.started.size() == 2;
+        lower.onPause();
+        finishRead(1);
+        assert HandlerThread.started.size() == 2;
+        lower.onResume();
+        assert HandlerThread.started.size() == 3 && lower.active(lower.worker);
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / 'ThorLowerScreen.java'
+            file.write_text(code.replace('FIELDS', fields).replace('LIFECYCLE', lifecycle))
+            subprocess.run(['javac', file], check=True)
+            subprocess.run(['java', '-ea', '-cp', tmp, 'ThorLowerScreen'], check=True)
+
+    @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'JDK required')
     def test_window_redraw(self):
         src = ACTIVITY.read_text()
         start = src.index('    private SurfaceView thorGameSurface;')
@@ -100,3 +177,27 @@ int main(void) {
             c.write_text(code.replace('STATE', state).replace('ACCEPTED', accepted))
             subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', c, '-o', exe], check=True)
             subprocess.run([exe], check=True)
+
+
+class KeyboardOverLowerScreen(unittest.TestCase):
+    """The Thor shows the soft keyboard on the lower screen, over the top window there that may take one. The game-time cover must be such a window (both
+    NOT_FOCUSABLE and ALT_FOCUSABLE_IM), or the keyboard of a game's text box is drawn under it. Closing the cover for the box instead left the system's
+    lower-screen keyboard target on a dead window: no keyboard at all, also after the game."""
+    def test_cover_takes_the_keyboard_over_it(self):
+        src = ACTIVITY.with_name('ThorLowerScreen.java').read_text()
+        create = src[src.index('    @Override protected void onCreate('):src.index('    void companionUnavailable()')]
+        self.assertIn('FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM', create)
+        self.assertNotIn('ThorLowerScreen.release', ACTIVITY.with_name('TextInput.java').read_text())
+
+
+class FrontendStartsOnTop(unittest.TestCase):
+    """A frontend on the Thor's lower screen (a dual-screen home) launches through FrontendLaunch: the game and Home open on the top screen at once."""
+    def test_frontend_starts_ask_for_the_top_screen(self):
+        src = ACTIVITY.with_name('FrontendLaunch.java').read_text()
+        self.assertIn('startActivity(start, ThorLowerScreen.onTop(this, start));', src)
+        self.assertIn('startActivity(h, ThorLowerScreen.onTop(this, h));', src)
+        self.assertEqual(src.count('startActivity('), 2, 'every start of FrontendLaunch asks for the top screen')
+        lower = ACTIVITY.with_name('ThorLowerScreen.java').read_text()
+        on_top = lower[lower.index('    static Bundle onTop('):lower.index('    static void keepOnTop(')]
+        self.assertIn('if (!onLowerScreen(a)', on_top)   # elsewhere Android picks as before
+        self.assertIn('setLaunchDisplayId(Display.DEFAULT_DISPLAY)', on_top)

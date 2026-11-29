@@ -13,7 +13,9 @@ import android.graphics.drawable.Icon;
 import android.widget.Toast;
 
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 /**
  * Home screen shortcuts that start one game. A shortcut opens {@link FrontendLaunch} with the game's title ID, the path emulator frontends take (FRONTENDS.md):
@@ -36,6 +38,33 @@ final class Shortcuts {
     static boolean supported(Context c) {
         ShortcutManager sm = c.getSystemService(ShortcutManager.class);
         return sm != null && sm.isRequestPinShortcutSupported();
+    }
+
+    static String recentActivity(Context c) { return c.getPackageName() + ".RecentGame"; }
+
+    static void played(Context c, String titleId, String name, java.io.File game, java.io.File pack) {
+        String id = Frontend.titleId(titleId);
+        if (id == null) return;
+        Context app = c.getApplicationContext();
+        new Thread(() -> {
+            ShortcutManager sm = app.getSystemService(ShortcutManager.class);
+            if (sm == null) return;
+            String label = name == null || name.isEmpty() ? id : name;
+            try {
+                Bitmap cover = Covers.bitmap(app, new Game(id, label, game.getPath(), pack.getPath()));
+                sm.pushDynamicShortcut(new ShortcutInfo.Builder(app, "recent-" + id)
+                        .setShortLabel(label)
+                        .setIcon(cover == null ? icon(app, label) : icon(cover))
+                        .setIntent(new Intent(Intent.ACTION_MAIN).setClassName(app, recentActivity(app)).putExtra("title_id", id))
+                        .build());
+                sm.removeDynamicShortcuts(sm.getDynamicShortcuts().stream()
+                        .filter(info -> info.getId().startsWith("recent-"))
+                        .sorted(Comparator.comparingInt(ShortcutInfo::getRank))
+                        .skip(3).map(ShortcutInfo::getId).collect(Collectors.toList()));
+            } catch (RuntimeException e) {
+                android.util.Log.w("nxnative", "Could not update recent games", e);
+            }
+        }, "nx-recent-games").start();
     }
 
     /** How long the pin waits for the game's own icon to be read (a .nup's meta block is read from the file) before it takes the letter tile */

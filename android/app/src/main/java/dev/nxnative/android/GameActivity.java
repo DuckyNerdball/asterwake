@@ -507,6 +507,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     private void fpsTick() {
         refreshThorWindow();
+        updatePlayTime();
         if (stopped || paused) { ui.postDelayed(this::fpsTick, 2000); return; }   // nothing to show: no readings (thermal, battery, the host's counters) while suspended
         boolean on = overlayOn();
         CharSequence t = on ? stats.tick(layerMessage) : null, g = on && Prefs.overlayItem(this, "tag") ? tag.getText() : null;
@@ -518,6 +519,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (!k.equals(fpsShown)) { fps.setText(t); fpsShown = k; }   // the same text again would lay the window out again for nothing
         }
         ui.postDelayed(this::fpsTick, 500);
+    }
+
+    private final PlayTime playTime = new PlayTime();
+    private boolean playSurface;
+
+    private void updatePlayTime() {
+        trackPlayTime(started && resumedNow && hasWindowFocus() && playSurface && !stopped && !paused && !failed
+                && (drawing || Native.gamePresent() > 0));
+    }
+
+    private void trackPlayTime(boolean playing) {
+        long elapsed = playTime.sample(android.os.SystemClock.uptimeMillis(), playing);
+        if (elapsed > 0) Prefs.addPlayedMs(this, titleId(), elapsed);
     }
 
     private String saveHow = "new", saveNote;
@@ -662,6 +676,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         Lsfg.env(this, env);   // frame generation: the user's Lossless.dll and the settings
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
+        if (Prefs.fpsLocker(this, id)) env.add("DM_FPSLOCKER=1");
         int cap = Prefs.fpsCap(this, id);   // the game's own frame rate cap (its in-game panel, its Game settings), else the main screen's (unset: the profile's fps_target)
         hostPacedRun = Prefs.hostCapped(this, id);
         if (Prefs.paced(id) || hostPacedRun) {   // speed follows the measured rate: presents on the host's own tick at the display's refresh rate, no interval locking, and a frame limit (Prefs.PACE_CAPS)
@@ -717,6 +732,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String lang = GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
         if (lang != null) env.add(lang);
         env.addAll(Users.env(this));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
+        String images = UserImages.env(this);
+        if (images != null) env.add(images);
+        File miiDatabase = MiiStore.database(getFilesDir());
+        if (miiDatabase.length() > MiiStore.HEADER_SIZE) env.add("DM_MII_DB=" + miiDatabase.getAbsolutePath());
         if (ThorProfile.tuned(this, id)) ThorProfile.addOotDefaults(env, Recommend.SYSTEM.equals(Prefs.driverChoice(this, id)));
         else if (ThorProfile.kirbyTuned(this, id)) ThorProfile.addKirbyDefaults(this, id, env);
         return gpuNote;
@@ -896,8 +915,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     List<Cheats.Entry> cheats() { return cheatList; }
 
     private void cheatsEnv(String id, Pack pack, File packDir, List<String> env) {
-        boolean has = Prefs.cheatsGame(id), on = Prefs.cheats(this, id);
-        if (!has || !on) return;
+        if (!Prefs.cheats(this, id)) return;
         java.util.Set<String> builds = Cheats.builds16(String.join(" ", pack.builds));
         String build = builds.isEmpty() ? null : builds.iterator().next();
         if (build == null) { unknownNotes.add("[nxlaunch] Cheats: the pack names no main build; this start runs without cheats"); return; }
@@ -913,6 +931,20 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private Map<String, String> rFacts;
     private List<Readiness.Check> rChecks;
+
+    String readinessDriverName() {
+        return rFacts == null ? null : rFacts.get("driver.name");
+    }
+
+    private String steadyBootId() {
+        try {
+            return new String(Files.readAllBytes(new File("/proc/sys/kernel/random/boot_id").toPath()), StandardCharsets.US_ASCII).trim();
+        } catch (IOException e) {
+            // Some devices restrict procfs. Android also keeps a boot counter across app restarts.
+            int count = android.provider.Settings.Global.getInt(getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, -1);
+            return count >= 0 ? "count-" + count : "";
+        }
+    }
 
     private void start() {
         String id = getIntent().getStringExtra("title_id"), name = getIntent().getStringExtra("name");
@@ -1021,6 +1053,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (!testApp() && user.removeIf(kv -> kv.startsWith("DM_TEST_CRASH="))) unknownNotes.add("[nxlaunch] DM_TEST_CRASH not taken: the test app only");
             if (Prefs.debugLogs(this)) env.add("DM_LOG=all");   // Debug logs (Settings); a DM_LOG line of the player's (user, next) wins: the last line wins
             env.addAll(user);
+            env.add("NX_STEADY_DIR=" + getNoBackupFilesDir().getAbsolutePath());
+            env.add("NX_BOOT_ID=" + steadyBootId());
             for (String k : Readiness.unknownSwitches(user, KNOWN_SWITCHES)) unknownNotes.add(Readiness.unknownLine(k, switchFrom(k, files, id), KNOWN_SWITCHES));
             boolean stretch = false;
             String testCrash = null;
@@ -1055,6 +1089,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // Read once the game has run a while (the host finds the game's limiter after it starts); the in-game panel updates it too
             ui.postDelayed(this::noteOwnRate, 30000);
             hostRunning = true;
+            Companion.start(this, id, pack);
             runIntent = new Intent(getIntent());
             if ("java".equals(testCrash)) { Native.note("[RED] DM_TEST_CRASH=java: an exception on the main thread in 10 s"); ExitWatch.testCrash(ui); }   // =native: nxlaunch.c
             if (readinessLine != null) Native.note(readinessLine + (triedAnyway ? "; the player chose Try anyway" : ""));   // the readiness check (readinessHold)
@@ -1089,6 +1124,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             input = Native.hasInput();
             started = true;
             hostSetup();
+            Shortcuts.played(this, getIntent().getStringExtra("title_id"), name, game, packDir);
             overlay.setText(fullLog() ? Tx.s(R.string.game_name_starting_log, name, log) : Tx.s(R.string.game_name_starting, bootName));
             ui.postDelayed(this::tail, 500);
             ui.postDelayed(this::fpsTick, 500);
@@ -1228,6 +1264,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     void end() {
+        trackPlayTime(false);
         ExitWatch.stopped();   // first, as before: the launcher never takes this end for an unexpected one
         // The Thor's lower-screen cover goes now: onStop (which releases it) may not come before endProcess kills the process, and Android then started the
         // process again just to restore the cover's still-open task (an empty game process left running, a splash on the lower screen)
@@ -1251,6 +1288,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * for a frontend's game, whose end shows no Home to do it. Twice (end(), then its onDestroy) is harmless
      */
     private void endProcess() {
+        Companion.finish();
         ExitWatch.stopped();   // once per process: the player's end, not one to tell as unexpected
         GameReturn.homeInRecents(this, true);
         // On its own handler: onDestroy clears ui's callbacks. The delay lets Android take the finish first, as end() always did
@@ -1279,6 +1317,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private Runnable lsfgFollow;   // stops Lsfg.follow (frame generation's choices following the screen while the game runs)
 
     @Override protected void onDestroy() {
+        trackPlayTime(false);
         if (movedToTop) { super.onDestroy(); return; }   // the static GPU lease and the screens' owners may already be the new instance's
         releaseUnstartedGpu();
         if (lsfgFollow != null) { lsfgFollow.run(); lsfgFollow = null; }
@@ -1364,7 +1403,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
-    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_VK_LAYER_DIR", "HOME"));
+    // The locker opt-in belongs to this title. A shared env.txt cannot enable it.
+    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_VK_LAYER_DIR", "HOME", "DM_FPSLOCKER"));
     private final List<String> refused = new ArrayList<>();
     private String testSave;   // DM_SAVE from env-<id>.txt in the test app: a test run's own save folder (a copied seed), never the user's
 
@@ -1561,6 +1601,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** The in-game menu's Pause */
     void pause() {
         if (!started || paused) return;
+        trackPlayTime(false);
         lastWindowPresent = -1;
         paused = true;
         Native.lifecycle(4);
@@ -1580,6 +1621,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         pausedView.setVisibility(View.GONE);
         Native.lifecycle(5);
         if (resumedNow) { Native.motionStart(); if (padMotion != null) padMotion.resume(); }
+        updatePlayTime();
     }
 
     /**
@@ -1615,6 +1657,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) updatePlayTime(); else trackPlayTime(false);
         if (hasFocus) immersive();   // the bars come back after a dialog, the keyboard or the notification shade
         else {   // a dialog, the Thor's lower screen, the shade or the background: the combination's keys, and the game's, may come up elsewhere
             combo.reset();
@@ -1656,9 +1699,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         Native.lifecycle(3);
         Native.motionRotation(getDisplay().getRotation());
         if (!paused) { Native.motionStart(); if (padMotion != null) padMotion.resume(); }   // paused: the sensors stay off (they would wake the host at their rate for a frozen game); unpause starts them
+        updatePlayTime();
     }
     private boolean resumedNow;
     @Override protected void onPause() {
+        trackPlayTime(false);
         resumedNow = false;
         lastWindowPresent = -1;
         if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
@@ -1676,10 +1721,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (started) Native.motionRotation(getDisplay().getRotation());
     }
 
-    @Override public void surfaceCreated(SurfaceHolder h) { Native.setSurface(h.getSurface()); }
+    @Override public void surfaceCreated(SurfaceHolder h) {
+        Native.setSurface(h.getSurface());
+        playSurface = true;
+        updatePlayTime();
+    }
     // The replay letterboxes the game's 16:9 picture into the window (vka_present.c); TouchControls gives the host that rectangle (nxhost_touch_layout) with its own size
     @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { Native.setSurface(h.getSurface()); }
-    @Override public void surfaceDestroyed(SurfaceHolder h) { lastWindowPresent = -1; Native.setSurface(null); }
+    @Override public void surfaceDestroyed(SurfaceHolder h) {
+        playSurface = false;
+        trackPlayTime(false);
+        lastWindowPresent = -1;
+        Native.setSurface(null);
+    }
 
     private static boolean gamepad(int source) {
         return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK

@@ -93,6 +93,19 @@ public final class ModsJvmTest {
         Mods.remove(root, ".");
         check(!new File(root, "Wrapped").exists() && new File(root, "Flat").isDirectory(), "remove one mod only");
 
+        File code = new File(tmp, "code/0400A3A01EE4C000");
+        Mods.Imported mixed = Mods.importZip(new ByteArrayInputStream(zip("Other/exefs/main", "Other/exefs/main.sha256", "Other/romfs/data/a")), code, "Mixed.zip");
+        check(Mods.codeMod(mixed.dir) && new File(mixed.dir, ".installation").isFile(), "code import identity");
+        check(Mods.overlay(code, Set.of()).equals(new File(mixed.dir, "romfs").getPath()), "mixed mod overlays only romfs");
+        String patch = "set/0011223344556677.ips32";
+        Mods.Imported ips = Mods.importZip(new ByteArrayInputStream(zip("bundle/exefs_patches/" + patch)), code, "patch.zip");
+        check(new File(ips.dir, "exefs_patches/" + patch).isFile(), "patch-only archive");
+        check(Mods.overlay(code, Set.of(mixed.dir.getName())).isEmpty(), "pure code never becomes a data overlay");
+        Mods.Imported combined = Mods.importZip(new ByteArrayInputStream(zip("bundle/contents/0400a3a01ee4c000/exefs/sdk",
+                "bundle/exefs_patches/" + patch)), code, "combined.zip");
+        check(new File(combined.dir, "exefs/sdk").isFile() && new File(combined.dir, "exefs_patches/" + patch).isFile(),
+                "title-scoped modules and global patch sets stay together");
+        check(!Mods.codeMod(a.dir) && !new File(a.dir, ".installation").exists(), "data-only import has no code metadata");
         Mods.deleteTree(tmp);
         System.out.println(fails == 0 ? "ok" : fails + " failures");
         System.exit(fails == 0 ? 0 : 1);

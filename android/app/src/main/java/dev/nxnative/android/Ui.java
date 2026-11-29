@@ -290,6 +290,16 @@ final class Ui {
         return r;
     }
 
+    static void feedback(View v, int effect) {
+        Context c = v.getContext();
+        if (v.isEnabled() && c.getPackageName().equals(android.app.Application.getProcessName()) && Prefs.uiHaptics(c))
+            v.performHapticFeedback(effect);
+    }
+
+    static View.OnClickListener clickFeedback(View.OnClickListener l) {
+        return l == null ? null : v -> { feedback(v, android.view.HapticFeedbackConstants.VIRTUAL_KEY); l.onClick(v); };
+    }
+
     static LinearLayout.LayoutParams fill() { return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); }
     static LinearLayout.LayoutParams wrap() { return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); }
     static LinearLayout.LayoutParams weight() { return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1); }
@@ -431,7 +441,7 @@ final class Ui {
         card.setBackground(s);
         card.setFocusable(true);
         card.setClickable(true);
-        card.setOnClickListener(l);
+        card.setOnClickListener(clickFeedback(l));
     }
 
     /** A state line as a pill (the tint, a hairline edge), like the state chip of the settings pages; the words and their color are set by status() */
@@ -508,7 +518,7 @@ final class Ui {
         b.setIncludeFontPadding(false);
         b.setTextColor(col(c, textColor(k)));
         style(c, b, k, 14);
-        b.setOnClickListener(l);
+        b.setOnClickListener(clickFeedback(l));
         return b;
     }
 
@@ -551,6 +561,10 @@ final class Ui {
 
         @Override public void setEnabled(boolean on) { super.setEnabled(on); setAlpha(on ? 1f : 0.42f); }
         @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }
+        @Override public boolean performClick() {
+            if (hasOnClickListeners()) feedback(this, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            return super.performClick();
+        }
     }
 
     static Action action(Context c, int drawable, CharSequence s, Kind k, View.OnClickListener l) { return new Action(c, drawable, s, k, l); }
@@ -564,7 +578,7 @@ final class Ui {
         v.setContentDescription(description);
         v.setClickable(true);
         v.setFocusable(true);
-        v.setOnClickListener(l);
+        v.setOnClickListener(clickFeedback(l));
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
         return v;
     }
@@ -619,9 +633,17 @@ final class Ui {
         final TextView tile;
         private final LinearLayout tags;   // the line of the badge and the tag
         Switch toggle;
+        private boolean togglesOnTap;
 
         Setting(Context c, String emoji, String title, View.OnClickListener l) {
-            view = row(c);
+            view = new LinearLayout(c) {
+                @Override public boolean performClick() {
+                    if (hasOnClickListeners() && (!togglesOnTap || toggle.isEnabled()))
+                        feedback(this, android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    return super.performClick();
+                }
+            };
+            view.setGravity(Gravity.CENTER_VERTICAL);
             view.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
             view.setMinimumHeight(dp(c, 44));
             view.setBackground(ripple(c, round(Color.TRANSPARENT, dp(c, 12), 0, 0)));
@@ -688,11 +710,19 @@ final class Ui {
 
         /** A switch at the end; a tap anywhere on a row without its own action flips it (when it is enabled) */
         Setting toggle(Context c, boolean on, android.widget.CompoundButton.OnCheckedChangeListener l) {
-            toggle = new Switch(c);
+            toggle = new Switch(c) {
+                @Override public boolean performClick() {
+                    feedback(this, android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    return super.performClick();
+                }
+            };
             toggle.setChecked(on);
             toggle.setOnCheckedChangeListener((b, x) -> { if (l != null) l.onCheckedChanged(b, x); says(); });   // the value line follows the switch (says)
             view.addView(toggle);
-            if (!view.hasOnClickListeners()) view.setOnClickListener(v -> { if (toggle.isEnabled()) toggle.toggle(); });
+            if (!view.hasOnClickListeners()) {
+                togglesOnTap = true;
+                view.setOnClickListener(v -> { if (toggle.isEnabled()) toggle.toggle(); });
+            }
             return this;
         }
 
@@ -756,7 +786,13 @@ final class Ui {
                 t.setPadding(dp(c, 10), 0, dp(c, 10), 0);
                 t.setClickable(true);
                 t.setFocusable(true);
-                t.setOnClickListener(v -> { if (i != selected) { select(i); pick.accept(i); } });
+                t.setOnClickListener(v -> {
+                    if (i != selected) {
+                        feedback(v, android.view.HapticFeedbackConstants.CLOCK_TICK);
+                        select(i);
+                        pick.accept(i);
+                    }
+                });
                 items[k] = t;
                 addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             }
@@ -807,7 +843,12 @@ final class Ui {
             tab.setFocusable(true);
             tab.setSelected(on);
             tab.setContentDescription(Tx.s(on ? R.string.common_tab_selected : R.string.common_tab, labels[k]));
-            tab.setOnClickListener(v -> { if (i != sel) pick.accept(i); });
+            tab.setOnClickListener(v -> {
+                if (i != sel) {
+                    feedback(v, android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    pick.accept(i);
+                }
+            });
             row.addView(tab, wrap());
         }
         hs.addView(row);
@@ -829,7 +870,7 @@ final class Ui {
         t.setFocusable(true);
         t.setSelected(selected);
         t.setContentDescription(label);
-        t.setOnClickListener(l);
+        t.setOnClickListener(clickFeedback(l));
         return t;
     }
 

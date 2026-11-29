@@ -14,9 +14,13 @@ get_filename_component(NX_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../../.. A
 add_compile_options(-ffile-prefix-map=${NX_REPO_ROOT}/=)
 string(REPLACE "," ";" games "${NX_GAMES}")
 foreach(g generic ${games})
-  add_library(nxlaunch_${g} SHARED nxlaunch.c)
+  add_library(nxlaunch_${g} SHARED nxlaunch.c companion_jni.c)
   target_include_directories(nxlaunch_${g} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/host/android ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/gfx/vk_android)   # the host's launcher interface
   target_compile_options(nxlaunch_${g} PRIVATE -O2 -g -Wall -Wextra -Wno-unused-parameter)
   target_link_options(nxlaunch_${g} PRIVATE -Wl,--no-undefined)
   target_link_libraries(nxlaunch_${g} PRIVATE nxhost_${g} android log)
 endforeach()
+
+add_library(nximport_zstd SHARED nsp_zstd.c)
+target_include_directories(nximport_zstd PRIVATE ${NX_REPO_ROOT}/dm/third_party/zstd-zbic/lib)
+target_link_libraries(nximport_zstd PRIVATE zstddec)

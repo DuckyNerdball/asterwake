@@ -1,6 +1,9 @@
 package dev.nxnative.android;
 
 import android.app.AlertDialog;
+import android.icu.text.MeasureFormat;
+import android.icu.util.Measure;
+import android.icu.util.MeasureUnit;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -329,6 +332,18 @@ final class GameSettings {
             content = outer;
         }
         if (missing != null) Ui.add(content, Ui.small(a, missing), 12);
+        long played = Prefs.playedMs(a, id);
+        if (played > 0) {
+            long minutes = played / 60_000;
+            MeasureFormat time = MeasureFormat.getInstance(a.getResources().getConfiguration().getLocales().get(0), MeasureFormat.FormatWidth.SHORT);
+            String duration = minutes >= 60
+                    ? time.formatMeasures(new Measure(minutes / 60, MeasureUnit.HOUR), new Measure(minutes % 60, MeasureUnit.MINUTE))
+                    : time.formatMeasures(minutes > 0 ? new Measure(minutes, MeasureUnit.MINUTE) : new Measure(played / 1_000, MeasureUnit.SECOND));
+            LinearLayout stats = Ui.add(content, Ui.listCard(a), 12);
+            Ui.Setting row = new Ui.Setting(a, "🕒", Tx.s(R.string.game_played), null).value(duration);
+            row.view.setClickable(false);
+            stats.addView(row.view);
+        }
         if (Edition.offered(g)) {   // a set with a Switch 2 Edition (program 1) whose profile this APK has: which one Play starts (Edition); one save for both
             LinearLayout ed = Ui.add(content, Ui.listCard(a), 12);
             boolean on = Edition.on(a, id);
@@ -433,6 +448,9 @@ final class GameSettings {
             Ui.Setting cap = speed.add(track(recRows, Recommend.FPS_CAP, new Ui.Setting(a, "⏱️", Tx.s(R.string.common_frame_rate_cap), v -> cap(a, g, again)).value(capLabel(a, id)).chevron(a)));
             if (Prefs.limited(id) && Prefs.presentOnly(id) || Prefs.ownRateCaps(a, id)) { cap.badge(Tx.s(R.string.game_experimental)); speed.info += " " + Prefs.PRESENT_ONLY_NOTE(); }   // fps_limit_present: the limit paces the presents only
         }
+        if (Prefs.hasFpsLocker(id))
+            speed.add(new Ui.Setting(a, "⏱️", Tx.s(R.string.game_fps_locker), null)
+                    .toggle(a, Prefs.fpsLocker(a, id), (b, on) -> Prefs.fpsLocker(a, id, on)));
         if (Prefs.steps(id)) {   // a framework of whole steps a frame (fps_steps): Hold 60 fps keeps one step at the cap of 60. The in-game panel changes it live
             Ui.Setting hold = new Ui.Setting(a, "🎯", Tx.s(R.string.game_hold_60_fps), null).toggle(a, Prefs.hold60(a, id), (b, on) -> { Prefs.hold60(a, id, on); refresh[0].run(); });
             hold.says(Tx.s(R.string.game_never_drops_to_30_less), Tx.s(R.string.game_drops_to_30_when_60));
@@ -508,8 +526,8 @@ final class GameSettings {
             updateRows.run();
         }
 
-        if (Prefs.cheatsGame(id)) CheatsUi.rows(a, g, options::add, again);   // a profile with cheat files (game.tsv cheats): the switch, off by default, and the files
-        { Profile mp = Profile.of(id); if (mp != null && mp.mods) ModsUi.row(a, g, options::add, again); }   // game.tsv mods 1: folders of replacement files over the RomFS
+        CheatsUi.rows(a, g, options::add, again);   // every game: the switch (off by default) and the cheat files; a profile's own file (game.tsv cheats) is listed when it has one
+        ModsUi.row(a, g, options::add, again);   // every game: replacement files over the RomFS, and code mods (exefs/, exefs_patches/) built with Build with mods
         if (LinkPlay.has(id))
             options.add(new Ui.Setting(a, "🔗", Tx.s(R.string.game_link_play), v -> LinkPlay.dialog(a, g, again)).value(LinkPlay.label(a, id)).chevron(a));
         options.add(Covers.row(a, g, again));
@@ -652,7 +670,7 @@ final class GameSettings {
             b.setTooltipText(Tx.s(R.string.common_play));
             b.setClickable(true);
             b.setFocusable(true);
-            b.setOnClickListener(v -> a.launch(g));
+            b.setOnClickListener(Ui.clickFeedback(v -> a.launch(g)));
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 44));
             pl.setMarginStart(Ui.dp(a, 8));
             bar.addView(b, pl);

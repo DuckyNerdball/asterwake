@@ -55,6 +55,10 @@ Not every game shows every row. A row appears only when the game's profile has t
 - **What to expect:** 40 and 45 are not offered for most games because a game that steps its logic by its present interval runs at the wrong speed there; a stored 40 or 45 reads as 30. For Pokopia the cap only limits how often the picture is shown, not the game itself, and the page marks it **Experimental**: expect bugs such as the game running slower or faster.
 - **Default:** follows Settings, then the game's profile (for example 60 or 30).
 
+### Frame clock (1.2.1)
+- Only for Super Mario Bros. Wonder 1.2.1 (`010015100B514000`) and The Hundred Line -Last Defense Academy- 1.2.1 (`010093C0215B4000`). **On:** the game's own frame timing follows the frame rate it really runs at (Wonder reads the measured frame time; The Hundred Line switches to its own 30 or 60 fps mode), so it keeps the right speed. The app checks the game's code first and changes nothing if it does not match. Other versions of these games are left alone and start normally.
+- **Default:** off.
+
 ### Hold 60 fps
 - Only for a game with fixed steps per frame (Mario Kart World, `0400C3F00006E000`). **Off:** the game drops to 30 fps when it cannot keep 60, as on the console. **On:** the game always runs its 60 fps mode, so it never drops to 30; the frame rate is less even and the game runs a little slower while under 60.
 - **Default:** off (a recommendation can change that).

@@ -80,11 +80,18 @@ final class PackCheck {
         String[] mods = p.modules;
         String gv = p.gameVersion(game);   // the dump's version with the pack's build (BuildCheck.build)
         StringBuilder id = new StringBuilder(p.dir.getPath()).append('|').append(game.getPath());
+        Profile profile = Pack.profileFor(p.dir, p.titleId);
+        if (profile != null && profile.generated) {
+            File dir = new File(profile.gamesDir, p.titleId);
+            for (String name : new String[] {"game.tsv", "patches.py"}) {
+                File input = new File(dir, name);
+                id.append('|').append(input.length()).append(':').append(input.lastModified());
+            }
+        }
         for (String m : mods) {
             File k = new File(p.dir, m + ".android.key");
             id.append('|').append(k.length()).append(':').append(k.lastModified()).append(':').append(mod(game, gv, m).stamp());
-            Profile prof = Profile.of(p.titleId);
-            if (prof != null) for (String v : prof.variants.split(",")) {   // a variant's key (<pack>/<variant>/<module>.android.key) made since
+            if (profile != null) for (String v : profile.variants.split(",")) {   // a variant's key (<pack>/<variant>/<module>.android.key) made since
                 int eq = v.indexOf('='); if (eq <= 0) continue;
                 File vk = new File(new File(p.dir, v.substring(0, eq)), m + ".android.key");
                 id.append('|').append(vk.length()).append(':').append(vk.lastModified());
@@ -108,7 +115,7 @@ final class PackCheck {
         Boolean r;
         synchronized (CODE_LOCK) {
             synchronized (codeCache) { if (codeCache.containsKey(id.toString())) return codeCache.get(id.toString()); }   // another card made it while this one waited
-            try { r = codeNow(c, p, game); } catch (OutOfMemoryError e) { android.util.Log.w("nxnative", p.titleId + ": the code check ran out of memory; its result is left unknown"); return null; }
+            try { r = codeNow(c, p, game, profile); } catch (OutOfMemoryError e) { android.util.Log.w("nxnative", p.titleId + ": the code check ran out of memory; its result is left unknown"); return null; }
         }
         if (apk != null) Verdict.keep((k, v) -> Prefs.open(c, "packcheck").edit().putString(k, v).commit(), slot, stamp, r);
         synchronized (codeCache) { codeCache.put(id.toString(), r); }
@@ -123,11 +130,10 @@ final class PackCheck {
         } catch (Exception e) { return null; }   // unknown APK: nothing is read from or kept in the store
     }
 
-    private static Boolean codeNow(Context c, Pack p, File game) {
+    private static Boolean codeNow(Context c, Pack p, File game, Profile profile) {
         Map<String, byte[]> t = tools(c);
         if (t == null) return null;
         String gd = "dm/games/" + p.titleId + "/";
-        Profile profile = Pack.profileFor(p.dir, p.titleId);
         if (profile != null && profile.generated) {
             try { t = RewriteKey.withProfile(t, gd, new File(profile.gamesDir, p.titleId)); }   // its folder's game.tsv and patches.py, not the APK's of that title
             catch (IOException e) { return false; }
@@ -147,8 +153,7 @@ final class PackCheck {
                 if (!ok.contains(have)) return false;   // this rewriter's key, an equivalent one's, an earlier formula's (RewriteKey)
                 // The profile's variants of this module (game.tsv variant rows: a native 4:3 mod), rewritten into <pack>/<variant>/ and keyed "<module key> variant=<name>"
                 // (pack_android.py rewrite_variants): a pack from before the variant, or with a stale one, is out of date too (Prepare again adds it)
-                Profile prof = Profile.of(p.titleId);
-                if (prof != null) for (String v : prof.variants.split(",")) {
+                if (profile != null) for (String v : profile.variants.split(",")) {
                     int eq = v.indexOf('='); if (eq <= 0) continue;
                     String name = v.substring(0, eq);
                     if (!variantModules(t.get(gd + "game.tsv"), name).contains(m)) continue;

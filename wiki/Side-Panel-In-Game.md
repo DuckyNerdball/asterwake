@@ -46,7 +46,7 @@ See [Settings: Controls](Settings-Controls).
 
 ### General
 - **Panel**: **Size** and **Text size**, each Small / Normal / Large, for every game, applied at once.
-- **Cheats** (only for a game with cheats and with Game settings > Cheats on): one switch per cheat, grouped by section, live. See [Cheats](Cheats).
+- **Cheats** (with Game settings > Cheats on and at least one cheat file for the game): one switch per cheat, grouped by section, live. See [Cheats](Cheats).
 - **Hide everything (clean picture)**: one tap hides the stats, the build tag, the log, the on-screen controls and the panel's edge strip, for a clean screenshot or recording. The panel still opens with Back, a controller or the controls' top-centre button, where the same button reads **Show everything** and brings back what you had before (a log that was off stays off). Kept for the next start. (From a contribution by racerx.)
 - **Pause when the game comes back from the background** (on by default): coming back from another app shows the game paused until a tap.
 

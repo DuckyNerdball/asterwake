@@ -14,6 +14,10 @@ import pack_dump
 import profile_guess as pg
 
 
+class StaleSurvey(ValueError):
+    """The dump matches this profile, but the installed survey tools must regenerate it."""
+
+
 def module_headers(exe):
     ids = {}
     for p in sorted(exe.iterdir()):
@@ -99,7 +103,7 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create)
     if path.exists():
         existing = verified(path)
         if existing.get('survey_revision', '') == version_key: return existing
-        if not can_create: raise ValueError(f'{path}: survey tools changed; run the rewrite step again')
+        if not can_create: raise StaleSurvey(f'{path}: survey tools changed; run the rewrite step again')
     elif not can_create: raise ValueError(f'{path}: missing provisional profile; run the rewrite step again')
     facts = pg.facts_of(exe, romfs, (sysres, app))
     nro_imports = set()

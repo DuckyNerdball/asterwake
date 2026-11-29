@@ -1,0 +1,3 @@
+# Companion packages bundled into the APK (assets/companions/), from https://github.com/igawa6/eden-duo-companions releases (GPL-3.0; package and native module sources in that repository, main at  when pinned, 2026-11-28).
+# One per title whose package lists a build of Asterwake's profile (dm/games/<title>/game.tsv main=). build.gradle -PnxCompanions=<folder of these files> copies them after checking size and sha256; fetch_packages.py downloads them.
+title	tag	file	size	sha256

@@ -83,6 +83,20 @@ final class Prefs {
     }
     static void layerLabel(Context c, int v) { of(c).edit().putInt("layer_label", v).commit(); }
 
+    /** Settings › Display › Lower screen, in the order of arr_lower_screen. */
+    static final int LOWER_STATS = 0, LOWER_COVER = 1, LOWER_OFF = 2, LOWER_COMPANION = 3;
+    static int companionMode(Context c, String id) {
+        return of(c).getInt(gameKey("companion_screen", id), LOWER_COMPANION);
+    }
+    static void companionMode(Context c, String id, int mode) {
+        of(c).edit().putInt(gameKey("companion_screen", id), mode).commit();
+    }
+    static int lowerScreen(Context c) {
+        int mode = of(c).getInt("lower_screen", LOWER_STATS);
+        return mode >= LOWER_STATS && mode <= LOWER_OFF ? mode : LOWER_STATS;
+    }
+    static void lowerScreen(Context c, int mode) { of(c).edit().putInt("lower_screen", mode).commit(); }
+
     /** The game's window size (Game resolution): DM_WINDOW_SIZE for the host (loader.c window_apply), "1920x1080" (Phone 1080p, the default), "original" (the game's own, 2880x1620 in Donkey Kong Bananza), "1280x720" (Phone 720p: less GPU time a frame), "2560x1440" (Phone 1440p: for QHD screens), "960x540" (Phone 540p: for weaker GPUs) or "848x480" (Phone 480p). DM_WINDOW_SIZE in env.txt overrides it for a run.
      *  A game whose profile has graphics_scale rows gets the graphics scale and operation mode that give the size instead (Profile.resolutionEnv).
      *  Listed from the largest. The stored value is the size itself, so the order can change; the default is WINDOW_DEFAULT. */
@@ -244,7 +258,7 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "custom_card"};
+    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -499,6 +513,13 @@ final class Prefs {
         for (int k : FPS_CAPS) if (k > 0 && k <= v && k > best) best = k;
         return best;
     }
+    static boolean hasFpsLocker(String id) { return "010015100B514000".equalsIgnoreCase(id) || "010093C0215B4000".equalsIgnoreCase(id); }
+    static boolean fpsLocker(Context c, String id) {
+        return hasFpsLocker(id) && of(c).getBoolean(gameKey("fps_locker", id), false);
+    }
+    static void fpsLocker(Context c, String id, boolean on) {
+        of(c).edit().putBoolean(gameKey("fps_locker", id), on).apply();
+    }
     static int fpsCap(Context c) { return capOf(of(c).getInt("fps_cap", -1)); }
     static void fpsCap(Context c, int v) { of(c).edit().putInt("fps_cap", v).commit(); }
     /** The game's cap: its own (set in its Game settings or its in-game panel), else the recommended one, else the default */
@@ -555,7 +576,7 @@ final class Prefs {
         of(c).edit().putString(gameKey("mods_off", titleId), Mods.encodeOff(s)).commit();
     }
     static boolean cheatsGame(String titleId) { Profile p = Profile.of(titleId); return p != null && p.cheats; }
-    static boolean cheats(Context c, String titleId) { return cheatsGame(titleId) && of(c).getBoolean(gameKey("cheats", titleId), false); }
+    static boolean cheats(Context c, String titleId) { return of(c).getBoolean(gameKey("cheats", titleId), false); }
     static void cheats(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("cheats", titleId), on).commit(); }
     /** The cheats turned on in the in-game panel, by key (Cheats.Entry.key), kept per game and written into &lt;build&gt;.enabled before each start (Cheats.install) */
     static java.util.Set<String> cheatsOn(Context c, String titleId) { return Cheats.decodeOn(of(c).getString(gameKey("cheats_on", titleId), "")); }
@@ -741,6 +762,14 @@ final class Prefs {
     /** The launcher's click and focus sounds (UiSound); on by default */
     static boolean uiSounds(Context c) { return of(c).getBoolean("ui_sounds", true); }
     static void uiSounds(Context c, boolean on) { of(c).edit().putBoolean("ui_sounds", on).commit(); }
+    static boolean uiHaptics(Context c) { return of(c).getBoolean("ui_haptics", true); }
+    static void uiHaptics(Context c, boolean on) { of(c).edit().putBoolean("ui_haptics", on).commit(); }
+
+    static long playedMs(Context c, String titleId) { return open(c, "play_time").getLong(titleId, 0); }
+    static void addPlayedMs(Context c, String titleId, long ms) {
+        SharedPreferences time = open(c, "play_time");
+        time.edit().putLong(titleId, time.getLong(titleId, 0) + ms).commit();
+    }
     /** Test builds: Home shows sample games (MainActivity.refreshDemo) */
     static boolean demoGames(Context c) { return of(c).getBoolean("demo_games", false); }
     static void demoGames(Context c, boolean on) { of(c).edit().putBoolean("demo_games", on).commit(); }

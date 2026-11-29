@@ -41,9 +41,11 @@
 #        uepak.py job <RomFS> <main NSO> <work dir> [<Mac host> <rewritten modules>]   the shader code archives of every pak, and an Oodle job of their Oodle-compressed shaders (LZ4 ones
 #                                                                       decoded at once); IoStore shader libraries (UE 5.6) decoded at once through the game's Oodle in the host (OodleHost)
 #        uepak.py finish <work dir> <out dir>                           after the host has run the job: the archives with every shader decoded
-import collections, ctypes, hashlib, json, os, posixpath, re, struct, sys, time
+import bisect, collections, ctypes, functools, hashlib, json, os, posixpath, re, struct, sys, time
+import shutil, tempfile
+from contextlib import ExitStack
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
-from romfs import os, open
+from romfs import mapped_bytes, os, open
 
 PAK_MAGIC, ARCHIVE_VERSION = 0x5A6F12E1, 2
 JOB_MAGIC, OUT_MAGIC = 0x4a4f4d44, 0x524f4d44   # "DMOJ", "DMOR" (hle_oodle.c)
@@ -52,13 +54,31 @@ FREQ = {0: 'vs', 1: 'hs', 2: 'ds', 3: 'ps', 4: 'gs', 5: 'cs'}   # EShaderFrequen
 _cc = None
 aes_bytes, aes_seconds = 0, 0.0
 
+@functools.cache
+def _android_aes():
+    try:
+        decrypt = ctypes.CDLL(os.environ.get('DM_AES_LIB') or 'libnxaes.so').nx_aes256_ecb_decrypt
+    except (OSError, AttributeError):
+        return None
+    decrypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t]
+    decrypt.restype = ctypes.c_size_t
+    return decrypt
+
+def _android_aes_decrypt(key, data):
+    if len(key) != 32 or len(data) % 16: raise ValueError('AES-256 ECB: a 32-byte key and a multiple of 16 bytes of data')
+    if not data: return b''
+    decrypt = _android_aes()
+    if decrypt is not None:
+        out = ctypes.create_string_buffer(len(data))
+        if decrypt(bytes(key), bytes(data), out, len(data)) == len(data): return out.raw   # ctypes releases the GIL
+    return aes_decrypt_py(key, data)
+
 def aes_decrypt(key, data):
-    """AES-256 ECB decryption (data a multiple of 16 bytes) with what the system has, no Python package needed: CommonCrypto on the Mac, CNG (bcrypt.dll) on Windows,
-    elsewhere (the Linux packer) the pure-Python cipher below, fast enough for an index and the key search but not for gigabytes of encrypted entries"""
+    """AES-256 ECB decryption: CommonCrypto on the Mac, CNG on Windows, libnxaes on Android when available, Python elsewhere."""
     global _cc, aes_bytes, aes_seconds
     if sys.platform == 'android':
         start = time.monotonic()
-        result = aes_decrypt_py(key, data)
+        result = _android_aes_decrypt(key, data)
         aes_seconds += time.monotonic() - start
         aes_bytes += len(data)
         return result
@@ -355,6 +375,8 @@ class Pak:
     def __init__(self, path, key=None):
         self.path, self.key = path, key; self.f = open(path, 'rb')
         enc, ioff, isz, self.methods, self.version = footer(self.f)
+        self.boundaries = [ioff]
+        self.data_end = ioff
         if enc and not key: raise ValueError(f'{path}: the index is encrypted and no key was given')
         r = R(self.read_at(ioff, isz, enc), what=f'{path}: the index')
         self.mount = r.fstr(); self.count = r.take('<i')
@@ -368,11 +390,14 @@ class Pak:
                 if self.version < 5: blocks = [(s - off, t - s) for s, t in blocks]
                 else: blocks = [(s, t - s) for s, t in blocks]
                 self.files[name] = dict(off=off, raw=raw, size=size, method=(LEGACY_METHODS.get(meth, f'flags {meth}') if self.version < 8 else self.methods[meth - 1] if 0 < meth <= len(self.methods) else f'method {meth}') if meth else '', encrypted=e, block_size=bsz, blocks=blocks if meth else [(head, size)])
+                self.boundaries.append(off)
+            self.boundaries.sort()
             return
         r.take('<Q')
-        if r.take('<i'): r.take('<QQ'); r.raw(20)   # path hash index (not needed with the full directory index)
+        if r.take('<i'): self.boundaries.append(r.take('<QQ')[0]); r.raw(20)   # path hash index
         has_directory = r.take('<i')
-        if has_directory: doff, dsz = r.take('<QQ'); r.raw(20)
+        if has_directory: doff, dsz = r.take('<QQ'); r.raw(20); self.boundaries.append(doff)
+        self.data_end = min(self.boundaries)
         self.enc = r.raw(r.take('<i'))
         if r.take('<i'): raise ValueError(f'{path}: unencoded entries are not read')
         self.files = {}
@@ -394,15 +419,30 @@ class Pak:
         offset = 0
         for name in sorted(self.files, key=self.files.get):
             if self.files[name] != offset: raise ValueError(f'{path}: directory does not cover the encoded entries')
-            _, offset = self._encoded_entry(name)
+            entry, offset = self._encoded_entry(name)
+            self.boundaries.append(entry['off'])
+        self.boundaries.sort()
         if offset != len(self.enc): raise ValueError(f'{path}: unconsumed encoded pak entries')
     def read_at(self, off, n, enc):
         if enc and not self.key: raise ValueError(f'{self.path}: {n:#x} encrypted bytes at {off:#x} and no key was given')
         b = read_range(self.f, off, (n + 15) & ~15 if enc else n, self.path)
         return aes_decrypt(self.key, b)[:n] if enc else b
     def entry(self, path):
-        if self.version in LEGACY: return self.files[path]
-        return self._encoded_entry(path)[0]
+        e = self.files[path] if self.version in LEGACY else self._encoded_entry(path)[0]
+        if e['method']:
+            head = 57 + 16 * len(e['blocks'])
+            end, packed = head, 0
+            for start, size in e['blocks']:
+                if start != end or size <= 0:
+                    raise ValueError(f'{self.path}: {path}: invalid compressed block at {start:#x} in member')
+                packed += size
+                end += (size + 15) & ~15 if e['encrypted'] else size
+            # Some indexes count the compressed bytes, others the AES-padded storage.
+            next_member = bisect.bisect_right(self.boundaries, e['off'])
+            if (e['size'] not in (packed, end - head) or e['off'] < 0 or e['off'] + end > self.data_end
+                    or e['off'] + end > self.boundaries[next_member]):
+                raise ValueError(f'{self.path}: {path}: compressed blocks exceed or disagree with the member extent')
+        return e
     def _encoded_entry(self, path):
         r = R(self.enc, self.files[path], what=f'{self.path}: the entry of {path}'); v = r.take('<I')
         bsz = (v & 0x3f) << 11
@@ -420,18 +460,28 @@ class Pak:
     def read(self, path, decode=None, *, progress=None):
         """A file's bytes, block by block (each block holds block_size raw bytes, the last one the rest). Zlib and LZ4 blocks are decoded here (OCTOPATH TRAVELER II: Zlib); any other
         method needs decode(block bytes, raw length) → bytes: the game's own decoder in the Mac host (shader_split.py oodle); Octopath Traveler 0's archives go through the Oodle job instead"""
+        return b''.join(self._chunks(path, decode, progress))
+    def copy_to(self, path, out, decode=None):
+        """Copy a member with bounded reads, including when the pak stores it uncompressed."""
+        for chunk in self._chunks(path, decode, stored_chunk=ARCHIVE_CHUNK):
+            out.write(chunk)
+    def _chunks(self, path, decode=None, progress=None, stored_chunk=None):
         e = self.entry(path)
         if not e['method']:
-            data = self.read_at(e['off'] + 53, e['size'], e['encrypted'])
-            if progress: progress(len(data))
-            return data
+            size = e['size']
+            step = stored_chunk or max(1, size)
+            for offset in range(0, max(1, size), step):
+                data = self.read_at(e['off'] + 53 + offset, min(step, size - offset), e['encrypted'])
+                if progress: progress(len(data))
+                yield data
+            return
         import zlib
         bad = (zlib.error,)   # a block its decoder refuses
         if e['method'] == 'Zlib': decode = zlib_block
         elif e['method'] == 'LZ4': import lz4.block; decode = lambda b, k: lz4.block.decompress(b, uncompressed_size=lz4_raw(b, k, path)); bad = (lz4.block.LZ4BlockError,)
         elif not decode: raise ValueError(f'{path} is {e["method"]}-compressed in the pak')
-        out, left = [], e['raw']
-        if not left and not e['size'] and not e['blocks']: return b''
+        left = e['raw']
+        if not left and not e['size'] and not e['blocks']: return
         block = e['block_size']
         if block <= 0 or left < 0 or len(e['blocks']) != (left + block - 1) // block:
             raise ValueError(f'{self.path}: {path}: compressed blocks do not cover the declared member')
@@ -440,9 +490,9 @@ class Pak:
             try: b = decode(self.read_at(e['off'] + s, n, e['encrypted']), k)
             except bad as x: raise ValueError(f'{self.path}: {path} block {i} does not decode ({x})') from None
             if len(b) != k: raise ValueError(f'{self.path}: {path} block {i} decodes to {len(b):#x} bytes, not {k:#x}')
-            out.append(b); left -= k
+            left -= k
             if progress: progress(k)
-        return b''.join(out)
+            yield b
 
 def zlib_block(b, k):
     """A Zlib block of k raw bytes: inflated no further than k (a damaged stream could inflate about 1,000 times its size), short when the stream ends early"""
@@ -451,16 +501,24 @@ def zlib_block(b, k):
     if not z.eof: raise zlib.error(f'the stream does not end within its {k:#x} raw bytes')
     return out
 
-def archive(b, what='shader code archive') -> dict:
-    """A shader code archive's tables: {'maps': [(first index, count)], 'shaders': [(offset, size, raw size, frequency)], 'indices': [...], 'code': start of the code}; what names it in errors"""
+def archive_layout(b, what):
+    """Checked byte ranges for the six version 2 tables and the start of the payload."""
     r = R(b, what=what)
     if r.take('<I') != ARCHIVE_VERSION: raise ValueError('not a version 2 shader code archive')
-    nmap = r.take('<I'); r.raw(20 * nmap); nsh = r.take('<I'); r.raw(20 * nsh)
-    maps = [r.take('<IIII')[:2] for _ in range(r.take('<I'))]
-    shaders = [r.take('<QIIB') for _ in range(r.take('<I'))]
-    r.raw(16 * r.take('<I'))
-    indices = list(r.array('I', r.take('<I')))
-    return dict(maps=maps, shaders=shaders, indices=indices, code=r.o)
+    tables = []
+    for stride in (20, 20, 16, 17, 16, 4):
+        size = stride * r.take('<I')
+        r.need(size)
+        tables.append(range(r.o, r.o + size, stride))
+        r.o += size
+    return tables, r.o
+
+def archive(b, what='shader code archive') -> dict:
+    """The shader maps, shader entries, shader indices and start of the code."""
+    tables, code = archive_layout(b, what)
+    return dict(maps=[struct.unpack_from('<II', b, at) for at in tables[2]],
+                shaders=[struct.unpack_from('<QIIB', b, at) for at in tables[3]],
+                indices=list(struct.unpack_from(f'<{len(tables[5])}I', b, tables[5].start)), code=code)
 
 def decoded_archive(b, raws):
     """The archive with every shader replaced by its decoded bytes (raws, in entry order): the same tables, each entry's size = its raw size, the code laid out again
@@ -884,6 +942,76 @@ def source_digest(romfs, source, groups):
     return h.hexdigest()
 
 
+ARCHIVE_CHUNK = 1 << 20  # also a multiple of the AES block size for stored pak members
+
+# The 74,244 records of the 707 MB decoded libraries average about 10 KB.
+MAX_SHADER_RECORD = 8 << 20
+
+def shader_entry(b, at, what, i):
+    off, size, raw, fr = struct.unpack_from('<QIIB', b, at)
+    if max(size, raw) > MAX_SHADER_RECORD:
+        raise ValueError(f'{what}: shader {i} exceeds the {MAX_SHADER_RECORD}-byte record limit (stored {size}, decoded {raw})')
+    return off, size, raw, fr
+
+def _write_archive(src, b, entries, code, out, what, decode):
+    """Write rows in entry order, including repeated extents, then rewrite their offsets."""
+    out.seek(code)
+    for i, at in enumerate(entries):
+        off, size, raw, _ = shader_entry(b, at, what, i)
+        if size and off + size > len(b) - code: raise ValueError(f'{what}: shader {i} ends early')
+        if size: src.seek(code + off)
+        record = src.read(size)
+        if size != raw:
+            record = decode(i, record, raw)
+            if record is None: return False
+        out.write(record)
+
+    out.seek(0)
+    src.seek(0)
+    for at in range(0, code, ARCHIVE_CHUNK):
+        out.write(src.read(min(ARCHIVE_CHUNK, code - at)))
+    out.seek(entries.start)
+    offset = 0
+    for at in entries:
+        _, _, raw, fr = struct.unpack_from('<QIIB', b, at)
+        out.write(struct.pack('<QIIB', offset, raw, raw, fr))
+        offset += raw
+    return True
+
+def _pak_archive(pak, path, target, recs, requests):
+    """Spool the member in the work directory. Only the tables use the mapping;
+    payload reads use the file so a scan need not keep all its pages resident."""
+    what = f'{pak.path}: {path}'
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(target)) as tmp:
+        original = os.path.join(tmp, 'original')
+        decoded = os.path.join(tmp, 'decoded')
+        with open(original, 'wb') as out:
+            pak.copy_to(path, out)
+        chosen, how, compressed = original, '', 0
+        with open(original, 'rb') as src, mapped_bytes(src) as b:
+            tables, code = archive_layout(b, what)
+            entries = tables[3]
+            for i, at in enumerate(entries):
+                off, size, raw, _ = shader_entry(b, at, what, i)
+                if size and off + size > len(b) - code: raise ValueError(f'{what}: shader {i} ends early')
+                compressed += size != raw
+            if compressed:
+                with open(decoded, 'wb') as out:
+                    if _write_archive(src, b, entries, code, out, what, lambda i, data, raw: lz4_shader(data, raw, nvn2=False)):
+                        chosen, how, compressed = decoded, 'LZ4', 0
+                if compressed:
+                    how = 'Oodle'
+                    for i, at in enumerate(entries):
+                        off, size, raw, _ = struct.unpack_from('<QIIB', b, at)
+                        if size != raw:
+                            if size: src.seek(code + off)
+                            requests.write(struct.pack('<II', size, raw))
+                            requests.write(src.read(size))
+                            recs.append((os.path.basename(target), i))
+        os.replace(chosen, target)
+    return len(entries), compressed, how
+
+
 def job(romfs, main_nso, work, decode=None):
     """The shader code archives of every pak under the RomFS into <work>/archives, and one Oodle job (<work>/oodle.job) of every compressed shader in them; <work>/job.json lists them.
     The shader libraries of IoStore containers (Unreal Engine 5.6, FINAL FANTASY RESONANCE: no archive in the pak) go there already decoded: their container blocks and shader groups are
@@ -894,57 +1022,142 @@ def job(romfs, main_nso, work, decode=None):
     libs = [t for t in tocs if t.of_type(IO_SHADER_LIBRARY)]
     if libs and not decode: raise ValueError(f'{libs[0].path}: IoStore shader libraries need the game\'s decoder (decode)')
     sources = mounted_libraries(romfs, tocs, paks(romfs), keys, set(), strict=True)
-    for name, source in sources.items():
-        p, path = source[:2]
-        if len(source) == 3:
-            groups = []
-            def lookup(gid):
-                groups.append(gid.hex())   # noqa: B023  # called within this iteration
-                return source[2](gid)   # noqa: B023  # called within this iteration
-            b = io_archive(p, path, decode, lookup)
-            open(os.path.join(work, 'archives', name), 'wb').write(b)
-            listing.append(dict(name=name, pak=os.path.relpath(p.path, romfs), path=f'chunk {p.ids[path].hex()}', shaders=len(archive(b)['shaders']),
-                                compressed=0, compression='IoStore, decoded', groups=groups, source=source_digest(romfs, source, groups)))
-            continue
-        pak = p.path
-        b = p.read(path); a = archive(b, f'{pak}: {path}')
-        comp = [i for i, (_, size, raw, _) in enumerate(a['shaders']) if size != raw]
-        raws = lz4_shaders(b, a)
-        if comp and raws: b = decoded_archive(b, raws); comp, how = [], 'LZ4'   # decoded here: the Oodle job gets none of them
-        else: how = 'Oodle' if comp else ''
-        open(os.path.join(work, 'archives', name), 'wb').write(b)
-        for i in comp:
-            off, size, raw, _ = a['shaders'][i]; recs.append((name, i, b[a['code'] + off:a['code'] + off + size], raw))
-        listing.append(dict(name=name, pak=os.path.relpath(pak, romfs), path=path, shaders=len(a['shaders']), compressed=len(comp), compression=how, groups=[], source=source_digest(romfs, source, [])))
-    with open(os.path.join(work, 'oodle.job'), 'wb') as f:
-        f.write(struct.pack('<II', JOB_MAGIC, len(recs)))
-        for _, _, c, raw in recs: f.write(struct.pack('<II', len(c), raw)); f.write(c)
-    json.dump(dict(archives=listing, records=[(n, i) for n, i, _, _ in recs]), open(os.path.join(work, 'job.json'), 'w'), indent=1)
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        job_path = os.path.join(tmp, 'oodle.job')
+        with open(job_path, 'wb') as requests:
+            requests.write(struct.pack('<II', JOB_MAGIC, 0))
+            for name, source in sources.items():
+                p, path = source[:2]
+                if len(source) == 3:
+                    groups = []
+                    def lookup(gid):
+                        groups.append(gid.hex())   # noqa: B023  # called within this iteration
+                        return source[2](gid)   # noqa: B023  # called within this iteration
+                    b = io_archive(p, path, decode, lookup)
+                    open(os.path.join(work, 'archives', name), 'wb').write(b)
+                    listing.append(dict(name=name, pak=os.path.relpath(p.path, romfs), path=f'chunk {p.ids[path].hex()}', shaders=len(archive(b)['shaders']),
+                                        compressed=0, compression='IoStore, decoded', groups=groups, source=source_digest(romfs, source, groups)))
+                    continue
+                n, compressed, how = _pak_archive(p, path, os.path.join(work, 'archives', name), recs, requests)
+                listing.append(dict(name=name, pak=os.path.relpath(p.path, romfs), path=path, shaders=n, compressed=compressed, compression=how, groups=[], source=source_digest(romfs, source, [])))
+            requests.seek(4)
+            requests.write(struct.pack('<I', len(recs)))
+        os.replace(job_path, os.path.join(work, 'oodle.job'))
+    with open(os.path.join(work, 'job.json'), 'w') as f:
+        json.dump(dict(archives=listing, records=recs), f, indent=1)
     return listing, len(recs)
 
-def finish(work, out):
-    """The decoded archives into out, from <work>/oodle.job.out (the host's results, in job order)"""
-    meta = json.load(open(os.path.join(work, 'job.json')))
-    b = open(os.path.join(work, 'oodle.job.out'), 'rb').read() if meta['records'] else struct.pack('<II', OUT_MAGIC, 0)   # no Oodle shader: no host run
-    magic, n = struct.unpack_from('<II', b)
-    if magic != OUT_MAGIC or n != len(meta['records']): raise ValueError('the job output does not match the job')
-    o, dec = 8, {}
-    for name, i in meta['records']:
-        l = struct.unpack_from('<I', b, o)[0]; o += 4
-        if not l: raise ValueError(f'{name}: shader {i} was not decoded')
-        dec[(name, i)] = b[o:o + l]; o += l
-    os.makedirs(out, exist_ok=True)
+def _finish_lz4(path, target, shaders):
+    """Verify the job's packed sequence of decoded rows and hash it as it is copied."""
+    digest = hashlib.sha256()
+    with open(path, 'rb') as src, mapped_bytes(src) as b:
+        tables, code = archive_layout(b, path)
+        if len(tables[3]) != shaders: raise ValueError(f'{path}: shader count differs from the job')
+        end = code
+        for i, at in enumerate(tables[3]):
+            off, size, raw, _ = shader_entry(b, at, path, i)
+            if code + off != end or size != raw: raise ValueError(f'{path}: invalid decoded shader entry')
+            end += size
+        if end != len(b): raise ValueError(f'{path}: decoded archive length differs from its entries')
+        with open(target, 'xb') as f:
+            while chunk := src.read(ARCHIVE_CHUNK):
+                digest.update(chunk)
+                f.write(chunk)
+    return digest.hexdigest()
+
+def _finish_archives(work, stage, meta, results):
+    records = iter(meta['records'])
+    if results and results.read(8) != struct.pack('<II', OUT_MAGIC, len(meta['records'])):
+        raise ValueError('the job output does not match the job')
     stamps = {}
     for x in meta['archives']:
-        src = open(os.path.join(work, 'archives', x['name']), 'rb').read(); a = archive(src, x['name'])
-        raws = [dec.get((x['name'], i)) or src[a['code'] + off:a['code'] + off + size] for i, (off, size, _, _) in enumerate(a['shaders'])]
-        data = decoded_archive(src, raws)
-        tmp = os.path.join(out, x['name'] + '.partial'); open(tmp, 'wb').write(data); os.replace(tmp, os.path.join(out, x['name']))
-        stamps[x['name']] = dict(source=x['source'], groups=x['groups'], decoded=hashlib.sha256(data).hexdigest())
-    tmp = os.path.join(out, 'sources.json.partial')
-    with open(tmp, 'w') as f: json.dump(stamps, f)
-    os.replace(tmp, os.path.join(out, 'sources.json'))
-    return [x['name'] for x in meta['archives']]
+        name = x['name']
+        if os.path.basename(name) != name or not name.lower().endswith('.ushaderbytecode') or name in stamps:
+            raise ValueError(f'invalid archive name in job: {name}')
+        path = os.path.join(work, 'archives', name)
+        target = os.path.join(stage, name)
+        if x.get('compression') == 'LZ4':
+            decoded = _finish_lz4(path, target, x['shaders'])
+        else:
+            def result(i, _stored, raw):
+                if not results or next(records, None) != [name, i] or results.read(4) != struct.pack('<I', raw) or not raw:
+                    raise ValueError(f'{name}: shader {i} was not decoded to its declared size')
+                record = results.read(raw)
+                if len(record) != raw: raise ValueError(f'{name}: decoded shader {i} ends early')
+                return record
+            with open(path, 'rb') as src, mapped_bytes(src) as b, open(target, 'x+b') as f:
+                tables, code = archive_layout(b, name)
+                if len(tables[3]) != x['shaders']: raise ValueError(f'{name}: shader count differs from the job')
+                _write_archive(src, b, tables[3], code, f, name, result)
+                f.seek(0)
+                decoded = hashlib.file_digest(f, 'sha256').hexdigest()
+        stamps[name] = dict(source=x['source'], groups=x['groups'], decoded=decoded)
+    if next(records, None) is not None or results and results.read(1):
+        raise ValueError('the job output has unconsumed records')
+    with open(os.path.join(stage, 'sources.json'), 'w') as f:
+        json.dump(stamps, f)
+    return list(stamps)
+
+def _publish_archives(stage, out, names):
+    # Readers also open archives by their flat names. Switch the directory containing
+    # those names and sources.json in a single rename.
+    if not os.listdir(out):
+        if os.name == 'nt': os.rmdir(out)   # Windows cannot rename a directory over an empty one.
+        os.replace(stage, out)
+        return
+    managed = set(names)
+    previous = os.path.join(out, 'sources.json')
+    if os.path.isfile(previous):
+        with open(previous) as f:
+            managed.update(name for name in json.load(f) if name.lower().endswith('.ushaderbytecode'))
+    managed.add('sources.json')
+    managed.update(name + '.partial' for name in tuple(managed))
+    managed.add('stamp')
+    with os.scandir(out) as entries:
+        for entry in entries:
+            if not entry.is_file() or entry.name not in managed:
+                raise ValueError(f'{out}: cannot replace archive directory containing {entry.name}')
+    if os.name != 'posix': raise OSError('atomic archive directory exchange is unavailable on this platform')
+    libc = ctypes.CDLL(None, use_errno=True)
+    paths = os.fsencode(stage), os.fsencode(out)
+    if hasattr(libc, 'renamex_np'):
+        rc = libc.renamex_np(*paths, 2)   # RENAME_SWAP
+    elif hasattr(libc, 'renameat2'):
+        rc = libc.renameat2(-100, paths[0], -100, paths[1], 2)   # AT_FDCWD, RENAME_EXCHANGE
+    else:
+        raise OSError('atomic replacement of an existing archive directory is unavailable')
+    if rc:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), out)
+
+def finish(work, out):
+    """Stage and validate all archives and their manifest before publishing the directory."""
+    with open(os.path.join(work, 'job.json')) as f: meta = json.load(f)
+    out = os.path.realpath(out)
+    os.makedirs(out, exist_ok=True)
+    parent = os.path.dirname(out)
+    prefix = '.uepak-' + hashlib.sha256(os.fsencode(out)).hexdigest()[:16] + '-'
+    with ExitStack() as stack:
+        if os.name == 'posix':
+            import fcntl
+            # A process death releases this lock. Only reap staging owned by this
+            # destination, including an old generation left just after the swap.
+            fd = os.open(parent, os.O_RDONLY)
+            stack.callback(os.close, fd)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            with os.scandir(parent) as entries:
+                for entry in entries:
+                    if (entry.name.startswith(prefix) and entry.is_dir(follow_symlinks=False)
+                            and os.path.isfile(os.path.join(entry.path, '.uepak-stage'))):
+                        shutil.rmtree(entry.path)
+        tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix=prefix, dir=parent))
+        with open(os.path.join(tmp, '.uepak-stage'), 'xb'): pass
+        stage = os.path.join(tmp, 'archives')
+        os.mkdir(stage)
+        results = stack.enter_context(open(os.path.join(work, 'oodle.job.out'), 'rb')) if meta['records'] else None
+        names = _finish_archives(work, stage, meta, results)
+        _publish_archives(stage, out, names)
+    return names
 
 def lslg(s):
     """A decoded Switch shader (LSLG): 'LSLG', a stage tag (SV vertex, SP pixel, SC compute, ...), a header with the shader's source name, then u32 code length, the code area,
@@ -975,7 +1188,8 @@ SHADER_COUNT = re.compile(rb'(?!\0{4})..[\x00-\x10]\x00', re.DOTALL)
 
 def shader_map_entries(d, proved=None, start=0, *, declared=None):
     """FShaderMapResourceCode: two equal counts around the hashes, then
-    {length, code, raw size, frequency} rows. A rejected candidate may contain a real table."""
+    {length, code, raw size, frequency} rows. proved(rows) checks the readable prefix.
+    A rejected candidate may contain a real table."""
     out, pos = [], start + 24
     while match := SHADER_COUNT.search(d, pos):
         at = match.start()
@@ -990,18 +1204,18 @@ def shader_map_entries(d, proved=None, start=0, *, declared=None):
             if not 1 <= n or q + 5 > len(d): break
             raw, f = int.from_bytes(d[q:q + 4], 'little'), d[q + 4]
             if not n <= raw <= 1 << 28 or f > 15: break
-            # Without a zlib or Oodle header this could only be LZ4. Integer
-            # arrays can repeat both counts but imply impossible expansion ratios.
-            if raw > LZ4_RATIO * n and d[p + 4] != 0x78 and not OODLE_BLOCK.match(d, p + 4): break
             rows.append((p + 4, n, raw, f)); p = q + 5
+        anchored = first == start and declared in ('shader', 'global')
+        # Counts and a codec signature can coincide inside ordinary export data.
+        # A rejected candidate must leave even its own payload open to the scan.
         if len(rows) == count:
-            if proved is None or proved(rows[0]):
+            if proved is None or proved(rows):
                 out.extend(rows)
                 pos = p
-            elif declared and any(OODLE_BLOCK.match(d, code) or d[code:code + 4] == b'LSLG' for code, _, _, _ in rows[1:]):
-                raise ValueError(f'unreadable first shader in table at {first:#x}')
-        elif declared and (first == start and declared in ('shader', 'global') or OODLE_BLOCK.match(d, at + 8) or d[at + 8:at + 12] == b'LSLG'
-                           or rows and proved and proved(rows[0])):
+            elif anchored and p == len(d) and rows[0][1] < rows[0][2]:
+                code, stored, raw, _ = rows[0]
+                raise ValueError(f'unreadable compressed shader row at {code:#x} ({stored} stored bytes, {raw} expected)')
+        elif anchored or proved and proved(rows):
             raise ValueError(f'incomplete shader table at {first:#x} ({len(rows)} of {count} rows)')
     return out
 

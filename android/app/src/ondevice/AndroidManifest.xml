@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application>
+        <service android:name=".Job$ModBuildService" android:exported="false" android:process=":pack" android:foregroundServiceType="dataSync" />
         <service android:name=".OodleService" android:exported="false" android:process=":oodle" />
         <service android:name=".GpuPrepareService" android:exported="false" android:process=":gpu_prepare" />
         <!-- The job runs in a process of its own: a crash in a tool never takes the launcher or a running game with it, and the job goes on when the app is swiped away.

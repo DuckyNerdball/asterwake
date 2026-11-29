@@ -24,6 +24,11 @@ final class AppStorage {
         return f != null ? f : c.getFilesDir();
     }
 
+    static File moddedPack(Context c, Game g) {
+        String slot = Verdict.stamp(g.gameDir, g.titleId);
+        return new File(c.getNoBackupFilesDir(), "code-packs/" + slot + "/pack");
+    }
+
     /** A game's save in app storage (the default save folder) */
     static File save(Context c, String titleId) { return new File(root(c), "saves/" + titleId); }
 

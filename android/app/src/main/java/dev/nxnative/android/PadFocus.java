@@ -2,6 +2,7 @@ package dev.nxnative.android;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.KeyEvent;
@@ -74,6 +75,33 @@ final class PadFocus {
         Builder(Context c) { super(c); }
         Builder(Context c, int theme) { super(c, theme); }
 
+        private DialogInterface.OnClickListener feedback(DialogInterface.OnClickListener listener) {
+            return listener == null ? null : (d, which) -> {
+                Ui.feedback(((AlertDialog)d).getButton(which), android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                listener.onClick(d, which);
+            };
+        }
+
+        @Override public Builder setPositiveButton(CharSequence text, DialogInterface.OnClickListener listener) {
+            super.setPositiveButton(text, feedback(listener));
+            return this;
+        }
+
+        @Override public Builder setPositiveButton(int text, DialogInterface.OnClickListener listener) {
+            super.setPositiveButton(text, feedback(listener));
+            return this;
+        }
+
+        @Override public Builder setNeutralButton(CharSequence text, DialogInterface.OnClickListener listener) {
+            super.setNeutralButton(text, feedback(listener));
+            return this;
+        }
+
+        @Override public Builder setNeutralButton(int text, DialogInterface.OnClickListener listener) {
+            super.setNeutralButton(text, feedback(listener));
+            return this;
+        }
+
         @Override public AlertDialog create() {
             AlertDialog d = super.create();
             d.setOnKeyListener((di, k, e) -> {
@@ -89,7 +117,14 @@ final class PadFocus {
             Window w = d.getWindow();
             if (w != null) watch(w);
             ListView l = d.getListView();
-            if (l != null) l.setSelector(frame(d.getContext()));
+            if (l != null) {
+                l.setSelector(frame(d.getContext()));
+                android.widget.AdapterView.OnItemClickListener click = l.getOnItemClickListener();
+                if (click != null) l.setOnItemClickListener((parent, row, pos, id) -> {
+                    Ui.feedback(row != null ? row : parent, android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    click.onItemClick(parent, row, pos, id);
+                });
+            }
             View f = d.getCurrentFocus();
             if (f != null && !f.isInTouchMode() && w != null) f.requestFocus();   // the frame shows on what the dialog focused first
             return d;

@@ -17,7 +17,7 @@ Words the app and this wiki use, in plain terms.
 | **Resolution / 3D scene** | How large the game draws its picture before the app scales it to your screen. Smaller is lighter on the GPU but softer. |
 | **Upscaler** | The method that enlarges the picture to your screen (for example FSR or GSR 2). See [Settings Performance](Settings-Performance). |
 | **Frame generation** | Makes extra pictures between real ones, for smoother motion. Needs your own `Lossless.dll` ([Settings Performance](Settings-Performance)). It adds delay. |
-| **Cheat file** | A list of game tweaks in a text file (gold, stats). Only some games have one ([Cheats](Cheats)). |
+| **Cheat file** | A list of game tweaks in a text file (gold, stats). Two games come with one; you can import one for any game ([Cheats](Cheats)). |
 | **Side panel** | The panel you open while playing to change settings without leaving the game ([Side panel in game](Side-Panel-In-Game)). |
 | **Readiness check** | **Settings** > **Readiness check**: the app tests whether your phone can run your games. |
 | **Supported / Experimental** | How well a game runs. Supported: played through real sessions on the author's phones. Experimental: it starts but is little tested. See [Games](Games). |

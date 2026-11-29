@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Game settings' cheat rows for a game whose profile has cheat files (Prefs.cheatsGame): the Cheats switch (Experimental, off by default) and Cheat files, a sheet
+ * Game settings' cheat rows, for every game (a profile's own file, Prefs.cheatsGame, is listed too): the Cheats switch (Experimental, off by default) and Cheat files, a sheet
  * that lists the game's own file (from the pack; not removable) and the imported ones (Remove each), with Import cheat file…, Export cheats… and Import cheats… (one
  * .zip of the imported files and the cheat switches). The files and the checks are Cheats.java's; this class is the pickers and the dialogs. Nothing here reads or
  * writes a save folder: only &lt;files&gt;/cheats/&lt;title ID&gt;/.
@@ -51,8 +51,11 @@ final class CheatsUi {
         sw.badge(Tx.s(R.string.game_experimental)).says(a.getString(R.string.cheats_on), a.getString(R.string.cheats_off));
         add.accept(sw);
         int n = Cheats.importedFiles(folder(a, id)).size();
+        boolean own = Prefs.cheatsGame(id);   // the profile ships a cheat file (game.tsv cheats); any game takes imported ones
+        String value = own ? (n == 0 ? Tx.s(R.string.game_the_game_s_own) : Tx.n(R.plurals.game_own_and_imported, n, n))
+                : n == 0 ? Tx.s(R.string.game_mods_none) : Tx.s(R.string.cheats_imported_count, n);
         add.accept(new Ui.Setting(a, "📄", a.getString(R.string.cheats_files_title), v -> sheet(a, g, again))
-                .value(n == 0 ? Tx.s(R.string.game_the_game_s_own) : Tx.n(R.plurals.game_own_and_imported, n, n)).note(a.getString(R.string.cheats_files_note)).chevron(a).sub());
+                .value(value).note(a.getString(own ? R.string.cheats_files_note : R.string.cheats_files_note_import)).chevron(a).sub());
     }
 
     /** The Cheat files sheet: one line per file, a tap on an imported one offers Remove; then the three actions */
@@ -63,22 +66,23 @@ final class CheatsUi {
         File shipped = g.packDir != null ? Cheats.packFile(new File(g.packDir), build) : null;
         List<File> imported = Cheats.importedFiles(folder);
         List<String> items = new ArrayList<>();
-        items.add(shipped != null ? a.getString(R.string.cheats_shipped, shipped.getName()) : a.getString(R.string.cheats_shipped_missing));
+        int head = Prefs.cheatsGame(g.titleId) ? 1 : 0;   // the game's own file, listed only for a profile that ships one
+        if (head == 1) items.add(shipped != null ? a.getString(R.string.cheats_shipped, shipped.getName()) : a.getString(R.string.cheats_shipped_missing));
         for (File f : imported) items.add(f.getName() + "  ·  " + a.getString(R.string.cheats_remove));
         items.add(a.getString(R.string.cheats_import_file));
         items.add(a.getString(R.string.cheats_export));
         items.add(a.getString(R.string.cheats_import_zip));
         new PadFocus.Builder(a).setTitle(a.getString(R.string.cheats_files_title) + " · " + g.name).setItems(items.toArray(new String[0]), (d, w) -> {
-            if (w == 0) return;   // the game's own file: nothing to do
-            if (w <= imported.size()) {
-                File f = imported.get(w - 1);
+            if (w < head) return;   // the game's own file: nothing to do
+            if (w < head + imported.size()) {
+                File f = imported.get(w - head);
                 new PadFocus.Builder(a).setTitle(a.getString(R.string.cheats_remove) + " " + f.getName() + "?")
                         .setMessage(Tx.s(R.string.game_its_cheats_leave_the_in))
                         .setPositiveButton(a.getString(R.string.cheats_remove), (x, y) -> { Cheats.remove(folder, f.getName()); again.run(); })
                         .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
                 return;
             }
-            int k = w - imported.size();
+            int k = w - head - imported.size() + 1;
             pendingFor = g;
             if (k == 1) a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_FILE);
             else if (k == 2) a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")

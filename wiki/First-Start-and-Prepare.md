@@ -8,7 +8,7 @@ Since 0.3.40 a Switch 2 game's Prepare can skip the shaders: the game starts at 
 
 1. **Copy your dump** to the phone, for example to `Switch2/DonkeyKongBananza`.
 2. [Install the app](Installation) and allow **All files access** (or skip it, see [Saves and storage](Saves-and-Storage#storage-access)).
-3. Tap **Add game**, choose **A folder (with base/, and updates/ if any)** or **A .nup file**, and pick your dump. Without All files access the choices are **A .nup file (used where it is)** and **A dump folder (copied into the app: ...)**.
+3. Tap **Add game**, choose **A folder (with base/, and updates/ if any)** or **A .nup file**, and pick your dump. Without All files access the choices are **A .nup file (used where it is)** and **A dump folder (copied into the app: ...)**. An NSP, XCI, NSZ or XCZ file works too, and so does an update file: the app then asks for the base game ([Add a game update](Games#add-a-game-update)).
 4. The app checks the dump and asks **Prepare ...?** Tap **Prepare**.
 5. When the card says it is ready, tap **Play** ([Playing](Playing)).
 

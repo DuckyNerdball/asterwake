@@ -28,7 +28,7 @@ final class PrepareScreen {
     /** 0..1 for the ring */
     static float fraction(int[] st) { return st == null || st[1] <= 0 ? 0f : (float) st[0] / st[1]; }
 
-    static String title() { return Words.s("boot_hold_title", "Compiling shaders"); }
+    static String title() { return Words.s("boot_hold_title", "Compiling pipelines"); }
 
     /** "812 of 1,875" */
     static String count(int[] st) {

@@ -25,6 +25,8 @@
     <string name="cheats_off">无金手指</string>
     <string name="cheats_files_title">金手指文件</string>
     <string name="cheats_files_note">游戏自带的文件，以及你为此游戏版本导入的 Atmosphère 格式文件</string>
+    <string name="cheats_files_note_import">你为此游戏版本导入的 Atmosphère 格式金手指文件（.txt）</string>
+    <string name="cheats_imported_count">已导入 %1$d 个</string>
     <string name="cheats_shipped">%1$s（随应用提供）</string>
     <string name="cheats_shipped_missing">游戏自带的文件：请重新准备，将其加入此游戏的游戏包</string>
     <string name="cheats_import_file">导入金手指文件…</string>
@@ -178,6 +180,23 @@
     <string name="settings_needs_no_game">无需游戏</string>
     <string name="settings_on_the_controller_or_the">使用手柄，或不带手柄时使用手机</string>
     <string name="settings_overlay">浮层</string>
+    <string name="settings_lower_screen">下屏</string>
+    <string-array name="arr_lower_screen">
+        <item>统计</item>
+        <item>封面</item>
+        <item>@string/game_off</item>
+    </string-array>
+    <string name="lower_screen_waiting">正在等待帧数据…</string>
+    <string name="lower_screen_stale">帧数据不可用</string>
+    <string name="lower_screen_rates">游戏 %1$.1f fps · 显示 %2$.1f fps</string>
+    <string name="lower_screen_times">帧时间 %1$s · GPU %2$s</string>
+    <string name="lower_screen_ms">%1$.1f ms</string>
+    <string name="lower_screen_graph">帧时间 · 最近 60 秒 · 33 ms 参考线</string>
+    <string name="lower_screen_device">SoC %1$s · 游戏 CPU 占用率 %2$s · 电池 %3$s</string>
+    <string name="lower_screen_celsius">%1$d °C</string>
+    <string name="lower_screen_cpu_cap">CPU 频率上限 %1$s</string>
+    <string name="lower_screen_driver">GPU 驱动：%1$s</string>
+    <string name="lower_screen_unknown">—</string>
     <string name="settings_picture_from_the_release_notes">来自更新说明的图片</string>
     <string name="settings_update_channel">更新渠道</string>
     <string name="settings_channel_stable">Stable</string>
@@ -1403,7 +1422,7 @@
     <string name="game_mods_none">无</string>
     <string name="game_mods_on_of">已开启 %1$d / %2$d</string>
     <string name="game_mods_on">开</string>
-    <string name="game_mods_note">下次启动时覆盖在游戏数据之上的替换文件，例如文本或贴图模组、翻译。游戏转储不会被修改。暂不支持替换着色器文件的模组。</string>
+    <string name="game_mods_note">以 .zip 导入模组。替换文件（romfs/），例如文本、贴图或翻译，在下次启动时生效。代码模组（exefs/ 或 exefs_patches/ 中的 .ips 补丁）需在“使用模组构建”后生效。游戏转储不会被修改。暂不支持替换着色器文件的模组。</string>
     <string name="game_mods_title">模组 · %1$s</string>
     <string name="game_mods_import">导入模组（.zip）…</string>
     <string name="game_mods_files">%1$d 个文件</string>
@@ -1447,7 +1466,7 @@
     <string name="pipelines_ready">预热完成 · 100%</string>
     <string name="pipelines_incomplete">管线预热未完成</string>
     <string name="pipelines_unsaved">管线已就绪 · 缓存保存失败</string>
-    <string name="boot_hold_title">正在编译着色器</string>
+    <string name="boot_hold_title">正在编译管线</string>
     <string name="boot_hold_count">%1$s / %2$s</string>
     <string name="boot_hold_left_unknown">正在估算剩余时间</string>
     <string name="boot_hold_left_soon">即将完成</string>
@@ -1467,4 +1486,84 @@
     <string name="home_decrypting_nsp">正在解密 %1$s</string>
     <string name="home_decrypted_progress">已写入 %1$s GiB</string>
     <string name="home_decrypt_failed">无法解密此 NSP 文件。%1$s</string>
+    <string name="home_import_keys_file">导入 prod.keys 或 title.keys</string>
+    <string name="home_pick_base_dump">选择游戏本体转储文件</string>
+    <string name="home_update_needs_base">此文件是 %1$s 的更新。请选择游戏本体文件：应用会将两者合并为一个 NUP，然后重新准备游戏。存档会保留。</string>
+    <string name="home_key_file_failed">无法导入密钥文件。%1$s</string>
+    <string name="home_key_file_saved">已导入密钥文件。</string>
+    <string name="home_pick_dump_archive">请选择游戏的 NUP、NSP、XCI、NSZ 或 XCZ 文件。也可以选择更新文件：应用随后会要求选择游戏本体。</string>
+    <string name="home_importing_dump">正在导入 %1$s</string>
+    <string name="home_dump_failed">无法导入此游戏转储文件。%1$s</string>
+
+    <string name="picture_crop_hint">拖动可移动，双指捏合可缩放。使用方向键移动，使用 L1 或 R1 缩放。</string>
+    <string name="user_picker_current">%1$s · 当前</string>
+    <string name="mii_title">Mii 角色</string>
+    <string name="mii_new">创建 Mii</string>
+    <string name="mii_default_name">Mii</string>
+    <string name="mii_import">导入 Mii</string>
+    <string name="mii_importing">正在读取文件…</string>
+    <string name="mii_import_hint">选择其他模拟器的 Mii 数据库，或包含该数据库的 ZIP 文件。</string>
+    <string name="mii_empty">还没有 Mii。</string>
+    <string name="mii_edit">编辑 Mii</string>
+    <string name="mii_duplicate">复制 Mii</string>
+    <string name="mii_remove_question">删除 %1$s？</string>
+    <string name="mii_save">保存</string>
+    <string name="mii_file_error">无法读取或保存你的 Mii。</string>
+    <string name="mii_full">Mii 数据库已满。</string>
+    <string name="mii_import_error">无法从此文件读取 Mii 数据库。</string>
+    <string name="mii_import_result">已添加 %1$d 个 Mii</string>
+    <string name="mii_name_required">请输入这个 Mii 的名字。</string>
+    <string name="mii_field">%1$s · %2$s</string>
+    <string name="mii_field_value">%1$s · %2$d</string>
+    <string-array name="mii_parts">
+        <item>性别</item>
+        <item>喜爱的颜色</item>
+        <item>身高</item>
+        <item>体型</item>
+        <item>脸部</item>
+        <item>皱纹</item>
+        <item>妆容</item>
+        <item>头发</item>
+        <item>眼睛</item>
+        <item>眉毛</item>
+        <item>鼻子</item>
+        <item>嘴巴</item>
+        <item>胡须</item>
+        <item>八字胡</item>
+        <item>眼镜</item>
+        <item>痣</item>
+    </string-array>
+    <string-array name="mii_properties">
+        <item>形状</item>
+        <item>颜色</item>
+        <item>样式</item>
+        <item>翻转发缝</item>
+        <item>大小</item>
+        <item>纵向拉伸</item>
+        <item>旋转</item>
+        <item>间距</item>
+        <item>纵向位置</item>
+        <item>横向位置</item>
+    </string-array>
+    <string name="game_played">游玩时长</string>
+    <string name="settings_ui_haptics">界面触感反馈</string>
+    <string name="prepare_queue">准备队列</string>
+    <string name="prepare_name_queued">已将 %1$s 加入准备队列</string>
+    <string name="prepare_cancel_queued_name">要将 %1$s 从准备队列中移除吗？</string>
+    <string name="game_fps_locker">帧计时（1.2.1）</string>
+    <string name="mods_build">使用模组构建</string>
+    <string name="mods_play">使用模组游玩</string>
+    <string name="mods_play_normal">游玩普通版本</string>
+    <string name="mods_build_first">请先使用所选模组重新构建，再开始游戏。</string>
+    <string name="mods_no_target">找不到与 %1$s 匹配的代码模块。请检查模块名称和构建 ID。</string>
+    <string name="mods_imported">已导入 %1$s（%2$d 个文件）。请选择“使用模组构建”以应用代码更改。</string>
+    <string name="mods_busy">游戏或构建正在运行。请在结束后重试。</string>
+    <string name="mods_need_pack">请先准备普通游戏包。</string>
+    <string name="companion_title">辅助屏幕</string>
+    <string name="companion_import">导入辅助屏幕包…</string>
+    <string name="companion_package">%1$s · %2$s\n游戏 ID %3$s</string>
+    <string name="companion_current">已安装版本：%1$s</string>
+    <string name="companion_trust">此包包含原生代码，运行时拥有与应用相同的文件访问权限。请仅在信任其来源时安装。</string>
+    <string name="companion_newer">此辅助屏幕需要更新版本的应用。</string>
+    <string name="companion_invalid">无法安装辅助屏幕包。请检查包文件和可用存储空间。</string>
 </resources>

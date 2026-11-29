@@ -1,6 +1,6 @@
 # Cheats
 
-Banana Native can apply cheat files in the Atmosphère format to a running game. Cheats are **experimental** and **off by default**. Two games ship with a cheat file of their own: Ocarina of Time (`0400486024DEC000`) and Fire Emblem: Fortune's Weave (`04007EF01F8AE000`). Both files were written from reading the game's code and had **not been tried in play** at the time of writing; each cheat lists what is known.
+The app can apply cheat files in the Atmosphère format to any running game. Cheats are **experimental** and **off by default**. For any game you can import cheat files yourself ([The files](#the-files)). Two games also ship with a cheat file of their own: Ocarina of Time (`0400486024DEC000`) and Fire Emblem: Fortune's Weave (`04007EF01F8AE000`). Both files were written from reading the game's code and had **not been tried in play** at the time of writing; each cheat lists what is known.
 
 <!-- TODO screenshot: game page, Game tab, Cheats switch and Cheat files row -->
 
@@ -10,7 +10,7 @@ Banana Native can apply cheat files in the Atmosphère format to a running game.
 2. Turn on **Cheats**. The row says "Cheat list in the in-game panel (General). Cheated values are stored when the game saves."
 3. Start the game. Open the in-game panel (see [The in-game panel](Side-Panel-In-Game)), tab **General**: the cheats are listed under a **Cheats** heading, grouped by section, one switch each. Each switch is live.
 
-With **Cheats** off, nothing is passed to the game and the panel shows no cheat list. A game without a cheat file has no Cheats row.
+With **Cheats** off, nothing is passed to the game and the panel shows no cheat list. Every game has the **Cheats** switch and the **Cheat files** row; a game with no file of its own lists only the files you import ("None" until you import one).
 
 **Warning:** a cheated value is written into the game's memory, and the game stores it when it saves. A cheat turned off leaves the last value in place, and the game's next save keeps it. If you care about a save, keep a copy ([Saves and storage](Saves-and-Storage)).
 

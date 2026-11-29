@@ -278,6 +278,12 @@ audio-device: $(B)/t_audio_device
 run: audio-device
 $(B)/t_audio_spsc_tsan: t_audio_spsc.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -O1 -fsanitize=thread -Wno-unused-function -I.. $(GINC) -o $@ t_audio_spsc.c ../hle_bigstack.c -framework AudioToolbox
+run: fpslocker-plan
+.PHONY: fpslocker-plan
+fpslocker-plan: $(B)/t_fpslocker_plan
+	$(B)/t_fpslocker_plan
+$(B)/t_fpslocker_plan: t_fpslocker_plan.c ../fpslocker_plan.h ../../third_party/macnativegames/fpslocker_rows.h | $(B)
+	$(CLANG) -O1 -g -o $@ $<
 run: $(B)/t_fpslock
 $(B)/t_fpslock: t_fpslock.c ../hle_fpslock.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wno-unused-function $(GINC) -o $@ t_fpslock.c
@@ -764,3 +770,9 @@ $(B)/t_android_pkp_ui43: t_android_pkp_ui43.c ../android/pkp_ui43.c ../android/p
 
 $(B)/t_oodle_stream: t_oodle_stream.c ../oodle_stream.h | $(B)
 	$(CLANG) -Wall -Wextra -o $@ $<
+
+.PHONY: companion
+companion: $(B)/t_companion
+	$(B)/t_companion
+$(B)/t_companion: t_companion.c ../companion.c ../companion.h ../companion_services.h ../companion_image.h $(wildcard ../../third_party/*/aw_companion.h) $(GAME_H) | $(B)
+	$(CLANG) -O1 -Wall -Werror -DCOMPANION_UNIT_TEST -I.. $(GINC) -I$(dir $(wildcard ../../third_party/*/aw_companion.h)) -o $@ $<

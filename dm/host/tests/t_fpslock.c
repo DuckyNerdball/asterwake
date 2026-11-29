@@ -412,5 +412,25 @@ int main(void) {
         if (!p) { check(i); _exit(0); }
         int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     }
+    uint32_t rate = 30, period = 33333;
+    atomic_store(&g_target, 60);
+    atomic_store(&g_fps_limit, 0);
+    dm_fpslocker_rate_start(&rate, &period);
+    rate_pair_tick();
+    assert(rate == 60 && period == 16667);
+    atomic_store(&g_target, 30);
+    rate_pair_tick();
+    assert(rate == 30 && period == 33333);
+    period = 1;
+    atomic_store(&g_target, 60);
+    rate_pair_tick();
+    assert(rate == 30 && period == 1);
+    uint64_t clock_pair;
+    assert(dm_fpslocker_interval(2) == 2);
+    dm_fpslocker_start(&clock_pair, 1);
+    float pair[2];
+    memcpy(pair, &clock_pair, sizeof pair);
+    assert(pair[0] == 1.0f && pair[1] == 1.0f / 60.0f);
+    assert(dm_fpslocker_interval(2) == 1);
     puts("Frame limits: integer/float FPS, milliseconds, vsync copies, floors behind pointers and under the controller's maximum, caps set while running, build gates and overrides, sead's controller at the measured rate (on and off live), the engine's draw-every-other-step flag in an NRO, framework step counts, Unreal's fixed frame rate, Unity's frame rate and Monolith's interval found in any build passed");
 }

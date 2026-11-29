@@ -25,6 +25,8 @@
     <string name="cheats_off">لا يوجد غشّ</string>
     <string name="cheats_files_title">ملفات الغشّ</string>
     <string name="cheats_files_note">ملف اللعبة نفسها، وملفات بصيغة Atmosphère تستوردها لإصدار هذه اللعبة</string>
+    <string name="cheats_files_note_import">ملفات غش بصيغة Atmosphère (.txt) تستوردها لإصدار هذه اللعبة</string>
+    <string name="cheats_imported_count">تم استيراد %1$d</string>
     <string name="cheats_shipped">%1$s (مرفق مع التطبيق)</string>
     <string name="cheats_shipped_missing">ملف اللعبة نفسها: أعد التجهيز لإضافته إلى حزمة هذه اللعبة</string>
     <string name="cheats_import_file">استيراد ملف غشّ…</string>
@@ -178,6 +180,23 @@
     <string name="settings_needs_no_game">لا يحتاج إلى لعبة</string>
     <string name="settings_on_the_controller_or_the">على ذراع التحكم، أو على الهاتف بدونها</string>
     <string name="settings_overlay">الطبقة العلوية</string>
+    <string name="settings_lower_screen">الشاشة السفلية</string>
+    <string-array name="arr_lower_screen">
+        <item>الإحصاءات</item>
+        <item>الغلاف</item>
+        <item>@string/game_off</item>
+    </string-array>
+    <string name="lower_screen_waiting">في انتظار الإطارات…</string>
+    <string name="lower_screen_stale">بيانات الإطارات غير متاحة</string>
+    <string name="lower_screen_rates">اللعبة: %1$.1f fps · المعروض: %2$.1f fps</string>
+    <string name="lower_screen_times">زمن الإطار: %1$s · GPU: %2$s</string>
+    <string name="lower_screen_ms">%1$.1f مللي ثانية</string>
+    <string name="lower_screen_graph">زمن الإطار · آخر 60 ثانية · خط عند 33 مللي ثانية</string>
+    <string name="lower_screen_device">SoC: %1$s · استخدام اللعبة للـ CPU: %2$s · البطارية: %3$s</string>
+    <string name="lower_screen_celsius">%1$d °C</string>
+    <string name="lower_screen_cpu_cap">حد تردد CPU: %1$s</string>
+    <string name="lower_screen_driver">تعريف GPU: %1$s</string>
+    <string name="lower_screen_unknown">—</string>
     <string name="settings_picture_from_the_release_notes">صورة من ملاحظات الإصدار</string>
     <string name="settings_update_channel">قناة التحديث</string>
     <string name="settings_channel_stable">Stable</string>
@@ -1443,7 +1462,7 @@
     <string name="game_mods_none">لا شيء</string>
     <string name="game_mods_on_of">%1$d من %2$d مفعّل</string>
     <string name="game_mods_on">مفعّل</string>
-    <string name="game_mods_note">ملفات بديلة توضع فوق بيانات اللعبة عند التشغيل التالي، مثل تعديل نصوص أو خامات أو ترجمة. لا يتغير تفريغ اللعبة. التعديل الذي يستبدل ملفات التظليل غير مدعوم بعد.</string>
+    <string name="game_mods_note">استورد التعديل كملف .zip. الملفات البديلة (romfs/)، مثل النصوص أو الخامات أو الترجمة، تُطبَّق عند التشغيل التالي. تعديلات الشيفرة (exefs/ أو رقع .ips في exefs_patches/) تُطبَّق بعد «إنشاء نسخة بالتعديلات». لا يتغير تفريغ اللعبة. التعديل الذي يستبدل ملفات التظليل غير مدعوم بعد.</string>
     <string name="game_mods_title">التعديلات · %1$s</string>
     <string name="game_mods_import">استيراد تعديل (.zip)…</string>
     <string name="game_mods_files">%1$d ملفات</string>
@@ -1487,7 +1506,7 @@
     <string name="pipelines_ready">اكتملت التهيئة · 100%</string>
     <string name="pipelines_incomplete">تهيئة المسارات غير مكتملة</string>
     <string name="pipelines_unsaved">المسارات جاهزة · تعذّر حفظ ذاكرة التخزين المؤقت</string>
-    <string name="boot_hold_title">جارٍ تجميع المظللات</string>
+    <string name="boot_hold_title">جارٍ تجميع خطوط المعالجة</string>
     <string name="boot_hold_count">%1$s من %2$s</string>
     <string name="boot_hold_left_unknown">جارٍ حساب الوقت المتبقي</string>
     <string name="boot_hold_left_soon">على وشك الانتهاء</string>
@@ -1507,4 +1526,84 @@
     <string name="home_decrypting_nsp">جارٍ فك تشفير %1$s</string>
     <string name="home_decrypted_progress">تمت كتابة %1$s غيبيبايت</string>
     <string name="home_decrypt_failed">تعذّر فك تشفير ملف NSP هذا. %1$s</string>
+    <string name="home_import_keys_file">استيراد prod.keys أو title.keys</string>
+    <string name="home_pick_base_dump">اختيار ملف اللعبة الأساسي</string>
+    <string name="home_update_needs_base">هذا الملف تحديث للعبة %1$s. اختر ملف اللعبة الأساسي: يدمج التطبيق الملفين في ملف NUP واحد، ثم تُجهَّز اللعبة من جديد. تبقى ملفات الحفظ.</string>
+    <string name="home_key_file_failed">تعذّر استيراد ملف المفاتيح. %1$s</string>
+    <string name="home_key_file_saved">تم استيراد ملف المفاتيح.</string>
+    <string name="home_pick_dump_archive">اختر ملف اللعبة بصيغة NUP أو NSP أو XCI أو NSZ أو XCZ. يصلح ملف التحديث أيضًا: سيطلب التطبيق بعدها ملف اللعبة الأساسي.</string>
+    <string name="home_importing_dump">جارٍ استيراد %1$s</string>
+    <string name="home_dump_failed">تعذّر استيراد ملف اللعبة. %1$s</string>
+
+    <string name="picture_crop_hint">اسحب للتحريك وقرّب أو باعد بإصبعين للتكبير أو التصغير. استخدم أزرار الاتجاهات للتحريك وL1 أو R1 للتكبير أو التصغير.</string>
+    <string name="user_picker_current">%1$s · الحالي</string>
+    <string name="mii_title">شخصيات Mii</string>
+    <string name="mii_new">إنشاء شخصية Mii</string>
+    <string name="mii_default_name">Mii</string>
+    <string name="mii_import">استيراد شخصيات Mii</string>
+    <string name="mii_importing">جارٍ قراءة الملف…</string>
+    <string name="mii_import_hint">اختر قاعدة بيانات Mii من محاكي آخر أو ملف ZIP يحتوي عليها.</string>
+    <string name="mii_empty">لا توجد شخصيات Mii بعد.</string>
+    <string name="mii_edit">تعديل شخصية Mii</string>
+    <string name="mii_duplicate">نسخ شخصية Mii</string>
+    <string name="mii_remove_question">هل تريد حذف %1$s؟</string>
+    <string name="mii_save">حفظ</string>
+    <string name="mii_file_error">تعذّرت قراءة شخصيات Mii أو حفظها.</string>
+    <string name="mii_full">قاعدة بيانات Mii ممتلئة.</string>
+    <string name="mii_import_error">تعذّرت قراءة قاعدة بيانات Mii من هذا الملف.</string>
+    <string name="mii_import_result">عدد شخصيات Mii المضافة: %1$d</string>
+    <string name="mii_name_required">أدخل اسمًا لشخصية Mii.</string>
+    <string name="mii_field">%1$s · %2$s</string>
+    <string name="mii_field_value">%1$s · %2$d</string>
+    <string-array name="mii_parts">
+        <item>الجنس</item>
+        <item>اللون المفضل</item>
+        <item>الطول</item>
+        <item>البنية</item>
+        <item>الوجه</item>
+        <item>التجاعيد</item>
+        <item>المكياج</item>
+        <item>الشعر</item>
+        <item>العينان</item>
+        <item>الحاجبان</item>
+        <item>الأنف</item>
+        <item>الفم</item>
+        <item>اللحية</item>
+        <item>الشارب</item>
+        <item>النظارة</item>
+        <item>الشامة</item>
+    </string-array>
+    <string-array name="mii_properties">
+        <item>الشكل</item>
+        <item>اللون</item>
+        <item>النمط</item>
+        <item>عكس فرق الشعر</item>
+        <item>الحجم</item>
+        <item>التمدد الرأسي</item>
+        <item>الدوران</item>
+        <item>التباعد</item>
+        <item>الموضع الرأسي</item>
+        <item>الموضع الأفقي</item>
+    </string-array>
+    <string name="game_played">وقت اللعب</string>
+    <string name="settings_ui_haptics">الاستجابة اللمسية للواجهة</string>
+    <string name="prepare_queue">قائمة انتظار التحضير</string>
+    <string name="prepare_name_queued">تمت إضافة %1$s إلى قائمة انتظار التحضير</string>
+    <string name="prepare_cancel_queued_name">هل تريد إزالة %1$s من قائمة انتظار التحضير؟</string>
+    <string name="game_fps_locker">توقيت الإطارات (1.2.1)</string>
+    <string name="mods_build">إنشاء نسخة بالتعديلات</string>
+    <string name="mods_play">اللعب بالتعديلات</string>
+    <string name="mods_play_normal">لعب النسخة العادية</string>
+    <string name="mods_build_first">أعد إنشاء النسخة بالتعديلات المحددة قبل اللعب.</string>
+    <string name="mods_no_target">لا توجد وحدة برمجية مطابقة لـ %1$s. تحقّق من اسم الوحدة ومعرّف الإصدار.</string>
+    <string name="mods_imported">تم استيراد %1$s (عدد الملفات: %2$d). اختر «إنشاء نسخة بالتعديلات» لتطبيق تغييرات الشيفرة.</string>
+    <string name="mods_busy">هناك لعبة أو عملية إنشاء قيد التشغيل. حاول مجددًا بعد انتهائها.</string>
+    <string name="mods_need_pack">حضّر حزمة اللعبة العادية أولًا.</string>
+    <string name="companion_title">الشاشة المرافقة</string>
+    <string name="companion_import">استيراد حزمة مرافقة…</string>
+    <string name="companion_package">%1$s · %2$s\nمعرّف اللعبة %3$s</string>
+    <string name="companion_current">الإصدار المثبّت: %1$s</string>
+    <string name="companion_trust">تحتوي هذه الحزمة على شيفرة أصلية تعمل بصلاحيات التطبيق للوصول إلى الملفات. لا تثبّتها إلا إذا كنت تثق بمصدرها.</string>
+    <string name="companion_newer">تتطلب هذه الشاشة المرافقة إصدارًا أحدث من التطبيق.</string>
+    <string name="companion_invalid">تعذّر تثبيت الحزمة المرافقة. تحقّق من الحزمة ومساحة التخزين المتاحة.</string>
 </resources>

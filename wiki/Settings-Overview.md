@@ -47,9 +47,11 @@ Which games recommend what is on each game's page in [Games](Games).
 | Updates | **Back up saves before updating** | on (default): before an in-app update installs, every changed save is copied to `save-backups/<title ID>/` next to your games, outside the app's storage; see [Updates](Updates#back-up-saves-before-updating) |
 | Updates | **Asterwake on GitHub** | opens Asterwake's project page (releases, news and how to install) in the browser; the same button is in Home's header, left of Settings |
 | Appearance | **Language** (the app's own language: Spanish, Turkish, Chinese (Simplified and Traditional), French, Arabic, Polish, Korean, Ukrainian, German, Italian; machine translated, not yet reviewed; "System default" follows the phone), **Theme** (light, dark or the phone's), **Background**, **Home layout** (sideways tiles, a grid with names, or a list), **UI sounds**, **My sound** | the launcher's look: bananas, your own picture, a tick when the focus moves |
+| Appearance | **UI haptics** | on (default): a short buzz when you move between or press the app's own buttons; off: no buzz in the menus. Games' rumble is set apart under Controls |
 | Display | **Overlay** | the text over the game: [Settings: Performance](Settings-Performance#overlay) |
 | Display | **Show startup log** | on: the boot log shows over the black screen until the game draws its first frame; off: one "starting" line instead. Crashes still show either way, and the log is always saved ([Troubleshooting](Troubleshooting)). Default off |
 | Display | **Debug logs** | on: every log group is written to the game's log (`DM_LOG=all`), as test runs do. Heavier: for testing, not for play. Applies from the next game start. Default off |
+| Display | **Companion** (two-screen devices such as the AYN Thor) | the app carries the companions of 28 games and installs them itself (an imported package of the same or a newer version stays); **Import** adds another game's package (a `.dsmod.zip`): while that game runs, its lower screen shows the companion page, and touch there goes to the page while the controller stays with the game. A package with native code asks you to trust its source first. Games without a package keep the **Lower screen** choice |
 | Display | **Screen rotation** | [Settings: Controls](Settings-Controls) |
 | Controls | **On-screen controls**, **Show / hide button**, **Controller: in-game panel**, **Rumble**, **Xbox button label swap**, **Button mapping** | [Settings: Controls](Settings-Controls) |
 | Defaults for all games (closed group; tap to open; each game's page can override them) | **Resolution**, **Frame rate cap**, **Use fast cores**, **Upscaler**, **FSR sharpness**, **Dynamic resolution** | [Settings: Performance](Settings-Performance) |
@@ -57,7 +59,7 @@ Which games recommend what is on each game's page in [Games](Games).
 | System | **GPU driver** | [GPU drivers](GPU-Drivers) |
 | | **Time of day** | [Settings: Game](Settings-Game#time-of-day) |
 | | **Advanced** | every switch with a search box: [Settings: Advanced](Settings-Advanced) |
-| | **Users** (the round button with your letter at the top right of Home: **Player ID**, **Choose a picture**, **Use an icon instead**), **Folders**, **Storage**, **Keep the screen on while preparing** | [Saves and storage](Saves-and-Storage), [First start and Prepare](First-Start-and-Prepare) |
+| | **Users** (the round button with your letter at the top right of Home: **Player ID**, **Choose a picture**, **Use an icon instead**, **Miis**: a list where **Create Mii** adds one and **Import Miis** reads another emulator's Mii database or a ZIP holding it; games that ask for a Mii see these), **Folders**, **Storage**, **Keep the screen on while preparing** | [Saves and storage](Saves-and-Storage), [First start and Prepare](First-Start-and-Prepare) |
 | Help | **Readiness check**, **Graphics self-test**, **Share log**, **Tester settings** | [Troubleshooting](Troubleshooting) |
 | About | build tag, the games this build includes | the list tells you whether your game is in this app |
 

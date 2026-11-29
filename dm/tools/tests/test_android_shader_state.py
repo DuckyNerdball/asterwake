@@ -68,6 +68,8 @@ class Wiring(unittest.TestCase):
         never starts a whole Prepare or a large delta, nor a job the player paused"""
         od = read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java'); ma = read(MAIN / 'MainActivity.java'); pack = read(MAIN / 'Pack.java')
         checked = od[od.index('void checked(Found f'):od.index('void askPrepare(')]
+        self.assertIn('(again || r.buildKey != null) && !Boolean.TRUE.equals(f.code)', checked,
+                      'adopting an imported build requires a current rewrite even on the first Prepare')
         self.assertIn('ShaderState.need(onLayer, older, code, shaders)', checked)
         self.assertNotIn('Pack.libraryOf(pd) == null) {', checked, 'the old rule: code only only for a covered pack with no library')
         self.assertIn('if (start) { adopt(r, pd, true, false); return; }', checked)

@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <limits.h>
 #include "hle.h"
+#include "fpslocker_plan.h"
 #if PLAT_ANDROID
 #include "android/fiber_entry.h"
 #endif
@@ -904,6 +905,48 @@ static void pac_patch_text(module_t *m) {
 #endif
 }
 
+static enum fpslocker_method fpslocker_select(module_t *m, int report) {
+    if (!PLAT_ANDROID || m->nro || strcmp(m->name, "main")) return 0;
+    const char *on = getenv("DM_FPSLOCKER"), *owned = getenv("DM_FPSLOCKER_OWNED");
+    if (!on || strcmp(on, "1") || (owned && !strcmp(owned, "1"))) return 0;
+    if (m->native_fps_blocked) {
+        if (report) LOG("[RED] FPS locker: Prepare marked timing corrections incomplete for main %s", m->build_id);
+        return LOCKER_OFF;
+    }
+    enum fpslocker_method method = fpslocker_matches(m->build_id, getenv("DM_FPSLOCKER_PLAN"));
+    if (!method && report) LOG("[RED] FPS locker: no matching plan for main build %s", m->build_id);
+    return method;
+}
+static void fpslocker_install(module_t *m, enum fpslocker_method method) {
+    if (!method) return;
+    if (method == LOCKER_RATE_PAIR) {
+        // The Hundred Line 1.2.1 starts with 60 in the image. Its startup
+        // selects 30 and sets the microsecond period before the first present.
+        const unsigned rate = 0xc97ce4, period = 0xc97d18;
+        uint64_t data_end = m->patch_off < 0 ? m->file_image_len : (uint64_t)m->patch_off;
+        if (rate < m->data_off || period + 4 > data_end || period + 4 > m->size ||
+            *(uint32_t *)(m->base + rate) != 60) {
+            LOG("[RED] FPS locker: main %s has unexpected rate data; plan skipped", m->build_id);
+            return;
+        }
+        dm_fpslocker_rate_start((uint32_t *)(m->base + rate), (uint32_t *)(m->base + period));
+        return;
+    }
+    uint8_t *page = m->base + m->size;
+    unsigned offset;
+    size_t len = m->text_end < m->size ? m->text_end : m->size;
+    const char *err = fpslocker_patch(m->base, len, (uintptr_t)page, &offset);
+    if (err) {
+        LOG("[RED] FPS locker: main %s +%#x: %s; plan skipped", m->build_id, offset, err);
+        return;
+    }
+    plat_icache_invalidate(m->base + clock_words[0].offset,
+                          clock_words[sizeof clock_words / sizeof clock_words[0] - 1].offset + 4 - clock_words[0].offset);
+    const char *interval = getenv("DM_FPSLOCKER_INTERVAL");
+    dm_fpslocker_start(page, !interval || !strcmp(interval, "1"));
+    LOG("FPS locker: applied measured frame clock for main %s", m->build_id);
+}
+
 // The module arena (Android): modules back to back in load order, as Horizon's loader places them (main, subsdk*, sdk adjacent, each after the last), so a game that
 // reads a little past its own module gets the next one's bytes without a fault. The Legend of Zelda: Link's Awakening builds its main camera actor with actor profile
 // 0xFFFF and indexes the profile table with it unchecked (main+0x1c180): the byte read, main+0x214c889, lies in subsdk0 on the console, and on the Mac too, where
@@ -914,7 +957,7 @@ static uint8_t *g_arena, *g_arena_cur, *g_arena_end;
 static size_t module_span(module_t *m, const char *dir) {   // what map_image maps for m, before it runs
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     struct stat st; if (stat(path, &st)) die("stat %s", path);
-    return m->patch_off < 0 ? (size_t)-m->patch_off + m->image_size : ((size_t)st.st_size + 0x3FFF) & ~(size_t)0x3FFF;
+    return (fpslocker_select(m, 0) == LOCKER_CLOCK ? 0x4000 : 0) + (m->patch_off < 0 ? (size_t)-m->patch_off + m->image_size : ((size_t)st.st_size + 0x3FFF) & ~(size_t)0x3FFF);
 }
 static void arena_reserve(module_t *mods, int n, const char **mdir) {
     const char *e = getenv("DM_MODULE_ARENA"); if (e && !strcmp(e, "0")) return;
@@ -940,6 +983,8 @@ static uint8_t *module_mmap(const char *name, size_t len, int nro) {   // the ne
 static void map_image(module_t *m, const char *dir) {
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     size_t sz; uint8_t *raw = slurp(path, &sz);
+    enum fpslocker_method locker = fpslocker_select(m, 1);
+    size_t extra = locker == LOCKER_CLOCK ? 0x4000 : 0;
     if (m->patch_off < 0) {
         // Patch area before the base: file = the first part of the image (text + ro + data) + patch area; bss and the key page are anonymous zero pages. The gap from the patch area's end to the base is left inaccessible (PROT_NONE)
         // With a back patch area (patch_nso.py TWO) the file ends with it, BACK_LEN bytes, copied to BACK_OFF in the image
@@ -947,11 +992,11 @@ static void map_image(module_t *m, const char *dir) {
         if (sz < fl + bl) die("%s is shorter than FILE_IMAGE_LEN %#llx + BACK_LEN %#llx", path, (unsigned long long)fl, (unsigned long long)bl);
         m->size = m->image_size; m->patch_len = (sz - bl - fl + 0x3FFF) & ~0x3FFFull;
         if (m->patch_len > pre) die("%s patch area of %#llx bytes does not fit in the %#llx before the base", path, (unsigned long long)m->patch_len, (unsigned long long)pre);
-        uint8_t *a = module_mmap(m->name, pre + m->size, m->nro);   // the module arena (see above)
+        uint8_t *a = module_mmap(m->name, pre + m->size + extra, m->nro);   // the module arena (see above)
         if (a == MAP_FAILED) die("%s mmap %#llx", m->name, (unsigned long long)(pre + m->size));
         m->base = a + pre;
         memcpy(m->base, raw, fl); memcpy(a, raw + fl, sz - bl - fl); if (bl) memcpy(m->base + m->back_off, raw + sz - bl, bl);
-        free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
+        free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);
         uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
         if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
@@ -960,9 +1005,9 @@ static void map_image(module_t *m, const char *dir) {
         return;
     }
     m->size = (sz + 0x3FFF) & ~0x3FFFull;
-    m->base = module_mmap(m->name, m->size, m->nro);   // the module arena (see above)
+    m->base = module_mmap(m->name, m->size + extra, m->nro);   // the module arena (see above)
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
-    memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
+    memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
     uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
     if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
     uint64_t po = m->patch_off & ~0x3FFFull;

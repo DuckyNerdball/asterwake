@@ -25,6 +25,8 @@
     <string name="cheats_off">Nessun cheat</string>
     <string name="cheats_files_title">File dei cheat</string>
     <string name="cheats_files_note">Il file del gioco stesso e i file in formato Atmosphère che importi per la versione di questo gioco</string>
+    <string name="cheats_files_note_import">I file di trucchi in formato Atmosphère (.txt) che importi per la versione di questo gioco</string>
+    <string name="cheats_imported_count">%1$d importati</string>
     <string name="cheats_shipped">%1$s (incluso nell\'app)</string>
     <string name="cheats_shipped_missing">Il file del gioco stesso: esegui di nuovo Prepara per aggiungerlo al pacchetto di questo gioco</string>
     <string name="cheats_import_file">Importa file dei cheat…</string>
@@ -178,6 +180,23 @@
     <string name="settings_needs_no_game">Non richiede un gioco</string>
     <string name="settings_on_the_controller_or_the">Sul controller, o sul telefono senza</string>
     <string name="settings_overlay">Overlay</string>
+    <string name="settings_lower_screen">Schermo inferiore</string>
+    <string-array name="arr_lower_screen">
+        <item>Statistiche</item>
+        <item>Copertina</item>
+        <item>@string/game_off</item>
+    </string-array>
+    <string name="lower_screen_waiting">In attesa dei fotogrammi…</string>
+    <string name="lower_screen_stale">Dati sui fotogrammi non disponibili</string>
+    <string name="lower_screen_rates">Gioco: %1$.1f fps · A schermo: %2$.1f fps</string>
+    <string name="lower_screen_times">Tempo per fotogramma: %1$s · GPU: %2$s</string>
+    <string name="lower_screen_ms">%1$.1f ms</string>
+    <string name="lower_screen_graph">Tempo per fotogramma · Ultimi 60 s · Linea a 33 ms</string>
+    <string name="lower_screen_device">SoC: %1$s · Uso della CPU da parte del gioco: %2$s · Batteria: %3$s</string>
+    <string name="lower_screen_celsius">%1$d °C</string>
+    <string name="lower_screen_cpu_cap">Limite di frequenza della CPU: %1$s</string>
+    <string name="lower_screen_driver">Driver GPU: %1$s</string>
+    <string name="lower_screen_unknown">—</string>
     <string name="settings_picture_from_the_release_notes">Immagine dalle note di rilascio</string>
     <string name="settings_update_channel">Canale aggiornamenti</string>
     <string name="settings_channel_stable">Stable</string>
@@ -1419,7 +1438,7 @@
     <string name="game_mods_none">Nessuna</string>
     <string name="game_mods_on_of">%1$d di %2$d attive</string>
     <string name="game_mods_on">Attiva</string>
-    <string name="game_mods_note">File sostitutivi sovrapposti ai dati del gioco al prossimo avvio, come una mod di testo o di texture o una traduzione. Il dump del gioco non viene modificato. Una mod che sostituisce file di shader non è ancora supportata.</string>
+    <string name="game_mods_note">Importa una mod come .zip. I file sostitutivi (romfs/), come testo, texture o una traduzione, valgono dal prossimo avvio. Le mod di codice (exefs/ o patch .ips in exefs_patches/) valgono dopo «Compila con le mod». Il dump del gioco non viene modificato. Una mod che sostituisce file di shader non è ancora supportata.</string>
     <string name="game_mods_title">Mod · %1$s</string>
     <string name="game_mods_import">Importa mod (.zip)…</string>
     <string name="game_mods_files">%1$d file</string>
@@ -1463,7 +1482,7 @@
     <string name="pipelines_ready">Preriscaldamento completato · 100%</string>
     <string name="pipelines_incomplete">Preriscaldamento delle pipeline incompleto</string>
     <string name="pipelines_unsaved">Pipeline pronte · salvataggio della cache non riuscito</string>
-    <string name="boot_hold_title">Compilazione degli shader</string>
+    <string name="boot_hold_title">Compilazione delle pipeline</string>
     <string name="boot_hold_count">%1$s di %2$s</string>
     <string name="boot_hold_left_unknown">Calcolo del tempo rimanente</string>
     <string name="boot_hold_left_soon">Quasi fatto</string>
@@ -1483,4 +1502,84 @@
     <string name="home_decrypting_nsp">Decifratura di %1$s</string>
     <string name="home_decrypted_progress">%1$s GiB scritti</string>
     <string name="home_decrypt_failed">Impossibile decifrare questo file NSP. %1$s</string>
+    <string name="home_import_keys_file">Importa prod.keys o title.keys</string>
+    <string name="home_pick_base_dump">Seleziona il file del gioco base</string>
+    <string name="home_update_needs_base">Questo file è un aggiornamento di %1$s. Seleziona il file del gioco base: l’app unisce i due in un NUP, poi il gioco viene preparato di nuovo. I salvataggi restano.</string>
+    <string name="home_key_file_failed">Impossibile importare il file delle chiavi. %1$s</string>
+    <string name="home_key_file_saved">File delle chiavi importato.</string>
+    <string name="home_pick_dump_archive">Seleziona il file NUP, NSP, XCI, NSZ o XCZ del gioco. Va bene anche un file di aggiornamento: l’app chiede poi il gioco base.</string>
+    <string name="home_importing_dump">Importazione di %1$s</string>
+    <string name="home_dump_failed">Impossibile importare questo file di gioco. %1$s</string>
+
+    <string name="picture_crop_hint">Trascina per spostare e avvicina o allontana due dita per ridimensionare. Usa la croce direzionale per spostare e L1 o R1 per lo zoom.</string>
+    <string name="user_picker_current">%1$s · attuale</string>
+    <string name="mii_title">Mii</string>
+    <string name="mii_new">Crea Mii</string>
+    <string name="mii_default_name">Mii</string>
+    <string name="mii_import">Importa Mii</string>
+    <string name="mii_importing">Lettura del file…</string>
+    <string name="mii_import_hint">Scegli il database Mii di un altro emulatore o un file ZIP che lo contiene.</string>
+    <string name="mii_empty">Nessun Mii.</string>
+    <string name="mii_edit">Modifica Mii</string>
+    <string name="mii_duplicate">Duplica Mii</string>
+    <string name="mii_remove_question">Eliminare %1$s?</string>
+    <string name="mii_save">Salva</string>
+    <string name="mii_file_error">Impossibile leggere o salvare i tuoi Mii.</string>
+    <string name="mii_full">Il database Mii è pieno.</string>
+    <string name="mii_import_error">Impossibile leggere un database Mii da questo file.</string>
+    <string name="mii_import_result">Mii aggiunti: %1$d</string>
+    <string name="mii_name_required">Inserisci un nome per questo Mii.</string>
+    <string name="mii_field">%1$s · %2$s</string>
+    <string name="mii_field_value">%1$s · %2$d</string>
+    <string-array name="mii_parts">
+        <item>Genere</item>
+        <item>Colore preferito</item>
+        <item>Altezza</item>
+        <item>Corporatura</item>
+        <item>Viso</item>
+        <item>Rughe</item>
+        <item>Trucco</item>
+        <item>Capelli</item>
+        <item>Occhi</item>
+        <item>Sopracciglia</item>
+        <item>Naso</item>
+        <item>Bocca</item>
+        <item>Barba</item>
+        <item>Baffi</item>
+        <item>Occhiali</item>
+        <item>Neo</item>
+    </string-array>
+    <string-array name="mii_properties">
+        <item>Forma</item>
+        <item>Colore</item>
+        <item>Stile</item>
+        <item>Inverti la riga</item>
+        <item>Dimensione</item>
+        <item>Allungamento verticale</item>
+        <item>Rotazione</item>
+        <item>Distanza</item>
+        <item>Posizione verticale</item>
+        <item>Posizione orizzontale</item>
+    </string-array>
+    <string name="game_played">Tempo di gioco</string>
+    <string name="settings_ui_haptics">Feedback aptico dell’interfaccia</string>
+    <string name="prepare_queue">Coda di preparazione</string>
+    <string name="prepare_name_queued">%1$s è stato aggiunto alla coda di preparazione</string>
+    <string name="prepare_cancel_queued_name">Rimuovere %1$s dalla coda di preparazione?</string>
+    <string name="game_fps_locker">Clock dei fotogrammi (1.2.1)</string>
+    <string name="mods_build">Compila con le mod</string>
+    <string name="mods_play">Gioca con le mod</string>
+    <string name="mods_play_normal">Gioca alla versione normale</string>
+    <string name="mods_build_first">Ricompila con le mod selezionate prima di giocare.</string>
+    <string name="mods_no_target">Nessun modulo di codice corrisponde a %1$s. Controlla il nome del modulo e l’ID della build.</string>
+    <string name="mods_imported">%1$s importata (%2$d file). Scegli «Compila con le mod» per applicare le modifiche al codice.</string>
+    <string name="mods_busy">È in corso un gioco o una compilazione. Riprova al termine.</string>
+    <string name="mods_need_pack">Prepara prima il pacchetto normale del gioco.</string>
+    <string name="companion_title">Schermata complementare</string>
+    <string name="companion_import">Importa pacchetto complementare…</string>
+    <string name="companion_package">%1$s · %2$s\nID gioco %3$s</string>
+    <string name="companion_current">Versione installata: %1$s</string>
+    <string name="companion_trust">Questo pacchetto contiene codice nativo che può accedere ai file con i permessi dell’app. Installalo solo se ritieni affidabile la fonte.</string>
+    <string name="companion_newer">Questa schermata richiede una versione più recente dell’app.</string>
+    <string name="companion_invalid">Impossibile installare il pacchetto complementare. Controlla il pacchetto e lo spazio disponibile.</string>
 </resources>

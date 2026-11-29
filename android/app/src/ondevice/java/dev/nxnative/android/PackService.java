@@ -1,5 +1,8 @@
 package dev.nxnative.android;
 
+import android.app.ActivityManager;
+import android.app.Application;
+import android.app.ApplicationExitInfo;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -21,11 +24,16 @@ import android.os.PowerManager;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.util.AtomicFile;
 import android.util.Log;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
@@ -33,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -57,6 +66,8 @@ import java.util.regex.Pattern;
  */
 public final class PackService extends Service {
     static final String ACTION_START = "dev.nxnative.android.pack.START", ACTION_PAUSE = "dev.nxnative.android.pack.PAUSE";
+    static final String ACTION_RESUME_QUEUE = "dev.nxnative.android.pack.RESUME_QUEUE", ACTION_CANCEL_QUEUED = "dev.nxnative.android.pack.CANCEL_QUEUED";
+    static final String EXTRA_AUTOMATIC = "automatic";
     static final String ACTION_GPU_RECHECK = "dev.nxnative.android.pack.GPU_RECHECK", EXTRA_RECHECK_REPLY = "recheck_reply";
     /** Go on anyway: the heat pause is lifted (PackPolicy) until the job stops in this service; EXTRA_FROM says who asked */
     static final String ACTION_GO_ON = "dev.nxnative.android.pack.GO_ON";
@@ -151,6 +162,13 @@ public final class PackService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
+        String path = intent == null ? null : intent.getStringExtra(EXTRA_JOB);
+        if (ACTION_CANCEL_QUEUED.equals(action)) {
+            List<String> waiting = queued(this);
+            if (waiting.remove(path)) storeQueue(waiting, active(this));
+            if (worker == null) stopSelf(startId);
+            return worker == null ? START_NOT_STICKY : restartWithQueue();
+        }
         if (ACTION_GO_ON.equals(action)) {
             String from = intent.getStringExtra(EXTRA_FROM);
             boolean running = worker != null && worker.isAlive();
@@ -160,13 +178,13 @@ public final class PackService extends Service {
                 policy();
             }
             else if (worker == null) stopSelf(startId);
-            return restartMode();
+            return restartWithQueue();
         }
         if (ACTION_PAUSE.equals(action)) {
             String from = intent.getStringExtra(EXTRA_FROM);
             boolean running = worker != null && worker.isAlive();
             logPause(job, (from != null ? from : "an intent without \"from\"") + (running ? "" : ", nothing running"));
-            if (running) {
+            if (running && (path == null || job.file.getPath().equals(path))) {
                 requestStop("user");
                 if (job != null && job.gpuPhase()) {
                     job.pauseGpuByUser();
@@ -185,31 +203,49 @@ public final class PackService extends Service {
                 stopSelf(startId);
                 return START_NOT_STICKY;
             }
-            return restartMode();
+            return restartWithQueue();
         }
-        String path = intent == null ? null : intent.getStringExtra(EXTRA_JOB);
-        File f = path != null ? new File(path) : Job.remembered(this);
-        Job j = null;
-        try {
-            if (f != null) j = Job.read(f);
-        } catch (IOException e) {
-            Log.w(TAG, "job: " + e.getMessage());
+        boolean manual = ACTION_START.equals(action) && !intent.getBooleanExtra(EXTRA_AUTOMATIC, false);
+        String remembered = active(this);
+        List<String> waiting = queued(this);
+        if (manual && path != null && (worker != null || !waiting.isEmpty() && !path.equals(remembered))) {
+            if ((worker == null || !job.file.getPath().equals(path)) && !waiting.contains(path)) {
+                Job queued = readJob(path);
+                if (queued != null) {
+                    waiting.add(path);
+                    if (storeQueue(waiting, active(this)) && worker != null)
+                        android.widget.Toast.makeText(this, Tx.s(R.string.prepare_name_queued, queued.name()), android.widget.Toast.LENGTH_SHORT).show();
+                }
+            }
+            path = null;
         }
+        if (worker != null) {
+            if (ACTION_GPU_RECHECK.equals(action)) {
+                android.os.ResultReceiver reply = recheckReply(intent);
+                if (reply != null) reply.send(0, null);
+            }
+            startForeground(job);
+            return restartWithQueue();
+        }
+        boolean resumeQueue = ACTION_RESUME_QUEUE.equals(action);
+        boolean recovering = intent == null || resumeQueue;
+        boolean fromQueue = resumeQueue || manual && path == null;
+        File f = path != null ? new File(path) : recovering && remembered != null ? new File(remembered)
+                : intent == null ? Job.remembered(this) : null;
+        Job j = f == null ? null : readJob(f.getPath());
+        long previousSave = j == null ? 0 : j.updated();
         // Before anything decides on apkChanged (go, the GPU recheck's eligibility, work()'s "translating them again"): a finished job whose shaders are of an older Vulkan
         // chain, in a pack whose library was kept for this one (a known transition or a sampled keep), is settled by that library; whatever the start was for goes on
-        if (j != null && worker == null) settleKept(j);
+        if (j != null) settleKept(j);
         boolean receiptOnly = ACTION_GPU_RECHECK.equals(action);
-        android.os.ResultReceiver reply = null;
-        if (receiptOnly) reply = android.os.Build.VERSION.SDK_INT >= 33 ? intent.getParcelableExtra(EXTRA_RECHECK_REPLY, android.os.ResultReceiver.class)
-                : (android.os.ResultReceiver) intent.getParcelableExtra(EXTRA_RECHECK_REPLY);
+        android.os.ResultReceiver reply = receiptOnly ? recheckReply(intent) : null;
         // A queued home tile can be stale by the time the service receives it.
-        boolean go = receiptOnly ? acceptGpuRecheck(j) : j != null && (intent == null ? ("running".equals(j.state()) || "paused".equals(j.state()) && "play".equals(j.reason())) && !j.gpuUserPaused()
+        boolean go = receiptOnly ? acceptGpuRecheck(j) && waiting.isEmpty() : j != null && (recovering
+                ? recoverable(j, remembered != null)
                 : !"done".equals(j.state()) || j.apkChanged() || j.needsPublishedGpuPass(this));
-        if (reply != null && (!go || worker != null)) reply.send(0, null);
-        if (worker != null) {
-            startForeground(job);
-            return restartMode();
-        }
+        if (ACTION_START.equals(action) && !manual && !waiting.isEmpty()) go = false;
+        if (reply != null && !go) reply.send(0, null);
+        if (go && "running".equals(j.state())) reportPackExit(j, previousSave);
         // A full import originally started sticky can be killed just after publishing its pack.
         // Keep its GPU checkpoint for Home even if Android already scheduled that first restart.
         if (go && intent == null && j.gpuPhase() && !j.apkChanged() && Ondevice.gameRunning(this)) {
@@ -227,28 +263,110 @@ public final class PackService extends Service {
             }
         }
         if (!go) {
+            if (fromQueue || intent == null && !waiting.isEmpty()) {
+                if (j != null) Job.rememberCompleted(this, j);
+                if (startNext()) return restartWithQueue();
+            }
             // startForegroundService must be answered by startForeground even when there is nothing to do
             if (intent != null) startForeground(receiptOnly ? null : j);
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        job = j;
         if (!startForeground(receiptOnly ? null : j)) {
             // Android refused a foreground service here (a start from the background): the job stays as it is, the launcher's Resume starts it
             if (reply != null) reply.send(0, null);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        if (!receiptOnly) storeQueue(waiting, j.file.getPath());
+        prepareWorker(j, intent != null && !receiptOnly, receiptOnly, reply);
+        worker.start();
+        return restartWithQueue();
+    }
+
+    private android.os.ResultReceiver recheckReply(Intent intent) {
+        return android.os.Build.VERSION.SDK_INT >= 33 ? intent.getParcelableExtra(EXTRA_RECHECK_REPLY, android.os.ResultReceiver.class)
+                : (android.os.ResultReceiver) intent.getParcelableExtra(EXTRA_RECHECK_REPLY);
+    }
+
+    private static boolean recoverable(Job j, boolean remembered) {
+        return !j.gpuUserPaused() && ("running".equals(j.state()) || remembered && "pending".equals(j.state())
+                || "paused".equals(j.state()) && "play".equals(j.reason()));
+    }
+
+    private void prepareWorker(Job j, boolean userStart, boolean receiptOnly, android.os.ResultReceiver reply) {
+        job = j;
         stopReason = null;
         heatOverride = false;   // asked again for each run of the job
-        if (intent != null && !receiptOnly) { j.resumeGpuByUser(); j.endedAll(); }
+        if (userStart) { j.resumeGpuByUser(); j.endedAll(); }
         Job.remember(this, j.file);
         recheckReply = reply;
         gpuRecheckOnly = receiptOnly || j.gpuRecheck() && !j.apkChanged() && j.next() < 0;
         worker = new Thread(this::work, "nxpack-job");
-        worker.start();
-        return restartMode();
+    }
+
+    // The service's main thread is the only writer. Promote the next path and remove it from the waiting list in one commit.
+    private static android.content.SharedPreferences queuePrefs(Context c) { return Prefs.open(c, "prepare_queue"); }
+
+    static String active(Context c) { return queuePrefs(c).getString("active", null); }
+
+    static List<String> queued(Context c) {
+        List<String> paths = new ArrayList<>();
+        try {
+            org.json.JSONArray entries = new org.json.JSONArray(queuePrefs(c).getString("waiting", "[]"));
+            for (int i = 0; i < entries.length(); i++) paths.add(entries.getString(i));
+        } catch (org.json.JSONException e) {
+            Log.e(TAG, "Could not read Prepare queue", e);
+        }
+        return paths;
+    }
+
+    private boolean storeQueue(List<String> paths, String active) {
+        boolean saved = queuePrefs(this).edit().putString("waiting", new org.json.JSONArray(paths).toString()).putString("active", active).commit();
+        if (!saved) Log.e(TAG, "Could not save Prepare queue");
+        return saved;
+    }
+
+    private static Job readJob(String path) {
+        try {
+            return Job.read(new File(path));
+        } catch (IOException e) {
+            Log.w(TAG, "job: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private boolean startNext() {
+        List<String> waiting = queued(this);
+        while (!waiting.isEmpty()) {
+            Job next = readJob(waiting.remove(0));
+            if (next == null) continue;
+            settleKept(next);
+            if ("done".equals(next.state()) && !next.apkChanged() && !next.needsPublishedGpuPass(this)) continue;
+            if (!startForeground(next)) return false;
+            // A sticky restart must recognize this job even if the process dies before its worker starts.
+            next.resumeGpuByUser();
+            next.endedAll();
+            next.state("running", null, null);
+            try { next.save(); }
+            catch (IOException e) { Log.e(TAG, "Could not start queued Prepare", e); return false; }
+            if (!storeQueue(waiting, next.file.getPath())) return false;
+            prepareWorker(next, false, false, null);
+            policy();
+            worker.start();
+            publish(next, true);
+            return true;
+        }
+        storeQueue(waiting, null);
+        return false;
+    }
+
+    // A waiting queue keeps the service sticky between jobs, but never overrides restartMode's not-sticky rule for a GPU pass: a death while a game runs must not
+    // restart the packer (the panel's Resume starts the queue again then)
+    private int restartWithQueue() {
+        int mode = restartMode();
+        return mode == START_NOT_STICKY || queued(this).isEmpty() ? mode : START_STICKY;
     }
 
     /** Home resumes a published GPU pass from disk. A death while a game runs must not restart the packer. */
@@ -288,6 +406,62 @@ public final class PackService extends Service {
 
     /** A pause the user asked for, in logcat (nxpack) and in the current step's log (ondevice/logs/<step>.log): who asked and when */
     private void logPause(Job j, String from) { stepLog(j, "pause asked (from " + from + ")"); }
+
+    private static AtomicFile packProcessFile(Job j) {
+        return new AtomicFile(new File(j.dir(), "pack-process"));
+    }
+
+    private void recordPackProcess(Job j) {
+        AtomicFile file = packProcessFile(j);
+        FileOutputStream out = null;
+        try {
+            out = file.startWrite();
+            String record = System.currentTimeMillis() + " " + Process.myPid();
+            out.write(record.getBytes(StandardCharsets.US_ASCII));
+            file.finishWrite(out);
+        } catch (IOException e) {
+            file.failWrite(out);
+            Log.w(TAG, "record pack process", e);
+        }
+    }
+
+    private void reportPackExit(Job j, long previousSave) {
+        AtomicFile file = packProcessFile(j);
+        if (!file.getBaseFile().isFile()) return;
+        try {
+            String[] record = new String(file.readFully(), StandardCharsets.US_ASCII).split(" ", 2);
+            if (record.length != 2) return;
+            long started = Long.parseLong(record[0]);
+            int pid = Integer.parseInt(record[1]);
+            // The saved job must belong to the run that wrote this record.
+            if (started <= 0 || started < j.created() || started > previousSave || pid <= 0) return;
+            ActivityManager am = getSystemService(ActivityManager.class);
+            if (am == null) return;
+            String process = Application.getProcessName();
+            ApplicationExitInfo exit = null;
+            // A PID can be reused. Take its first matching exit after the job's last save.
+            for (ApplicationExitInfo e : am.getHistoricalProcessExitReasons(getPackageName(), pid, 0)) {
+                if (e.getPid() == pid && process.equals(e.getProcessName()) && e.getTimestamp() >= previousSave
+                        && (exit == null || e.getTimestamp() < exit.getTimestamp())) exit = e;
+            }
+            if (exit == null) {
+                stepLog(j, "the build was interrupted; Android has no matching exit record for pack process " + pid);
+                return;
+            }
+            String reason;
+            switch (exit.getReason()) {
+                case ApplicationExitInfo.REASON_CRASH_NATIVE: reason = "native crash"; break;
+                case ApplicationExitInfo.REASON_CRASH: reason = "Java crash"; break;
+                case ApplicationExitInfo.REASON_LOW_MEMORY: reason = "low memory"; break;
+                default: reason = "reason " + exit.getReason(); break;
+            }
+            String description = exit.getDescription();
+            stepLog(j, "pack process " + pid + " ended (" + reason + ", status " + exit.getStatus()
+                    + (description == null || description.isEmpty() ? "" : ", " + description) + ")");
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "read pack process exit", e);
+        }
+    }
 
     /** One line, with the time, in logcat (nxpack) and in the current step's log (ondevice/logs/<step>.log) */
     private void stepLog(Job j, String what) {
@@ -411,11 +585,13 @@ public final class PackService extends Service {
     }
 
     private void work() {
+        Thread self = Thread.currentThread();
         Job j = job;
         wake.acquire(7 * 3600_000L);
         boolean ownsPython = !gpuRecheckOnly;
         if (ownsPython) PackLock.beginJob();
         try {
+            recordPackProcess(j);
             // A job of a game this app version does not include (a job.json an APK with its profile made: the launcher remembers it across installs): its steps would
             // run with no profile in tools.zip and stop at an error no one can act on. One sentence instead, and no Retry (the card shows none for FIX_NONE)
             String missing = Profile.missing(j.titleId(), j.name());
@@ -472,6 +648,7 @@ public final class PackService extends Service {
                 j.endWithKeptLibrary();
             }
             ranNow.clear();
+            retriedRewrite = false;
             dropMissing(j, "before it goes on");
             j.state("running", null, null);
             save(j, true);
@@ -540,7 +717,7 @@ public final class PackService extends Service {
         } finally {
             if (ownsPython) PackLock.endJob();
             if (wake.isHeld()) wake.release();
-            main.post(this::finished);
+            main.post(() -> finished(self));
         }
     }
 
@@ -610,10 +787,21 @@ public final class PackService extends Service {
         return false;
     }
 
+    private void finished(Thread completed) {
+        if (worker != completed) return;
+        worker = null;
+        finished();
+    }
+
     private void finished() {
         Job j = job;
-        worker = null;
         publish(j, true);
+        if (!"timeout".equals(stopReason) && !queued(this).isEmpty()) {
+            if (j != null) Job.rememberCompleted(this, j);
+            if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
+            if (startNext()) return;
+        }
+        storeQueue(queued(this), null);
         stopForeground(recheckReply == null ? STOP_FOREGROUND_DETACH : STOP_FOREGROUND_REMOVE);
         if (j != null && recheckReply == null) nm.notify(NOTE, note(j));
         if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
@@ -625,17 +813,23 @@ public final class PackService extends Service {
         if (autoReason == null) return stopReason == null;
         if (wake.isHeld()) wake.release();
         String shown = null;
-        synchronized (lock) {
-            String r;
-            while ((r = autoReason) != null && stopReason == null) {
-                if (!r.equals(shown)) {   // the card and the notification: why, the readings, and whether Go on anyway applies
-                    shown = r;
-                    j.state("paused", r, null);
-                    j.reasonDetail(readings(), PackPolicy.canOverride(r, thermal));
-                    save(j, true);
+        boolean yield = "play".equals(autoReason);   // no tool runs while a game plays: its shader layer builds meanwhile (PackLock.yieldJob); the step loop's waitForLayer stops it after
+        if (yield) PackLock.yieldJob();
+        try {
+            synchronized (lock) {
+                String r;
+                while ((r = autoReason) != null && stopReason == null) {
+                    if (!r.equals(shown)) {   // the card and the notification: why, the readings, and whether Go on anyway applies
+                        shown = r;
+                        j.state("paused", r, null);
+                        j.reasonDetail(readings(), PackPolicy.canOverride(r, thermal));
+                        save(j, true);
+                    }
+                    lock.wait(30_000);
                 }
-                lock.wait(30_000);
             }
+        } finally {
+            if (yield) PackLock.reclaimJob();
         }
         if (stopReason != null) return false;
         wake.acquire(7 * 3600_000L);
@@ -695,7 +889,7 @@ public final class PackService extends Service {
         switch (s) {
             case "rewrite":
                 tool = "scripts/pack_android.py";
-                argv = new String[] {dump.getPath(), "--version", v, "--out", pack.getPath(), "--code-only", "-j", "1", "--in-process"};
+                argv = j.rewriteArgs();
                 break;
             case "split":
                 // only outputs a stopped run may have half written: the split writes them all at its end; what it kept is in Job.splitScan. The marker goes first
@@ -842,9 +1036,31 @@ public final class PackService extends Service {
         PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(PackPolicy.workers(CpuCores.shaderWorkers(), thermal)));
         // Tests: ondevice/env.txt, KEY=VALUE lines, overrides any of the above for the tools (e.g. DMSH_VK_XLATE_J=6 to compare the translator's threads)
         File envFile = new File(od, "env.txt");
+        int requestedSplitWorkers = 4;   // env.txt DM_SPLIT_WORKERS=1..4 caps the split's decode threads; DM_PREPARE_REUSE=0 builds without the Prepare cache (test comparisons)
+        String prepareReuse = "1";
+        String capturePath = null;
         if (envFile.isFile()) for (String l : Files.readAllLines(envFile.toPath(), StandardCharsets.UTF_8)) {
             int eq = l.indexOf('=');
-            if (eq > 0 && !l.startsWith("#")) { PackEngine.setenv(l.substring(0, eq).trim(), l.substring(eq + 1).trim()); Files.write(log.toPath(), ("[env.txt] " + l.trim() + "\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND); }
+            if (eq > 0 && !l.startsWith("#")) {
+                String key = l.substring(0, eq).trim(), value = l.substring(eq + 1).trim();
+                if (key.equals("DM_GLSLC_CAPTURE")) capturePath = value;
+                else if (key.equals("DM_SPLIT_WORKERS")) requestedSplitWorkers = Integer.parseInt(value);
+                else if (key.equals("DM_PREPARE_REUSE")) prepareReuse = value;
+                else PackEngine.setenv(key, value);
+                Files.write(log.toPath(), ("[env.txt] " + l.trim() + "\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
+            }
+        }
+        if (s.equals("split") && capturePath == null && !engine.simulated()) {
+            try {
+                List<String> captures = prepareGlslc(j, upRomfs);
+                if (captures != null) {
+                    List<String> args = new ArrayList<>(java.util.Arrays.asList(argv));
+                    args.add("");   // optional DLC roots precede the capture files
+                    args.addAll(captures);
+                    argv = args.toArray(new String[0]);
+                }
+            } catch (InterruptedException e) { return "interrupted"; }
+            catch (IOException e) { return e.getMessage(); }
         }
         PackEngine.setenv("DM_GAMES_DIR", generated ? profile.gamesDir.getPath() : "");
         PackEngine.setenv("DM_GAMES_FIRST", generated ? "1" : "");
@@ -855,12 +1071,35 @@ public final class PackService extends Service {
             PackEngine.setenv("DMSH_VK_REQUIRE_ALL", "1");
             PackEngine.setenv("DMSH_VK_DELTA_FROM", "");
         }
+        if (!j.codeOnly() && !engine.simulated()) {
+            File cache = new File(new File(getCacheDir(), "prepare"), splitScan.getName());
+            if (s.equals("split")) {
+                int count = 1;
+                if (requestedSplitWorkers > 1) {
+                    ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+                    getSystemService(ActivityManager.class).getMemoryInfo(memory);
+                    // Leave room for the serial archive reader and Android's low-memory reserve.
+                    long headroom = memory.availMem - memory.threshold - (2L << 30);
+                    if (!memory.lowMemory && headroom > 0)
+                        count = Math.min(Math.min(workers, Math.min(4, requestedSplitWorkers)), 1 + (int) (headroom / (512L << 20)));
+                }
+                if (count > 1 || prepareReuse.equals("1")) {
+                    argv = prepend(argv, String.valueOf(count), prepareReuse.equals("1") ? new File(cache, "split").getPath() : "", new File(tool).getName());
+                    tool = "dm/gfx/tools/prepare_split.py";
+                }
+            } else if (s.equals("shaders")) {
+                argv = prepend(argv, prepareReuse.equals("1") ? new File(cache, "shaders").getPath() : "", getApplicationInfo().sourceDir);
+                tool = "dm/gfx/tools/prepare_shaders.py";
+            } else if (s.equals("rewrite")) {
+                argv = prepend(argv, "--prepare-reuse", prepareReuse);
+            }
+        }
         if (s.equals("shaders")) j.shadersMissing(0, 0);   // the step's own count (Tail), not an earlier run's
         Tail tail = new Tail(j, s, log);
-        tail.start();
         int code;
         OodleService.Session session = s.equals("split") && !engine.simulated()
                 ? new OodleService.Session(this, j.titleId(), pack, profileDir) : null;
+        tail.start();
         inTool = true;
         try {
             decoder = session;
@@ -869,11 +1108,13 @@ public final class PackService extends Service {
                 PackEngine.setenv("DM_OODLE_SOCKET", session.socket);
             }
             if (autoReason != null || stopReason != null) return "interrupted";
+            if (s.equals("split")) PackEngine.setenv("DM_GLSLC_CAPTURE", capturePath == null ? "" : capturePath);
             code = engine.run(tool, argv, log.getPath());
         } finally {
             decoder = null;
             inTool = false;
             try {
+                if (s.equals("split")) PackEngine.setenv("DM_GLSLC_CAPTURE", "");
                 if (session != null) {
                     PackEngine.setenv("DM_OODLE_SOCKET", "");
                     session.finish();
@@ -882,6 +1123,12 @@ public final class PackService extends Service {
         }
         Log.i(TAG, s + ": exit " + code);
         if (code == PackEngine.INTERRUPTED) return "interrupted";
+        if (i == Job.PACK && (code == STALE_CODE || code == STALE_SURVEY) && !retriedRewrite) {
+            retriedRewrite = true;
+            j.retryRewrite(code == STALE_SURVEY);
+            save(j, true);
+            return "interrupted";
+        }
         if (code != 0) {
             if (generated && s.equals("split") && !splitSkipped(log).isEmpty()) Job.deleteTree(splitScan);
             String why = tail.reason();   // the last [RED] line, or a traceback's last line after it (PrepareText.StopReason)
@@ -908,6 +1155,165 @@ public final class PackService extends Service {
 
     /** The steps that finished in this run of the job (work()): a step whose outputs are already gone again is not run a third time */
     private final java.util.Set<String> ranNow = new java.util.HashSet<>();
+    private static final int STALE_CODE = 3;   // pack_android.py StaleCode.exit_code
+    private static final int STALE_SURVEY = 4;   // pack_android.py caught StaleSurvey
+    private boolean retriedRewrite;
+
+    private static String[] prepend(String[] args, String... prefix) {
+        String[] result = java.util.Arrays.copyOf(prefix, prefix.length + args.length);
+        System.arraycopy(args, 0, result, prefix.length, args.length);
+        return result;
+    }
+
+    /** Capture during split, after rewrite but before this build necessarily has a published pack or library. */
+    private List<String> prepareGlslc(Job j, String romfs) throws IOException, InterruptedException {
+        File games = j.buildKey() == null ? new File(PackNative.repo(), "dm/games") : j.profile().gamesDir;
+        File profile = new File(games, j.titleId()), map = new File(profile, "shader_map.tsv");
+        if (!map.isFile()) return null;
+        // Most maps only name files shipped with the game. Avoid reopening the dump in that case.
+        try (java.util.stream.Stream<String> rows = Files.lines(map.toPath(), StandardCharsets.UTF_8)) {
+            if (rows.noneMatch(row -> row.contains("/glslc_capture/"))) return null;
+        }
+        DumpLayout.Found found = DumpLayout.find(j.dump());
+        if (found.error != null || !j.titleId().equals(found.titleId) || j.version() != found.version) return null;
+        String build = Profile.buildKey(found.version, found.buildIds);
+        if (build == null || j.buildKey() != null && !build.equals(j.buildKey())) return null;
+        Set<String> expected = glslcFiles(map, found.build);
+        if (expected.isEmpty()) return null;
+        File title = new File(getNoBackupFilesDir(), "glslc/" + j.titleId());
+        File captured = new File(new File(title, build), "glslc_capture");
+        Set<String> missing = new java.util.HashSet<>(expected);
+        missing.removeIf(name -> GpuPrepareService.validOutput(new File(captured, name), name));
+        if (missing.isEmpty()) return capturePaths(captured, expected);
+        File supplied = new File(DumpLayout.dir(j.dump(), found.version), "glslc_capture");
+        if (missing.size() == expected.size() && missing.stream().allMatch(name -> GpuPrepareService.validOutput(new File(supplied, name), name)))
+            return capturePaths(supplied, expected);
+        if (supplied.isDirectory()) {
+            Files.createDirectories(captured.toPath());
+            File staging = new File(captured, ".import");
+            try {
+                for (java.util.Iterator<String> it = missing.iterator(); it.hasNext();) {
+                    String name = it.next();
+                    File source = new File(supplied, name);
+                    if (!source.isFile()) continue;
+                    try (FileOutputStream dst = new FileOutputStream(staging)) {
+                        if (!GpuPrepareService.readOutput(source, name, dst)) continue;
+                    }
+                    Files.move(staging.toPath(), new File(captured, name).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    it.remove();
+                }
+            } finally { Files.deleteIfExists(staging.toPath()); }
+            if (missing.isEmpty()) return capturePaths(captured, expected);
+        }
+        if (!importsGlslc(j.pack())) return null;
+
+        // The profile gives load order. A previous pack.tsv may still name another version's modules.
+        List<String> modules = new ArrayList<>(), builds = new ArrayList<>();
+        File game = new File(profile, "game.tsv");
+        for (String line : Files.readAllLines(game.toPath(), StandardCharsets.UTF_8)) if (line.startsWith("modules\t")) {
+            for (String module : line.substring(8).trim().split("\\s+")) {
+                String id = found.buildIds.get(module);
+                if (id == null) continue;
+                String stamp = id.substring(0, 32);
+                File fixups = new File(j.pack(), module + ".fixups.tsv");
+                if (!Files.readAllLines(fixups.toPath(), StandardCharsets.UTF_8).contains("# BUILD_ID\t" + stamp))
+                    throw new IOException("Rewritten " + module + " differs from the dump selected for shader capture");
+                modules.add(module);
+                builds.add(module + "=" + stamp);
+            }
+            break;
+        }
+        if (!modules.contains("main")) throw new IOException("No main module for shader capture");
+        Bundle request = new Bundle();
+        File log = new File(new File(j.dir(), "logs"), "glslc.log");
+        request.putString("log", log.getPath());
+        request.putString("title", j.titleId());
+        request.putString("pack", j.pack().getPath());
+        request.putString("profile", game.getPath());
+        request.putString("modules", String.join(" ", modules));
+        request.putString("build", "v" + found.version + "\t" + String.join("\t", builds));
+        request.putString("romfs", romfs);
+        request.putString("capture", captured.getPath());
+        File scratch = new File(getCacheDir(), "glslc-boot");
+        request.putString("scratch", scratch.getPath());
+        File scope = GpuCacheLease.scope(getNoBackupFilesDir(), j.titleId(), j.buildKey());
+        java.util.function.BooleanSupplier cancelled = () -> stopReason != null || autoReason != null || gameNeedsGpu(j, scope);
+        if (cancelled.getAsBoolean()) { main.post(this::policy); throw new InterruptedException(); }
+        Files.createDirectories(captured.toPath());
+        stepLog(j, "Booting to capture run-time shaders; log: " + log);
+        GpuPrepareService.CaptureWatch watch = new GpuPrepareService.CaptureWatch(captured, missing, SystemClock.elapsedRealtime());
+        GpuPrepareService.Result result = GpuPrepareService.run(this, request, cancelled, () -> watch.poll(SystemClock.elapsedRealtime()));
+        stepLog(j, result.message);
+        if (result.cancelled) { main.post(this::policy); throw new InterruptedException(); }
+        if (result.complete) return capturePaths(captured, expected);
+        if (j.tryAnyway()) return null;
+        throw new IOException(result.message + " (capture log: " + log + ")");
+    }
+
+    private static List<String> capturePaths(File dir, Set<String> names) {
+        List<String> paths = new ArrayList<>();
+        for (String name : new java.util.TreeSet<>(names)) paths.add(new File(dir, name).getPath());
+        return paths;
+    }
+
+    private static boolean importsGlslc(File pack) throws IOException {
+        if (importsCompiler(new File(pack, "main.patched.bin"))) return true;
+        File nros = new File(pack, "nro.tsv");
+        if (nros.isFile()) for (String row : Files.readAllLines(nros.toPath(), StandardCharsets.UTF_8)) {
+            String module = row.split("\t", 2)[0];
+            if (module.matches("nro[0-9]+") && importsCompiler(new File(pack, module + ".patched.bin"))) return true;
+        }
+        return false;
+    }
+
+    /** Patched images retain MOD0 and the ELF64 dynamic symbol table. Only an undefined symbol is an import. */
+    private static boolean importsCompiler(File image) throws IOException {
+        byte[] name = "glslcCompile\0".getBytes(StandardCharsets.US_ASCII);
+        try (FileChannel f = FileChannel.open(image.toPath())) {
+            ByteBuffer b = f.map(FileChannel.MapMode.READ_ONLY, 0, f.size()).order(ByteOrder.LITTLE_ENDIAN);
+            int mod = b.getInt(4);
+            if (b.getInt(mod) != 0x30444f4d) return false;   // MOD0
+            int dyn = Math.addExact(mod, b.getInt(mod + 4));
+            int symbols = 0, strings = 0, hash = 0;
+            for (int p = dyn; b.getLong(p) != 0; p = Math.addExact(p, 16)) {
+                long tag = b.getLong(p);
+                if (tag == 4) hash = Math.toIntExact(b.getLong(p + 8));       // DT_HASH
+                if (tag == 5) strings = Math.toIntExact(b.getLong(p + 8));    // DT_STRTAB
+                if (tag == 6) symbols = Math.toIntExact(b.getLong(p + 8));    // DT_SYMTAB
+            }
+            if (symbols <= 0 || strings <= 0 || strings > b.limit()) return false;
+            int n = hash == 0 ? (strings - symbols) / 24 : b.getInt(hash + 4);
+            if (n < 0 || n > (b.limit() - symbols) / 24) throw new IOException("Invalid symbol count in " + image);
+            for (int i = 1; i < n; i++) {
+                int sym = symbols + i * 24;
+                if (b.getShort(sym + 6) != 0) continue;
+                int offset = b.getInt(sym);
+                if (offset < 0 || offset > b.limit() - strings - name.length) continue;
+                int pos = strings + offset, k = 0;
+                while (k < name.length && b.get(pos + k) == name[k]) k++;
+                if (k == name.length) return true;
+            }
+            return false;
+        } catch (ArithmeticException | IndexOutOfBoundsException e) {
+            throw new IOException("Invalid dynamic tables in " + image, e);
+        }
+    }
+
+    /** One compiler output can supply several shader keys. Splitter source paths name the whole output by hash. */
+    static java.util.Set<String> glslcFiles(File map, long version) throws IOException {
+        java.util.Set<String> files = new java.util.HashSet<>();
+        Pattern source = Pattern.compile("(?:/v" + version + ")?/glslc_capture/([0-9a-f]{16}\\.glslc)#.*");
+        try (java.io.BufferedReader rows = Files.newBufferedReader(map.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = rows.readLine()) != null;) {
+                if (!line.contains("/glslc_capture/")) continue;
+                String[] row = line.split("\\t", 6);
+                if (row.length < 5 || !row[0].endsWith(".bin")) continue;
+                Matcher m = source.matcher(row[4]);
+                if (m.matches()) files.add(m.group(1));
+            }
+        }
+        return files;
+    }
 
     /** Job.dropMissing with a line in the step's log for each step that runs again; → those steps */
     private List<String> dropMissing(Job j, String when) {
@@ -1025,39 +1431,42 @@ public final class PackService extends Service {
 
         @Override public void run() {
             while (!done) {
-                read();
-                SystemClock.sleep(300);
+                if (!read()) SystemClock.sleep(300);
             }
-            read();
+            while (read()) { /* Drain the finished tool's log through its summary. */ }
         }
 
         void finish() {
             done = true;
-            try {
-                join(2000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+            boolean interrupted = false;
+            while (isAlive()) {
+                try { join(); }
+                catch (InterruptedException e) { interrupted = true; }
             }
+            if (interrupted) Thread.currentThread().interrupt();
         }
 
-        private void read() {
+        /** True when another chunk was already available. */
+        private boolean read() {
+            boolean more;
             try (RandomAccessFile f = new RandomAccessFile(log, "r")) {
                 long len = f.length();
-                if (len <= pos) return;
+                if (len <= pos) return false;
                 f.seek(pos);
                 byte[] b = new byte[(int) Math.min(len - pos, 1 << 20)];
                 f.readFully(b);
                 pos += b.length;
+                more = pos < len;
                 partial.append(new String(b, StandardCharsets.UTF_8));
             } catch (IOException e) {
-                return;
+                return false;
             }
-            int nl;
+            int start = 0, nl;
             boolean changed = false;
             boolean rewriteProgress = false;
-            while ((nl = partial.indexOf("\n")) >= 0) {
-                String line = partial.substring(0, nl).trim();
-                partial.delete(0, nl + 1);
+            while ((nl = partial.indexOf("\n", start)) >= 0) {
+                String line = partial.substring(start, nl).trim();
+                start = nl + 1;
                 PrepareProgress.Line progress = PrepareProgress.parse(line);
                 Matcher st = STAGE.matcher(line);
                 if (progress != null) {
@@ -1077,8 +1486,10 @@ public final class PackService extends Service {
                     if (miss != null) { j.shadersMissing(miss[0], miss[1]); changed = true; }
                 }
             }
+            partial.delete(0, start);
             if (rewriteProgress) readRewritePhase();
             if (changed) save(j, false);
+            return more;
         }
 
         /** The packer forwards a weighted count and keeps the phase in the module log.
@@ -1118,7 +1529,7 @@ public final class PackService extends Service {
     }
 
     private void publish(Job j, boolean force) {
-        if (j == null) return;
+        if (j == null || worker != null && j != job) return;
         long now = SystemClock.elapsedRealtime();
         if (force || now - lastSend >= 250) {
             lastSend = now;

@@ -127,8 +127,12 @@ final class Overlay {
         memThread.execute(readMem);
     }
 
-    private static long readLong(File f) {
-        try { return Long.parseLong(new String(Files.readAllBytes(f.toPath()), StandardCharsets.US_ASCII).trim()); }
+    static String readText(File f) throws IOException {
+        return new String(Files.readAllBytes(f.toPath()), StandardCharsets.US_ASCII).trim();
+    }
+
+    static long readLong(File f) {
+        try { return Long.parseLong(readText(f)); }
         catch (IOException | RuntimeException e) { return -1; }
     }
 
@@ -152,13 +156,13 @@ final class Overlay {
         for (Cluster k : clusters) k.capKHz = readLong(new File(k.dir, "scaling_max_freq"));
     }
 
-    private void readThermal() {
+    private void readThermal(boolean forecast) {
         thermal = power != null ? power.getCurrentThermalStatus() : -1;
-        if (power != null && ticks % 4 == 1) headroom = power.getThermalHeadroom(10);   // NaN when asked more than about once a second: every 2 s
+        if (power != null && forecast) headroom = power.getThermalHeadroom(10);   // NaN when asked more than about once a second
     }
 
-    private void readBattery() {
-        if (ticks % 4 != 1 && batLevel >= 0) return;   // every 2 s
+    private void readBattery(boolean refresh) {
+        if (!refresh && batLevel >= 0) return;
         Intent b = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));   // the sticky broadcast: no receiver is registered
         if (b == null) return;
         int l = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), s = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100), t = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
@@ -169,7 +173,16 @@ final class Overlay {
         charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL || b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
     }
 
-    private float mainCap() {
+    /** The lower screen samples the same device readings once a second. */
+    void sampleDevice() {
+        readCpu();
+        readThermal(false);
+        readBattery(true);
+    }
+
+    boolean thermalWarning() { return thermal >= PowerManager.THERMAL_STATUS_MODERATE; }
+
+    float mainCap() {
         if (clusters == null || clusters.isEmpty()) return Float.NaN;
         Cluster k = clusters.get(0);
         return k.capKHz > 0 ? (float) k.capKHz / k.maxKHz : Float.NaN;
@@ -186,6 +199,11 @@ final class Overlay {
     }
 
     private static void line(SpannableStringBuilder s, String t) { s.append(s.length() > 0 ? "\n" : "").append(t); }
+
+    String batteryText() {
+        return batLevel < 0 ? null
+                : (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%");
+    }
 
     /** "CPU 2.7/3.6" and a line per further cluster ("3.1/4.6 GHz"): cap / top clock in GHz, main cluster first */
     private void caps(SpannableStringBuilder s) {
@@ -244,8 +262,8 @@ final class Overlay {
         if (!fps && !dot && !gpu && !cpu && !bat && !mem && warm == null && libsText == null && !pausedCompute && layerMessage == null) return null;
         if (mem) askMemory();
         if (dot || cpu) readCpu();
-        if (dot) { readThermal(); level = level(); note(); }
-        if (bat) readBattery();
+        if (dot) { readThermal(ticks % 4 == 1); level = level(); note(); }
+        if (bat) readBattery(ticks % 4 == 1);
         boolean fresh = (fps || gpu) && Native.fps(rate);
 
         // One short item a line, so that the block fits in the black bar right of the game's 16:9 picture on a wide phone and stays off the game's own HUD
@@ -266,8 +284,7 @@ final class Overlay {
         if (fps && rate[3] < 0) line(s, "no LSFG");
         if (gpu && fresh && rate[5] >= 0) line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
         if (cpu) caps(s);
-        if (bat && batLevel >= 0)
-            line(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%"));
+        if (bat && batLevel >= 0) line(s, batteryText());
         if (mem && memTotal > 0) {   // two short lines, as the others: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
             line(s, MemText.app(rss));
             line(s, MemText.system(memTotal, memAvail));

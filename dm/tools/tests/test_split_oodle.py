@@ -139,7 +139,7 @@ class SplitDecoder(unittest.TestCase):
             calls.append(size)
             return out
         pak = Mock(mount='../../../', files={'Content/Global.ushaderbytecode': 1})
-        pak.read.side_effect = lambda member, decode: decode(zlib.compress(archive), len(archive))
+        pak.copy_to.side_effect = lambda member, out, decode: out.write(decode(zlib.compress(archive), len(archive)))
         pak.path = 'Game.pak'
         with patch.object(split.uepak, 'Pak', return_value=pak), patch.object(split.uepak, 'Keys'), \
              patch.object(split.uepak, 'inline_shaders', return_value=False), patch.object(split, 'oodle', decode):
@@ -223,8 +223,9 @@ class SplitDecoder(unittest.TestCase):
                 head = header[:4] + struct.pack('<i', version) + header[8:]
                 split.ue_inline_shaders(head + export, '/Game.uasset', [], 'package')
                 ask.assert_not_called()
-                with self.assertRaisesRegex(SystemExit, 'refused shader'):
-                    split.ue_inline_shaders(head + export + export, '/Game.uasset', [], 'package')
+                found = []
+                split.ue_inline_shaders(head + export + export, '/Game.uasset', found, 'package')
+                self.assertEqual(found, [])
                 ask.assert_called_once_with(struct.pack('<Q', 0xb8c), 30650)
                 ask.reset_mock()
             ask.assert_not_called()

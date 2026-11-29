@@ -96,6 +96,27 @@ public final class NspJvmTest {
     }
 
     public static void main(String[] a) throws Exception {
+        if (a[0].equals("installed-update")) {
+            File base = new File(a[1]), update = new File(a[2]), installed = new File(a[4]);
+            Nsp.Built index;
+            try (java.io.InputStream keys = Files.newInputStream(new File(a[3]).toPath())) {
+                index = NspDump.convert(base, keys, null, id -> null, installed, () -> false, count -> {});
+            }
+            check(Nup.open(installed).resolve("base") != null, "base was not imported");
+            try (java.io.InputStream keys = Files.newInputStream(new File(a[3]).toPath())) {
+                NspDump.convert(update, keys, null, id -> index.applications.contains(id) ? base : null,
+                        new File(a[5]), () -> false, count -> {});
+            }
+            return;
+        }
+        if (a[0].equals("import")) {
+            try (java.io.InputStream prod = a[2].equals("-") ? null : Files.newInputStream(new File(a[2]).toPath());
+                 java.io.InputStream title = a[3].equals("-") ? null : Files.newInputStream(new File(a[3]).toPath())) {
+                NspDump.convert(new File(a[1]), prod, title, app -> a[4].equals("-") ? null : new File(a[4]),
+                        new File(a[5]), () -> false, count -> {});
+            }
+            return;
+        }
         if (a[0].equals("validate-keys")) {
             try (java.io.InputStream keys = Files.newInputStream(new File(a[1]).toPath())) {
                 NspCrypto.validateKeys(keys);
@@ -114,7 +135,7 @@ public final class NspJvmTest {
             try (java.io.InputStream keys = Files.newInputStream(new File(a[2]).toPath())) {
                 java.util.concurrent.atomic.AtomicLong written = new java.util.concurrent.atomic.AtomicLong();
                 boolean stop = a[4].equals("stop");
-                Nsp.decrypt(new File(a[1]), keys, new File(a[3]), () -> stop && written.get() > 0,
+                NspDump.convert(new File(a[1]), keys, null, app -> null, new File(a[3]), () -> stop && written.get() > 0,
                         count -> written.addAndGet(count));
             }
             return;

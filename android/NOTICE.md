@@ -50,6 +50,8 @@ The texture pool's read reports (`DM_VK_POOL_FB`: `vka_spv_pool_fb` in `dm/gfx/v
 permission notice in [LICENSE](../LICENSE)): a bit per texture ID set before each read of the pool, the bitmap copied out and cleared at each submission's end. Written
 anew for this host, which rewrites the modules at pipeline time instead of in the shader library. Thanks to them.
 
+The NCZ importer links the bundled Zstandard 1.5.6 decoder under its [BSD licence](../dm/third_party/zstd/LICENSE).
+
 The on-device packer's Python home (`assets/pack/python.zip`) carries, besides the [CPython](https://www.python.org/) Android build (PSF License),
 [Capstone](https://www.capstone-engine.org/) 5.0.7 (BSD-3-Clause) and [python-lz4](https://github.com/python-lz4/python-lz4) 4.4.5 (BSD-3-Clause, with LZ4's BSD-2-Clause
 sources). Since 0.2.2 the APK also carries `lib/arm64-v8a/libzbicdec.so`, which decodes the ZBIC segments of system 22.0.0+ modules for the packer's
@@ -125,3 +127,15 @@ adriadam10's [mkw-recomp](https://github.com/adriadam10/mkw-recomp) (MIT). It li
 from Recompia revision `75dae2f2ccdada74e6b8ba12ea7de30560a84221`, whose file carries `SPDX-License-Identifier: GPL-3.0-or-later`.
 The Android adaptation keeps the game's original aspect field and corrects its completed projection. The GPL implementation lives under
 `dm/host/android/` so the Mac and iPhone host builds do not include it; the MIT files retain their own license.
+
+The second-screen companion runtime is included in the Android host.
+
+| Component | Licence |
+|---|---|
+| DSMod runtime | [GPL-3.0-or-later](../dm/third_party/eden-duo-mods/COPYING) |
+| Companion packages for 28 games, bundled (each with its native module; sources at the release each row of [packages.tsv](../dm/third_party/eden-duo-mods/packages.tsv) names) | [GPL-3.0](../dm/third_party/eden-duo-mods/COPYING) |
+| JSON for Modern C++ | [MIT](../dm/third_party/nlohmann/LICENSE) and [Apache-2.0 portions](../dm/third_party/nlohmann/LICENSE.Apache-2.0) |
+| Image loading, resizing and writing | [MIT or public domain](../dm/third_party/stb/LICENSE) |
+| unordered_dense | [MIT](../dm/third_party/ankerl/LICENSE) |
+| BC texture decoder | [MPL-2.0](../dm/third_party/bc_decoder/LICENSE) and [Apache-2.0 portions](../dm/third_party/bc_decoder/LICENSE.Apache-2.0) |
+| ASTC texture decoder | [GPL-3.0-or-later, GPL-2.0-or-later header and Apache-2.0 portions](../dm/third_party/astc/COPYING) |

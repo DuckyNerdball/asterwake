@@ -23,34 +23,70 @@ final class NspCrypto extends Nup.Source {
     private static final Pattern DERIVED = Pattern.compile("titlekek_[0-9a-f]{2}|key_area_key_(application|ocean|system)_[0-9a-f]{2}");
     private static final String[] AREAS = {"application", "ocean", "system"};
     private final Map<String, byte[]> keys;
+    private static final Pattern RIGHTS = Pattern.compile("[0-9a-f]{32}");
     private final Map<String, byte[]> tickets = new HashMap<>();
-    private final TreeMap<Long, Section> sections = new TreeMap<>();
+    // TOC file records contain one offset. Give each bounded physical or decoded view a disjoint range.
+    private final TreeMap<Long, View> views = new TreeMap<>();
+    private long end;
 
-    private static final class Section {
-        final long nca, end;
-        final byte[] key, iv;
+    interface Reader { void read(long pos, byte[] b, int off, int n) throws IOException; }
 
-        Section(long nca, long end, byte[] key, byte[] iv) {
-            this.nca = nca;
-            this.end = end;
-            this.key = key;
-            this.iv = iv;
+    /** A range in a single storage layer. All offsets passed to the reader are relative to this range. */
+    static final class View extends Nup.Source {
+        private final Reader reader;
+        View(long size, Reader reader) {
+            super(null, size, "", null);
+            this.reader = reader;
+        }
+        @Override void read(long pos, byte[] b, int off, int n) throws IOException {
+            range(pos, n, size, "Section read");
+            if (n != 0) reader.read(pos, b, off, n);
+        }
+        @Override public void close() {}  // The import owns the source descriptors.
+
+        View slice(long pos, long length) throws IOException {
+            range(pos, length, size, "Section slice");
+            return new View(length, (p, b, o, n) -> read(pos + p, b, o, n));
         }
     }
 
-    NspCrypto(Nup.Source source, InputStream input) throws IOException {
-        super(source.ch, source.size, source.key, null);
-        keys = input == null ? new HashMap<>() : readKeys(input);
+    static void range(long pos, long length, long limit, String what) throws IOException {
+        if (pos < 0 || length < 0 || pos > limit || length > limit - pos)
+            throw new IOException(what + " is out of bounds");
+    }
+
+    long map(View view) throws IOException {
+        if (views.size() >= 262144) throw new IOException("Too many NCA storage ranges");
+        range(end, Math.max(1, view.size), Long.MAX_VALUE, "Import address space");
+        long start = end;
+        views.put(start, view);
+        end += Math.max(1, view.size);
+        return start;
+    }
+
+    NspCrypto(InputStream input) throws IOException {
+        super(null, Long.MAX_VALUE, "", null);
+        keys = input == null ? new HashMap<>() : readKeys(input, false);
+    }
+
+    void titleKeys(InputStream input) throws IOException {
+        tickets.putAll(readKeys(input, true));
+    }
+
+    static void validateTitleKeys(InputStream input) throws IOException {
+        Map<String, byte[]> values = readKeys(input, true);
+        if (values.isEmpty()) throw new IOException("No rights IDs in title.keys");
+        clearKeys(values);
     }
 
     static void validateKeys(InputStream input) throws IOException {
-        Map<String, byte[]> keys = readKeys(input);
+        Map<String, byte[]> keys = readKeys(input, false);
         boolean hasHeader = keys.containsKey("header_key");
         clearKeys(keys);
         if (!hasHeader) throw new IOException("The key file is missing header_key");
     }
 
-    private static Map<String, byte[]> readKeys(InputStream input) throws IOException {
+    private static Map<String, byte[]> readKeys(InputStream input, boolean titles) throws IOException {
         Map<String, byte[]> keys = new HashMap<>();
         BufferedInputStream in = new BufferedInputStream(input);
         byte[] line = new byte[8192];
@@ -59,14 +95,14 @@ final class NspCrypto extends Nup.Source {
             for (int c; (c = in.read()) >= 0;) {
                 if (++total > MAX_KEY_FILE_SIZE) throw new IOException("The key file exceeds 1 MiB");
                 if (c == '\n') {
-                    parseKey(keys, line, length);
+                    parseKey(keys, line, length, titles);
                     length = 0;
                 } else {
                     if (length == line.length) throw new IOException("A key-file line is too long");
                     line[length++] = (byte)c;
                 }
             }
-            parseKey(keys, line, length);
+            parseKey(keys, line, length, titles);
             return keys;
         } catch (IOException e) {
             clearKeys(keys);
@@ -76,38 +112,56 @@ final class NspCrypto extends Nup.Source {
         }
     }
 
-    private static void parseKey(Map<String, byte[]> keys, byte[] line, int length) throws IOException {
+    private static void parseKey(Map<String, byte[]> keys, byte[] line, int length, boolean titles) throws IOException {
         int start = 0, equal = -1;
         for (int i = 0; i < length; i++) {
             if (line[i] == '#' || line[i] == ';') { length = i; break; }
             if (line[i] == '=' && equal < 0) equal = i;
         }
-        if (equal < 0) return;
+        if (equal < 0) {
+            if (titles) {
+                for (int i = 0; i < length; i++) if (!Character.isWhitespace(line[i]))
+                    throw new IOException("Invalid title.keys entry: missing '='");
+            }
+            return;
+        }
         while (start < equal && line[start] <= ' ') start++;
         String name = new String(line, start, equal - start, StandardCharsets.US_ASCII).trim().toLowerCase(Locale.ROOT);
         boolean header = name.equals("header_key");
-        if (!header && !DERIVED.matcher(name).matches()) return;
+        if (titles) {
+            if (!RIGHTS.matcher(name).matches()) throw new IOException("Invalid rights ID in title.keys");
+        } else if (!header && !DERIVED.matcher(name).matches()) return;
         int value = equal + 1;
         while (value < length && line[value] <= ' ') value++;
         while (length > value && line[length - 1] <= ' ') length--;
         int bytes = header ? 32 : 16;
-        if (length - value != 2 * bytes) throw new IOException("Invalid length for " + name);
+        String label = titles ? "title.keys entry" : name;
+        if (length - value != 2 * bytes) throw new IOException("Invalid length for " + label);
         byte[] key = new byte[bytes];
         for (int i = 0; i < bytes; i++) {
             int a = Character.digit(line[value++], 16), b = Character.digit(line[value++], 16);
             if ((a | b) < 0) {
                 Arrays.fill(key, (byte)0);
-                throw new IOException("Invalid hexadecimal key for " + name);
+                throw new IOException("Invalid hexadecimal key for " + label);
             }
             key[i] = (byte)(a * 16 + b);
         }
         byte[] old = keys.put(name, key);
-        if (old != null) Arrays.fill(old, (byte)0);
+        if (old != null) {
+            boolean same = Arrays.equals(old, key);
+            Arrays.fill(old, (byte)0);
+            if (!same) throw new IOException("Conflicting key-file entries");
+        }
+    }
+
+    static final class MissingKey extends IOException {
+        private static final long serialVersionUID = 1L;
+        MissingKey(String message) { super(message); }
     }
 
     private byte[] required(String name) throws IOException {
         byte[] value = keys.get(name);
-        if (value == null) throw new IOException("The key file is missing " + name);
+        if (value == null) throw new MissingKey("The key file is missing " + name);
         return value;
     }
 
@@ -125,7 +179,7 @@ final class NspCrypto extends Nup.Source {
     void ticket(long offset, long length) throws IOException {
         if (offset < 0 || length < 4 || offset > size - length) throw new IOException("Invalid ticket range");
         byte[] sig = new byte[4];
-        super.read(offset, sig, 0, sig.length);
+        read(offset, sig, 0, sig.length);
         int type = ByteBuffer.wrap(sig).order(ByteOrder.LITTLE_ENDIAN).getInt();
         int body;
         switch (type) {
@@ -138,7 +192,7 @@ final class NspCrypto extends Nup.Source {
         byte[] data = new byte[0x180];
         if (length < body + data.length) throw new IOException("Truncated ticket");
         try {
-            super.read(offset + body, data, 0, data.length);
+            read(offset + body, data, 0, data.length);
             if (data[0x141] != 0) throw new IOException("Only common title-key tickets are supported");
             String id = rightsId(data, 0x160);
             byte[] value = Arrays.copyOfRange(data, 0x40, 0x50);
@@ -165,7 +219,7 @@ final class NspCrypto extends Nup.Source {
 
     byte[] header(long offset) throws IOException {
         byte[] h = new byte[0xc00];
-        super.read(offset, h, 0, h.length);
+        read(offset, h, 0, h.length);
         if (nca3(h)) return h;
         byte[] key = required("header_key");
         try {
@@ -197,7 +251,7 @@ final class NspCrypto extends Nup.Source {
         return h;
     }
 
-    private static boolean nonzero(byte[] b, int off, int n) {
+    static boolean nonzero(byte[] b, int off, int n) {
         for (int i = 0; i < n; i++) if (b[off + i] != 0) return true;
         return false;
     }
@@ -207,7 +261,7 @@ final class NspCrypto extends Nup.Source {
         String revision = String.format(Locale.ROOT, "%02x", Math.max(0, generation - 1));
         if (nonzero(h, 0x230, 16)) {
             byte[] wrapped = tickets.get(rightsId(h, 0x230));
-            if (wrapped == null) throw new IOException("No common ticket matches the NCA rights ID");
+            if (wrapped == null) throw new MissingKey("No matching ticket or title.keys entry. Import the title.keys file for this game.");
             return ecb(required("titlekek_" + revision), 0, Cipher.DECRYPT_MODE).doFinal(wrapped);
         }
         int area = h[0x207] & 255;
@@ -216,50 +270,42 @@ final class NspCrypto extends Nup.Source {
         return ecb(key, 0, Cipher.DECRYPT_MODE).doFinal(h, 0x320, 16);
     }
 
-    void section(byte[] header, int fs, long nca, long offset, long span, String name) throws IOException {
-        if (offset < nca || nca < 0 || span <= 0 || offset > size - span) throw new IOException("Invalid NCA section range");
-        if (nonzero(header, fs + 0x170, 2)) throw new IOException("Sparse NCA sections are unsupported: " + name);
-        if (nonzero(header, fs + 0x180, 8)) throw new IOException("Compressed NCA sections are unsupported: " + name);
-        if (nonzero(header, fs + 0x108, 8) || nonzero(header, fs + 0x128, 8))
-            throw new IOException("BKTR patch sections are unsupported: " + name);
-        int mode = header[fs + 4] & 255;
-        if (mode != 1 && mode != 3) throw new IOException("Unsupported NCA section encryption " + mode + ": " + name);
-        Map.Entry<Long, Section> previous = sections.floorEntry(offset);
-        Long next = sections.ceilingKey(offset);
-        if ((previous != null && previous.getValue().end > offset) || (next != null && next < offset + span))
-            throw new IOException("Overlapping NCA sections");
-        byte[] iv = new byte[16];
-        for (int i = 0; i < 8; i++) iv[i] = header[fs + 0x147 - i];
+    byte[] key(byte[] h, int mode) throws IOException {
+        if (mode == 1) return null;
+        if (mode != 3 && mode != 4) throw new IOException("Unsupported NCA encryption type " + mode);
         try {
-            sections.put(offset, new Section(nca, offset + span, mode == 3 ? sectionKey(header) : null, iv));
+            byte[] key = sectionKey(h);
+            sectionKeys.add(key);
+            return key;
         } catch (GeneralSecurityException e) {
             throw new IOException("Could not decrypt NCA section key", e);
         }
     }
+    private final java.util.List<byte[]> sectionKeys = new java.util.ArrayList<>();
 
     @Override void read(long pos, byte[] b, int off, int n) throws IOException {
-        if (pos < 0 || n < 0 || pos > size - n) throw new IOException("Invalid NSP read range");
-        if (n == 0) return;
-        Map.Entry<Long, Section> entry = sections.floorEntry(pos);
-        Section s = entry == null ? null : entry.getValue();
-        if (s == null || pos >= s.end) {
-            Long next = sections.ceilingKey(pos);
-            if (next != null && next < pos + n) throw new IOException("Read crosses an NCA section boundary");
-            super.read(pos, b, off, n);
-            return;
-        }
-        if (pos + n > s.end) throw new IOException("Read crosses an NCA section boundary");
-        super.read(pos, b, off, n);
-        if (s.key == null) return;
-        long relative = pos - s.nca;
-        byte[] iv = s.iv.clone();
+        Map.Entry<Long, View> entry = views.floorEntry(pos);
+        if (entry == null) throw new IOException("Invalid import offset");
+        entry.getValue().read(pos - entry.getKey(), b, off, n);
+    }
+
+    static View decrypted(View physical, byte[] key, byte[] iv, long counterOffset) {
+        if (key == null) return physical;
+        return new View(physical.size, (p, b, o, n) -> {
+            physical.read(p, b, o, n);
+            ctr(key, iv, counterOffset + p, b, o, n);
+        });
+    }
+
+    static void ctr(byte[] key, byte[] prefix, long relative, byte[] b, int off, int n) throws IOException {
+        byte[] iv = Arrays.copyOf(prefix, 16);
         long counter = relative >>> 4;
         int skip = (int)(relative & 15);
         try {
             if (skip != 0) {
                 // ECB encrypts the counter to produce the keystream for the partial first block.
                 ByteBuffer.wrap(iv).putLong(8, counter++);
-                byte[] stream = ecb(s.key, 0, Cipher.ENCRYPT_MODE).doFinal(iv);
+                byte[] stream = ecb(key, 0, Cipher.ENCRYPT_MODE).doFinal(iv);
                 int first = Math.min(16 - skip, n);
                 for (int i = 0; i < first; i++) b[off + i] ^= stream[skip + i];
                 Arrays.fill(stream, (byte)0);
@@ -269,7 +315,7 @@ final class NspCrypto extends Nup.Source {
             if (n > 0) {
                 ByteBuffer.wrap(iv).putLong(8, counter);
                 Cipher ctr = Cipher.getInstance("AES/CTR/NoPadding");
-                ctr.init(Cipher.DECRYPT_MODE, new SecretKeySpec(s.key, "AES"), new IvParameterSpec(iv));
+                ctr.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
                 ctr.doFinal(b, off, n, b, off);
             }
         } catch (GeneralSecurityException e) {
@@ -285,9 +331,9 @@ final class NspCrypto extends Nup.Source {
     private void clear() {
         clearKeys(keys);
         for (byte[] value : tickets.values()) Arrays.fill(value, (byte)0);
-        for (Section s : sections.values()) if (s.key != null) Arrays.fill(s.key, (byte)0);
+        for (byte[] key : sectionKeys) Arrays.fill(key, (byte)0);
         tickets.clear();
-        sections.clear();
+        views.clear();
     }
 
     @Override public void close() { clear(); } // Underlying source remains owned by the importer.

@@ -16,7 +16,9 @@ REPO = Path(__file__).resolve().parents[3]
 SERVICE = REPO / 'android/app/src/ondevice/java/dev/nxnative/android/GpuPrepareService.java'
 
 HARNESS = r'''
-import java.io.File;
+import java.io.*;
+import java.nio.*;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -54,6 +56,7 @@ class IBinder {
     Messenger reply;
     final CountDownLatch stop = new CountDownLatch(1);
     boolean dead;
+    synchronized boolean isBinderAlive() { return !dead; }
     synchronized void linkToDeath(DeathRecipient r, int flags) throws RemoteException {
         if (dead) throw new RemoteException();
         recipient = r;
@@ -87,6 +90,8 @@ class Context {
     final IBinder binder = new IBinder();
     final CountDownLatch unbound = new CountDownLatch(1);
     String mode = "connected"; volatile ServiceConnection delayed;
+    String getPackageName() { return "test"; }
+    ActivityManager getSystemService(Class<ActivityManager> cls) { return new ActivityManager(binder); }
     boolean bindService(Intent i, ServiceConnection c, int flags) {
         if (mode.equals("refused")) return false;
         if (mode.equals("delayed")) { delayed = c; return true; }
@@ -101,10 +106,31 @@ class Context {
         if (mode.equals("refused")) throw new IllegalArgumentException("never bound");
     }
 }
+class ActivityManager {
+    static class RunningAppProcessInfo {
+        String processName = "test:gpu_prepare"; int uid = 7, pid;
+    }
+    final IBinder binder;
+    ActivityManager(IBinder binder) { this.binder = binder; }
+    List<RunningAppProcessInfo> getRunningAppProcesses() {
+        RunningAppProcessInfo p = new RunningAppProcessInfo();
+        p.pid = System.identityHashCode(binder);
+        TestProcess.workers.put(p.pid, binder);
+        return List.of(p);
+    }
+}
+class TestProcess {
+    static final Map<Integer, IBinder> workers = new ConcurrentHashMap<>();
+    static int myUid() { return 7; }
+    static boolean confirmKill = true;
+    static int kills;
+    static void killProcess(int pid) { kills++; if (confirmKill) workers.get(pid).die(); }
+}
 class Job {
     String titleId() { return "0400000000000000"; }
     File pack() { return new File("pack"); }
     File dir() { return new File("job"); }
+    static void deleteTree(File f) { f.delete(); }
 }
 
 public class GpuPrepareService {
@@ -156,12 +182,16 @@ METHOD
 }
 '''
 
+def client_source(service):
+    method = service[service.index('    static final int STOP'):service.rfind('}')]
+    return method.replace('android.app.ActivityManager', 'ActivityManager').replace('android.os.Process', 'TestProcess')
+
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class GpuPrepareClient(unittest.TestCase):
     def test_lifecycle(self):
         service = SERVICE.read_text()
-        method = service[service.index('    static final int STOP'):service.rfind('}')]
+        method = service[service.index('    static void reapCaptureTemps'):service.index('    @Override public IBinder')] + client_source(service)
         with tempfile.TemporaryDirectory() as d:
             java = Path(d) / 'GpuPrepareService.java'
             java.write_text(HARNESS.replace('METHOD', method))

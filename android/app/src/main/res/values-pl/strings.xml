@@ -25,6 +25,8 @@
     <string name="cheats_off">Brak kodów</string>
     <string name="cheats_files_title">Pliki kodów</string>
     <string name="cheats_files_note">Własny plik gry oraz pliki w formacie Atmosphère zaimportowane dla wersji tej gry</string>
+    <string name="cheats_files_note_import">Pliki kodów w formacie Atmosphère (.txt) zaimportowane dla wersji tej gry</string>
+    <string name="cheats_imported_count">Zaimportowano: %1$d</string>
     <string name="cheats_shipped">%1$s (dołączony do aplikacji)</string>
     <string name="cheats_shipped_missing">Własny plik gry: Przygotuj ponownie, aby dodać go do pakietu tej gry</string>
     <string name="cheats_import_file">Importuj plik kodów…</string>
@@ -178,6 +180,23 @@
     <string name="settings_needs_no_game">Nie wymaga gry</string>
     <string name="settings_on_the_controller_or_the">Na kontrolerze lub na telefonie bez niego</string>
     <string name="settings_overlay">Nakładka</string>
+    <string name="settings_lower_screen">Dolny ekran</string>
+    <string-array name="arr_lower_screen">
+        <item>Statystyki</item>
+        <item>Okładka</item>
+        <item>@string/game_off</item>
+    </string-array>
+    <string name="lower_screen_waiting">Oczekiwanie na klatki…</string>
+    <string name="lower_screen_stale">Brak danych o klatkach</string>
+    <string name="lower_screen_rates">Gra: %1$.1f fps · Na ekranie: %2$.1f fps</string>
+    <string name="lower_screen_times">Czas klatki: %1$s · GPU: %2$s</string>
+    <string name="lower_screen_ms">%1$.1f ms</string>
+    <string name="lower_screen_graph">Czas klatki · Ostatnie 60 s · Linia na poziomie 33 ms</string>
+    <string name="lower_screen_device">SoC: %1$s · Użycie CPU przez grę: %2$s · Bateria: %3$s</string>
+    <string name="lower_screen_celsius">%1$d °C</string>
+    <string name="lower_screen_cpu_cap">Limit taktowania CPU: %1$s</string>
+    <string name="lower_screen_driver">Sterownik GPU: %1$s</string>
+    <string name="lower_screen_unknown">—</string>
     <string name="settings_picture_from_the_release_notes">Obraz z notatek wydania</string>
     <string name="settings_update_channel">Kanał aktualizacji</string>
     <string name="settings_channel_stable">Stable</string>
@@ -1427,7 +1446,7 @@
     <string name="game_mods_none">Brak</string>
     <string name="game_mods_on_of">Włączone: %1$d z %2$d</string>
     <string name="game_mods_on">Włączony</string>
-    <string name="game_mods_note">Pliki zastępcze nakładane na dane gry przy następnym uruchomieniu, np. mod tekstu lub tekstur albo tłumaczenie. Zrzut gry nie jest zmieniany. Mod zastępujący pliki shaderów nie jest jeszcze obsługiwany.</string>
+    <string name="game_mods_note">Zaimportuj mod jako plik .zip. Pliki zastępcze (romfs/), np. tekst, tekstury lub tłumaczenie, działają od następnego uruchomienia. Mody kodu (exefs/ lub łatki .ips w exefs_patches/) działają po użyciu „Zbuduj z modami”. Zrzut gry nie jest zmieniany. Mod zastępujący pliki shaderów nie jest jeszcze obsługiwany.</string>
     <string name="game_mods_title">Mody · %1$s</string>
     <string name="game_mods_import">Importuj mod (.zip)…</string>
     <string name="game_mods_files">Pliki: %1$d</string>
@@ -1471,7 +1490,7 @@
     <string name="pipelines_ready">Rozgrzewanie ukończone · 100%</string>
     <string name="pipelines_incomplete">Rozgrzewanie potoków nieukończone</string>
     <string name="pipelines_unsaved">Potoki gotowe · nie udało się zapisać pamięci podręcznej</string>
-    <string name="boot_hold_title">Kompilowanie shaderów</string>
+    <string name="boot_hold_title">Kompilowanie potoków</string>
     <string name="boot_hold_count">%1$s z %2$s</string>
     <string name="boot_hold_left_unknown">Obliczanie pozostałego czasu</string>
     <string name="boot_hold_left_soon">Prawie gotowe</string>
@@ -1491,4 +1510,84 @@
     <string name="home_decrypting_nsp">Odszyfrowywanie %1$s</string>
     <string name="home_decrypted_progress">Zapisano %1$s GiB</string>
     <string name="home_decrypt_failed">Nie udało się odszyfrować tego pliku NSP. %1$s</string>
+    <string name="home_import_keys_file">Importuj prod.keys lub title.keys</string>
+    <string name="home_pick_base_dump">Wybierz plik gry podstawowej</string>
+    <string name="home_update_needs_base">Ten plik to aktualizacja gry %1$s. Wybierz plik gry podstawowej: aplikacja połączy oba w jeden NUP, a potem ponownie przygotuje grę. Zapisy zostają.</string>
+    <string name="home_key_file_failed">Nie udało się zaimportować pliku kluczy. %1$s</string>
+    <string name="home_key_file_saved">Zaimportowano plik kluczy.</string>
+    <string name="home_pick_dump_archive">Wybierz plik gry w formacie NUP, NSP, XCI, NSZ lub XCZ. Plik aktualizacji też zadziała: aplikacja poprosi wtedy o grę podstawową.</string>
+    <string name="home_importing_dump">Importowanie %1$s</string>
+    <string name="home_dump_failed">Nie udało się zaimportować tego pliku gry. %1$s</string>
+
+    <string name="picture_crop_hint">Przeciągnij, aby przesunąć, i zsuń lub rozsuń palce, aby zmienić powiększenie. Użyj krzyżaka do przesuwania oraz L1 lub R1 do zmiany powiększenia.</string>
+    <string name="user_picker_current">%1$s · bieżący</string>
+    <string name="mii_title">Mii</string>
+    <string name="mii_new">Utwórz Mii</string>
+    <string name="mii_default_name">Mii</string>
+    <string name="mii_import">Importuj Mii</string>
+    <string name="mii_importing">Odczytywanie pliku…</string>
+    <string name="mii_import_hint">Wybierz bazę danych Mii z innego emulatora lub zawierający ją plik ZIP.</string>
+    <string name="mii_empty">Nie ma jeszcze żadnych Mii.</string>
+    <string name="mii_edit">Edytuj Mii</string>
+    <string name="mii_duplicate">Powiel Mii</string>
+    <string name="mii_remove_question">Usunąć %1$s?</string>
+    <string name="mii_save">Zapisz</string>
+    <string name="mii_file_error">Nie udało się odczytać lub zapisać Mii.</string>
+    <string name="mii_full">Baza danych Mii jest pełna.</string>
+    <string name="mii_import_error">Nie udało się odczytać bazy danych Mii z tego pliku.</string>
+    <string name="mii_import_result">Dodane Mii: %1$d</string>
+    <string name="mii_name_required">Wpisz nazwę tego Mii.</string>
+    <string name="mii_field">%1$s · %2$s</string>
+    <string name="mii_field_value">%1$s · %2$d</string>
+    <string-array name="mii_parts">
+        <item>Płeć</item>
+        <item>Ulubiony kolor</item>
+        <item>Wzrost</item>
+        <item>Budowa ciała</item>
+        <item>Twarz</item>
+        <item>Zmarszczki</item>
+        <item>Makijaż</item>
+        <item>Włosy</item>
+        <item>Oczy</item>
+        <item>Brwi</item>
+        <item>Nos</item>
+        <item>Usta</item>
+        <item>Broda</item>
+        <item>Wąsy</item>
+        <item>Okulary</item>
+        <item>Pieprzyk</item>
+    </string-array>
+    <string-array name="mii_properties">
+        <item>Kształt</item>
+        <item>Kolor</item>
+        <item>Styl</item>
+        <item>Odbij przedziałek</item>
+        <item>Rozmiar</item>
+        <item>Rozciągnięcie pionowe</item>
+        <item>Obrót</item>
+        <item>Odstęp</item>
+        <item>Pozycja pionowa</item>
+        <item>Pozycja pozioma</item>
+    </string-array>
+    <string name="game_played">Czas gry</string>
+    <string name="settings_ui_haptics">Wibracje interfejsu</string>
+    <string name="prepare_queue">Kolejka przygotowania</string>
+    <string name="prepare_name_queued">Dodano %1$s do kolejki przygotowania</string>
+    <string name="prepare_cancel_queued_name">Usunąć %1$s z kolejki przygotowania?</string>
+    <string name="game_fps_locker">Zegar klatek (1.2.1)</string>
+    <string name="mods_build">Zbuduj z modami</string>
+    <string name="mods_play">Graj z modami</string>
+    <string name="mods_play_normal">Graj w zwykłą wersję</string>
+    <string name="mods_build_first">Przed grą zbuduj ponownie pakiet z wybranymi modami.</string>
+    <string name="mods_no_target">Brak modułu kodu pasującego do %1$s. Sprawdź nazwę modułu i identyfikator kompilacji.</string>
+    <string name="mods_imported">Zaimportowano %1$s (pliki: %2$d). Wybierz „Zbuduj z modami”, aby zastosować zmiany kodu.</string>
+    <string name="mods_busy">Trwa gra lub budowanie pakietu. Spróbuj ponownie po zakończeniu.</string>
+    <string name="mods_need_pack">Najpierw przygotuj zwykły pakiet gry.</string>
+    <string name="companion_title">Ekran pomocniczy</string>
+    <string name="companion_import">Importuj pakiet ekranu pomocniczego…</string>
+    <string name="companion_package">%1$s · %2$s\nIdentyfikator gry %3$s</string>
+    <string name="companion_current">Zainstalowana wersja: %1$s</string>
+    <string name="companion_trust">Ten pakiet zawiera kod natywny z takimi samymi uprawnieniami dostępu do plików jak aplikacja. Zainstaluj go tylko wtedy, gdy ufasz jego źródłu.</string>
+    <string name="companion_newer">Ten ekran pomocniczy wymaga nowszej wersji aplikacji.</string>
+    <string name="companion_invalid">Nie udało się zainstalować pakietu. Sprawdź pakiet i wolne miejsce.</string>
 </resources>

@@ -10,6 +10,13 @@ public final class NxApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         app = this;
+        // Whether the process named in a build marker lives (LayerPending.building, clearStale): a null signal, which needs only the same uid. The app's processes are not
+        // dumpable, so with /proc mounted hidepid=invisible no process of the app sees another's /proc/<pid>: from the game every running build of :pack looked gone, the watcher
+        // removed its marker each tick and asked for another run (refused, counted as an empty run: the 30 s retry; Ocarina, 2026-11-28: idle 46 % of the time between runs)
+        LayerPending.alive = pid -> {
+            try { android.system.Os.kill(pid, 0); return true; }
+            catch (android.system.ErrnoException e) { return e.errno != android.system.OsConstants.ESRCH; }   // (EPERM: a process lives there)
+        };
         Words.source = new Words.Source() {   // the pure classes' text (Words) reads the same resources as Tx
             @Override public String string(String key) {
                 int id = getResources().getIdentifier(key, "string", getPackageName());
