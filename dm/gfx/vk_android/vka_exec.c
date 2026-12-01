@@ -2204,6 +2204,7 @@ int vka_qdx_args(uint64_t ind, VkBuffer *b, VkDeviceSize *o) {
 enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
 int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8_t *p, int idx, int bars, int cond);
 int vka_memu_on(void); int vka_memu_has(const uint8_t *p); void vka_memu_cur(const uint8_t *p); void vka_memu_bar_met(int kept); void vka_memu_cskip(const uint8_t *p); int vka_memu_batch_cap(void);
+void vka_memu_occ_rt(const p_set_rt *rt); void vka_memu_occ_clear(const void *a, uint32_t size);   // the occlusion test's (DM_VK_MESH_OCCLUSION): the pass's targets, a depth clear in the look-ahead
 static int g_memu_cover; static uint64_t g_memu_sub = ~0ull; static vka_dstate g_memu_st;
 static int g_memu_take;   // the mesh draws MEMU_ADD handed over in the look-ahead being made: the later walks take as many (the batch cap may move between them)
 enum { MEMU_STOP_BARRIER, MEMU_STOP_UB, MEMU_STOP_RT, MEMU_STOP_DISPATCH, MEMU_STOP_COPY, MEMU_STOP_WAIT, MEMU_STOP_COND, MEMU_STOP_OTHER, MEMU_STOP_LIMIT, MEMU_STOP_HOIST, MEMU_STOP_CWRITE, MEMU_STOP_N };
@@ -2261,6 +2262,7 @@ static int memu_walk(const uint8_t *p, int phase) {
         if (h.op == OP_RENDER_COND && ccross && h.size >= 8 + sizeof(p_render_cond)) { p_render_cond rc; memcpy(&rc, a, sizeof rc); cond = vka_memu_cond_of(rc.mode); p += h.size; continue; }
         if (h.op == OP_SET_RT && h.size >= 8 + sizeof(p_set_rt) && memu_same_rt(a)) { p += h.size; continue; }   // (the targets it has: the pass stays open)
         if (!memu_allowed(h.op) || h.size < 8) { stop = memu_stop_kind(h.op); break; }
+        if (h.op == OP_CLEAR_DS && phase == MEMU_ADD) vka_memu_occ_clear(a, h.size);   // (the draws after a depth clear get no depth pyramid)
         if (h.op == OP_DRAW) { p_draw t; const p_draw *d = draw_rec(a, h.size, &t);
             if (d->prim == NVN_PRIM_MESH && !d->mdi_cnt) {
                 if (cond == VKA_MEMU_COND_SKIP) { p += h.size; continue; }   // (the replay skips it: no entry, in every walk alike)
@@ -2279,6 +2281,7 @@ static void memu_scan(const uint8_t *p) {
     g_memu_cover = 1;
     vka_memu_batch(MEMU_BEGIN, NULL, NULL, NULL, 0, 0, 0);   // (also with no mesh draw ahead: an entry of the last batch the replay passed over is not taken later)
     if (S.rc_skip || !memu_walk(p, -1)) return;   // (most passes have no mesh draw: no state copied for them)
+    vka_memu_occ_rt(S.has_rt ? &S.rt : NULL);   // (the pass the batch's draws open: the occlusion test's depth image)
     if (!(g_memu_take = memu_walk(p, MEMU_ADD))) return;
     vka_memu_batch(MEMU_SETUP, NULL, NULL, NULL, 0, 0, 0);
     memu_walk(p, MEMU_TASK);

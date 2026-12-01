@@ -57,7 +57,21 @@
 #define VKA_MEMU_CTL_BINDING 381  // the converted modules only: the arena's control words (the workgroup counts)
 #define VKA_MEMU_ARENA_BINDING 382
 #define VKA_MEMU_REC_BINDING 383
+#define VKA_MEMU_OCC_BINDING 384  // the converted task modules only: the occlusion test's depth pyramid (vka_memu_occ.h; DM_VK_MESH_OCCLUSION), word 0 = 0 when there is none
+                                  // (vka_tf.h's TF_JOB_BINDING 384-388 are vertex stages of graphics pipelines: never in one pipeline with a task compute form)
 // The converted modules' push constant: the draw's record index in the records buffer (bytes 0-3)
 #define VKA_MEMU_PUSH_BYTES 16
+
+// The words of the buffer at VKA_MEMU_OCC_BINDING (32-bit, std430): a header, then the pyramid's levels as floats (vka_memu_occ.h)
+#define VKA_MEMU_OCC_VALID 0         // 1 = a pyramid, 0 = none (every cell kept)
+#define VKA_MEMU_OCC_FLAGS 1         // bit 0: the mesh stage turns z into (z + w) / 2 (its dm_gl_depth)
+#define VKA_MEMU_OCC_LEVELS 2        // the levels (at most VKA_MEMU_OCC_MAX_LEVELS); word 3 is 0
+#define VKA_MEMU_OCC_VIEWPORT 4      // the draw's viewport as drawn: x, y, width, height (floats; the height may be negative)
+#define VKA_MEMU_OCC_DEPTH_RANGE 8   // its minDepth, maxDepth (floats)
+#define VKA_MEMU_OCC_SIZE 10         // the depth image's width and height
+#define VKA_MEMU_OCC_ROWS 12         // rows 3, 4, 5, 6 and 771 of the mesh stage's guest bank c3, a vec4 each (words 12-31)
+#define VKA_MEMU_OCC_TABLE 32        // per level: width, height, word offset (from word 0), 0
+#define VKA_MEMU_OCC_MAX_LEVELS 12
+#define VKA_MEMU_OCC_DATA 80         // the header's size in words: the levels come after it
 
 #endif

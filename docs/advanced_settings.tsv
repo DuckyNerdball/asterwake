@@ -685,6 +685,7 @@ DM_VK_MESH_EMU_START_MB	developer	Graphics			text			both
 DM_VK_MESH_EMU_VCUT	developer	Graphics			text			both							
 DM_VK_MESH_IND	developer	Graphics			text			both							
 DM_VK_MESH_LOG	developer	Diagnostics			text			both							
+DM_VK_MESH_OCCLUSION	developer	Diagnostics			text			both							
 DM_VK_MESH_PAYLOAD_DIRECT	developer	Graphics			text			both							
 DM_VK_MESH_PREPASS_DEPTH	developer	Graphics			text			both							
 DM_VK_MESH_PREPASS_SIDE	developer	Graphics			text			both							

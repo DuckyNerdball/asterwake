@@ -42,6 +42,7 @@ int vka_memu_batch_cap(void);                                    // the most mes
 const volatile uint32_t *vka_memu_prof_word(VkDeviceSize *off);   // DM_VK_GPUPROF: a control buffer word for a record's count (vka_memu.c), NULL none
 void vka_memu_retire(uint64_t fence);                            // the arena used since the last call belongs to the submission of fence
 int vka_memu_helpers(VkPipeline *setup, VkPipeline *dist, VkPipelineLayout *layout);   // the setup and distribution pipelines, their layout (push descriptors: records, control, arena)
+int vka_memu_occ_pipe(VkPipeline *pipe, VkPipelineLayout *layout);   // the occlusion test's depth pyramid pipeline and layout (push descriptors: depth image, levels), 0 = none (logged)
 void vka_memu_stats(char *b, size_t n);                          // the replay's statistics line part
 extern uint64_t vka_memu_n_batches, vka_memu_n_draws, vka_memu_n_splits, vka_memu_n_skip;
 void vka_memu_bench(void);                                       // DM_VK_MEMU_BENCH: the compute benchmark (vka_memu.c), run once by vka_init

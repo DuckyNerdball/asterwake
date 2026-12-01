@@ -21,10 +21,19 @@
 // A batch's vertex order (DM_VK_MESH_EMU_SOA: component-major, vka_memu_spv.h vka_memu_vword) and search (DM_VK_MESH_EMU_SEARCH) are read once at its start, so its
 // compute forms, vertex shaders and records agree (docs/reference/rendering.md "Mesh draws through compute wrote their vertices in strided stores")
 #include "vka_memu_order.h"
+#include "vka_memu_occ.h"
 enum { MEMU_MAX = VKA_MEMU_ORDER_MAX };
-typedef struct { int ok, rec, indexed, points, soa; vka_shader *vs, *ts, *ms, *tcs, *mcs; vka_layout tl, ml; VkPipeline tp, mp; } memu_ent;   // soa: its vertex order
+// occ: a draw of a task shader the occlusion test lists, with the source of its header (below: obuf / ooff its bank's rows 3-6 and row 771 in placed guest RAM, ovp its
+// viewport and depth range as drawn, oflags its depth fixup); ohdr: its header's place + 1 in the batch's pyramid buffer (0: it binds a header saying there is none)
+typedef struct { int ok, rec, indexed, points, soa; vka_shader *vs, *ts, *ms, *tcs, *mcs; vka_layout tl, ml; VkPipeline tp, mp;
+                 int occ, ohdr; uint32_t oflags; float ovp[6]; VkBuffer obuf[2]; VkDeviceSize ooff[2]; } memu_ent;   // soa: its vertex order
 // soa, search: the batch's DM_VK_MESH_EMU_SOA and DM_VK_MESH_EMU_SEARCH, read once at its start, so a batch's compute forms, vertex shaders and records agree
-static struct { int live, ntask, bars, soa, search; vka_memu_order o; memu_ent e[MEMU_MAX]; uint16_t bar[MEMU_MAX]; vka_span rec; VkBuffer arena, ctl; uint32_t cap; int fresh; } MB;
+// occ_*: the occlusion test's (below): occ_on its switch, read at the batch's start; occ_rt the targets of the pass about to open; occ_clr a depth clear met in the
+// look-ahead; occ_dep that pass's depth image looked at (1 usable: occ_im level occ_lv, layer occ_l0, occ_w x occ_h); occ_n the listed draws with a header source;
+// occ the pyramid buffer (occ_n headers of occ_hs bytes, then the levels: occ_levels of them, occ_tab; occ_bytes in all), occ_none a header saying there is none
+static struct { int live, ntask, bars, soa, search; vka_memu_order o; memu_ent e[MEMU_MAX]; uint16_t bar[MEMU_MAX]; vka_span rec; VkBuffer arena, ctl; uint32_t cap; int fresh;
+                int occ_on, occ_clr, occ_dep, occ_n, occ_levels; const p_set_rt *occ_rt; vka_img *occ_im; uint32_t occ_lv, occ_l0, occ_w, occ_h, occ_tab[VKA_MEMU_OCC_MAX_LEVELS][4];
+                VkImageView occ_view; VkPipeline occ_pipe; VkPipelineLayout occ_pl; vka_span occ, occ_none; VkDeviceSize occ_hs, occ_bytes; } MB;
 static memu_ent *g_memu_cur;
 uint64_t vka_memu_n_cross, vka_memu_n_dropped, vka_memu_n_nbar;   // entries made past a game barrier, entries dropped at a barrier not taken in the pass, the batches' own barriers
 uint64_t vka_memu_n_cond, vka_memu_n_cskip;   // entries made under a render condition not known ahead, those whose draw the condition skipped
@@ -75,6 +84,130 @@ static void memu_write(uint32_t binding, VkBuffer b, VkDeviceSize off, VkDeviceS
     g_w.w[k] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = binding, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &g_w.bi[k]};
 }
 static void memu_bind_arena(void) { memu_write(VKA_MEMU_ARENA_BINDING, MB.arena, 0, VK_WHOLE_SIZE); }
+// ---------- The occlusion test (DM_VK_MESH_OCCLUSION) ----------
+// The profile's mesh_occlusion rows name task shaders whose converted module, given its occlusion edit, skips the cells hidden behind what the pass's depth already
+// holds. With the switch on (live: the next batch; default 0 until verified), a batch with a draw of one of them builds a pyramid of the largest depths (vka_memu_occ.h)
+// from the depth image of the pass about to open: the look-ahead runs before that pass, so the image holds what the passes before it drew, which this frame's draws
+// of the batch come after. One pyramid a batch (its draws share the pass), only for a batch with a listed draw. Each listed draw gets a header of its own before the
+// levels: its viewport and depth range as drawn, its depth fixup, and rows 3, 4, 5, 6 and 771 of its mesh shader's guest bank c3, which the GPU copies at batch time,
+// so they are the bytes the draw uses (Ocarina of Time's turf mesh 65a079a2 projects with those: Position = (R3 + R6 x r771.x, R4 + R6 x r771.y, R5, R6)). Every other
+// task dispatch, and a listed draw without a pyramid, binds a header saying there is none, so its module keeps every cell.
+// Ordering: the copies come before the batch's first full barrier (memu_restart's place), which orders the earlier passes' depth writes and the copies before the
+// pyramid; the pyramid's levels run one after another with a compute barrier between them; the setup pass and the barrier after it (memu_bar) then order the pyramid
+// before the task step. The depth images stay in the GENERAL layout the replay keeps every image in, and are sampled there (they are made with sampled use where the
+// format allows it, as every depth target of the Adreno 740 does), so no layout changes and nothing to give back to the pass
+enum { OCC_BANK = 3, OCC_ROW_A = 3, OCC_ROW_B = 771 };   // the mesh stage's guest bank c3 (its uniform slot 0, DMSH_VK_KIND_CBUF) and its rows: rows 3-6 (one copy of 4 rows) and row 771
+static int occ_listed(uint64_t key) {
+    static const uint64_t keys[] = DM_GAME_MESH_OCCLUSION;
+    for (unsigned i = 0; i < DM_GAME_NMESH_OCCLUSION; i++) if (keys[i] == key) return 1;
+    return 0;
+}
+// vka_exec.c memu_scan: the targets of the pass the batch's draws open (S.rt, which no record the look-ahead passes changes); NULL none
+void vka_memu_occ_rt(const p_set_rt *rt) { MB.occ_rt = rt; }
+// vka_exec.c memu_walk: a depth-stencil clear the look-ahead passes (OP_CLEAR_DS, a record a). One that clears depth comes inside the pass, after the pyramid is built:
+// the draws after it get no header (the depth they are drawn against is not the image's now)
+void vka_memu_occ_clear(const void *a, uint32_t size) {
+    p_clear_ds c;
+    if (!MB.occ_on || size < 8 + sizeof c) return;
+    memcpy(&c, a, sizeof c); if (c.depth_mask) MB.occ_clr = 1;
+}
+// The depth image of the pass about to open, looked at once a batch: 1 when the pyramid can be built from it. Not when the pass has no depth target the pyramid can
+// sample (logged red once), nor when a depth clear of that image is still pending (vka_draw.c PC): it comes when the pass begins, after the batch, so the image holds the
+// old depth now
+static int occ_depth(uint64_t tkey) {
+    if (MB.occ_dep) return MB.occ_dep > 0;
+    MB.occ_dep = -1;
+    const p_set_rt *rt = MB.occ_rt; const char *why = NULL; uint32_t lv = 0, l0 = 0, nl = 0;
+    vka_img *im = rt && rt->depth ? vka_tex_get(rt->depth, g_cb) : NULL;
+    if (!im) why = "no depth target";
+    else if (im->f.kind < 3 || !(im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || !(im->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) why = "a target that is no depth attachment";
+    else if (!(im->usage & VK_IMAGE_USAGE_SAMPLED_BIT) || im->samples != 1 || im->depth > 1) why = "a depth image it cannot sample: no sampled use, multisampled or 3D";
+    else { rt_range(im, &rt->dview, rt->has_dview, &lv, &l0, &nl); if (lv >= im->levels || nl != 1) why = nl > 1 ? "a layered depth target" : "a level the image leaves out"; }
+    if (why) { VRED_ONCE("mesh occlusion: the pass of task shader %016llx's draws has no depth attachment the pyramid can read (%s): every cell is kept", (unsigned long long)tkey, why); return 0; }
+    for (int k = 0; k < PC.n; k++) if (PC.c[k].im == im && (PC.c[k].asp & VK_IMAGE_ASPECT_DEPTH_BIT)) return 0;
+    MB.occ_im = im; MB.occ_lv = lv; MB.occ_l0 = l0; MB.occ_w = im->w >> lv ? im->w >> lv : 1; MB.occ_h = im->h >> lv ? im->h >> lv : 1; MB.occ_dep = 1;
+    return 1;
+}
+// MEMU_ADD, a listed draw (E made): the source of its header, with the replay state at the draw (d). The bank is found as the mesh step binds it (its compute form's
+// bindings walked for the mesh stage); none when it is not in placed guest RAM, or too short for row 771
+static void occ_add(const vka_dstate *d, memu_ent *E) {
+    if (MB.occ_clr || !occ_depth(E->ts->key)) return;
+    vka_res *r = g_wk.r[5]; int pool = 0; char why[200]; const vka_res *bank = NULL;
+    int n = vka_walk(&d->b, 7, E->mcs->e, E->mcs->b, E->mcs->lib->h->ssbo_align, V.sb_align, rd_cb, NULL, r, 512, &pool, why, sizeof why);
+    int bb = -1;   // (the bank's set 0 binding differs by module: 9 in the turf prepass mesh 65a079a2, 12 in its colour mesh eb021183)
+    for (unsigned j = 0; j < E->mcs->e->bind_count; j++) if (E->mcs->b[j].kind == DMSH_VK_KIND_CBUF && E->mcs->b[j].reg == OCC_BANK - 3) bb = E->mcs->b[j].binding;
+    for (int i = 0; i < n; i++) if (bb >= 0 && r[i].binding == bb && r[i].what == VKA_R_BUF) bank = &r[i];
+    if (!bank || (bank->size && bank->size < (OCC_ROW_B + 1) * 16) || !vka_addr(bank->addr + OCC_ROW_A * 16, 64, &E->obuf[0], &E->ooff[0], NULL)
+        || !vka_addr(bank->addr + OCC_ROW_B * 16, 16, &E->obuf[1], &E->ooff[1], NULL)) {
+        VRED_ONCE("mesh occlusion: mesh shader %016llx has no bank c%d with row %d in placed guest RAM (%s): the cells of its draws are all kept", (unsigned long long)E->ms->key, OCC_BANK, OCC_ROW_B,
+                  n < 0 ? why : !bank ? "no such binding" : "too short or not placed");
+        return;
+    }
+    VkViewport v = draw_viewport(d, MB.occ_w, MB.occ_h);
+    E->ovp[0] = v.x; E->ovp[1] = v.y; E->ovp[2] = v.width; E->ovp[3] = v.height; E->ovp[4] = v.minDepth; E->ovp[5] = v.maxDepth;
+    E->oflags = !vka_depth_zero() && (E->ms->e->flags & DMSH_VK_F_GL_DEPTH) ? 1 : 0;   // (as its mesh compute form was made: vka_memu_cs_of)
+    E->occ = 1; MB.occ_n++;
+}
+// MEMU_SETUP, before the batch's full barrier: the pyramid buffer (scratch: retired with the submission), each listed draw's header written and its rows copied from its
+// bank. Everything that can fail is done here, so a header that says present always gets its levels
+static void occ_prepare(void) {
+    if (!MB.occ_n) return;
+    uint32_t words = 0; int L = vka_occ_levels(MB.occ_w, MB.occ_h, MB.occ_tab, &words);
+    VkDeviceSize sa = V.sb_align > 64 ? V.sb_align : 64, hs = (VKA_MEMU_OCC_DATA * 4 + sa - 1) / sa * sa, bytes = hs * (VkDeviceSize)MB.occ_n + (VkDeviceSize)words * 4;
+    if (!L || !vka_memu_occ_pipe(&MB.occ_pipe, &MB.occ_pl)) return;
+    vka_tex_own(MB.occ_im, g_cb);   // (a zero-shared image gets memory of its own first, as the pass does when it begins: rp_begin)
+    MB.occ_view = vka_view(MB.occ_im, MB.occ_im->f.view ? MB.occ_im->f.view : MB.occ_im->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT, MB.occ_lv, 1, MB.occ_l0, 1, NULL);
+    if (!MB.occ_view || !vka_scratch(bytes, sa, &MB.occ)) return;
+    MB.occ_hs = hs; MB.occ_bytes = bytes; MB.occ_levels = L;
+    int k = 0;
+    for (int i = 0; i < MB.o.n; i++) {
+        memu_ent *E = &MB.e[i]; if (!E->occ) continue;
+        VkDeviceSize o = (VkDeviceSize)k * hs;
+        vka_occ_header((uint32_t *)(MB.occ.ptr + o), E->oflags, E->ovp, MB.occ_w, MB.occ_h, L, MB.occ_tab, (uint32_t)((hs * (VkDeviceSize)MB.occ_n - o) / 4));
+        VkBufferCopy c0 = {E->ooff[0], MB.occ.off + o + VKA_MEMU_OCC_ROWS * 4, 64}, c1 = {E->ooff[1], MB.occ.off + o + (VKA_MEMU_OCC_ROWS + 16) * 4, 16};
+        vk.vkCmdCopyBuffer(g_cb, E->obuf[0], MB.occ.buf, 1, &c0); vk.vkCmdCopyBuffer(g_cb, E->obuf[1], MB.occ.buf, 1, &c1);
+        E->ohdr = ++k;
+    }
+}
+// MEMU_SETUP, after the batch's full barrier: the pyramid, a level a dispatch (memu/memu_occ.comp); logged the first time
+static void occ_build(void) {
+    if (!MB.occ_levels) return;
+    VkDescriptorImageInfo ii = {vka_samp_default(), MB.occ_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorBufferInfo bi = {MB.occ.buf, MB.occ.off, MB.occ_bytes};
+    VkWriteDescriptorSet w[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii},
+                                 {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi}};
+    vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, MB.occ_pipe);
+    vk.vkCmdPushDescriptorSetKHR(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, MB.occ_pl, 0, 2, w);
+    g_pd[1].n = 0;   // (another layout's push: the replay's last compute push is forgotten)
+    uint32_t data = (uint32_t)(MB.occ_hs * (VkDeviceSize)MB.occ_n / 4), sw = MB.occ_w, sh = MB.occ_h, so = 0;   // data: level 0's word from the first header
+    for (int l = 0; l < MB.occ_levels; l++) {
+        const uint32_t *t = MB.occ_tab[l];
+        if (l) {   // the level before written, before this one reads it
+            VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT};
+            vk.vkCmdPipelineBarrier(g_cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+            vka_memu_n_nbar++;
+        }
+        uint32_t pc[8] = {sw, sh, so, t[0], t[1], data + t[2], l == 0, 0};
+        vk.vkCmdPushConstants(g_cb, MB.occ_pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+        vk.vkCmdDispatch(g_cb, (t[0] + 7) / 8, (t[1] + 7) / 8, 1);
+        sw = t[0]; sh = t[1]; so = data + t[2];
+    }
+    if (vka_gp_active) vka_gp_mark(g_cb, "memu-occ", MB.occ_levels);   // (DM_VK_GPUPROF: the pyramid is a step of its own)
+    crash_dispatch("mesh occlusion pyramid", 0);
+    static _Atomic int once;
+    if (!atomic_exchange(&once, 1)) VLOG("mesh occlusion: first depth pyramid built, from a %ux%u depth image (VkFormat %d): %d levels down to %ux%u, %.0f KiB with %d header%s",
+                                         MB.occ_w, MB.occ_h, MB.occ_im->f.vk, MB.occ_levels, MB.occ_tab[MB.occ_levels - 1][0], MB.occ_tab[MB.occ_levels - 1][1], MB.occ_bytes / 1024.0, MB.occ_n, MB.occ_n == 1 ? "" : "s");
+}
+// A task dispatch's VKA_MEMU_OCC_BINDING: its draw's header and the levels after it, else a header saying there is none (0: no scratch for one)
+static int occ_bind(const memu_ent *E) {
+    if (E->ohdr) { VkDeviceSize o = (VkDeviceSize)(E->ohdr - 1) * MB.occ_hs; memu_write(VKA_MEMU_OCC_BINDING, MB.occ.buf, MB.occ.off + o, MB.occ_bytes - o); return 1; }
+    if (!MB.occ_none.buf) {
+        if (!vka_scratch(VKA_MEMU_OCC_DATA * 4, V.sb_align > 64 ? V.sb_align : 64, &MB.occ_none)) return 0;
+        memset(MB.occ_none.ptr, 0, VKA_MEMU_OCC_DATA * 4);
+    }
+    memu_write(VKA_MEMU_OCC_BINDING, MB.occ_none.buf, MB.occ_none.off, VKA_MEMU_OCC_DATA * 4);
+    return 1;
+}
 // A compute form's dispatch: its stage's bindings walked with the replay state of its draw, the arena and the records, its record's index, its indirect arguments
 static void memu_dispatch(const vka_dstate *d, int st, vka_shader *cs, const vka_layout *lay, VkPipeline p, int idx, uint32_t argw) {
     vka_res *r = g_wk.r[5]; int pool = 0; char why[200];
@@ -87,6 +220,7 @@ static void memu_dispatch(const vka_dstate *d, int st, vka_shader *cs, const vka
     memu_write(VKA_MEMU_ARENA_BINDING, MB.arena, 0, VK_WHOLE_SIZE);
     memu_write(VKA_MEMU_REC_BINDING, MB.rec.buf, MB.rec.off, (VkDeviceSize)MEMU_MAX * VKA_MEMU_REC_WORDS * 4);
     memu_write(VKA_MEMU_CTL_BINDING, MB.ctl, 0, 64);   // (the workgroup counts of the statistics)
+    if (st == 6 && !occ_bind(&MB.e[idx])) return;
     if (!sets_push(lay, VK_PIPELINE_BIND_POINT_COMPUTE, pool)) return;
     uint32_t pc[4] = {(uint32_t)idx, 0, 0, 0};
     vk.vkCmdPushConstants(g_cb, lay->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, VKA_MEMU_PUSH_BYTES, pc);
@@ -148,6 +282,8 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
     if (phase == MEMU_BEGIN) {
         vka_memu_order_reset(&MB.o); MB.live = 0; MB.ntask = 0; MB.bars = 0; MB.fresh = 0; g_memu_cur = NULL;
         MB.soa = VKA_ENV("DM_VK_MESH_EMU_SOA", 0) != 0; MB.search = VKA_ENV("DM_VK_MESH_EMU_SEARCH", 0) != 0;
+        MB.occ_on = DM_GAME_NMESH_OCCLUSION && VKA_ENV("DM_VK_MESH_OCCLUSION", 0) != 0;
+        MB.occ_rt = NULL; MB.occ_clr = MB.occ_dep = MB.occ_n = MB.occ_levels = 0; MB.occ_hs = 0; MB.occ_none = (vka_span){0};
         return 1;
     }
     if (phase == MEMU_ADD) {
@@ -173,6 +309,7 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
         MB.bar[ei] = (uint16_t)(bars < 65535 ? bars : 65535); if (bars > 0) vka_memu_n_cross++; if (cond) vka_memu_n_cond++;
         uint32_t *r = (uint32_t *)(MB.rec.ptr + (size_t)E->rec * VKA_MEMU_REC_WORDS * 4); memset(r, 0, VKA_MEMU_REC_WORDS * 4);
         if (!res) return 1;
+        if (mesh_skip(ms->key)) return 1;   // DM_VK_MESH_SKIP (vka_draw.c mesh_skip): the draw site skips it, so as with the vegetation cut below no mesh work
         // DM_VK_MESH_EMU_VCUT=1 (live, default 0 until verified in motion): a draw the vegetation cut will omit (vka_draw.c vegetation_cut, asked here with the shaders the
         // draw site resolves) keeps its entry, so no pass is split for it, and gets no mesh work: its record stays zero and its entry not ok, as for a draw whose shaders
         // did not resolve. The cut takes only draws whose shaders write no memory, so the work left out wrote the arena alone. 0: its task and mesh compute run and the
@@ -199,6 +336,7 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
             VkBufferCopy c = {o, MB.rec.off + ((VkDeviceSize)E->rec * VKA_MEMU_REC_WORDS + VKA_MEMU_R_COUNT) * 4, 8}; vk.vkCmdCopyBuffer(g_cb, b, MB.rec.buf, 1, &c);
         } else { r[VKA_MEMU_R_COUNT] = dw->count > 0 ? (uint32_t)dw->count : 0; r[VKA_MEMU_R_FIRST] = dw->first > 0 ? (uint32_t)dw->first : 0; }
         E->indexed = mi->L.indexed; E->points = mi->L.points; E->ok = 1; MB.ntask += ts != NULL; vka_memu_n_soa += E->soa != 0; vka_memu_n_soa_no += MB.soa && !E->soa;
+        if (MB.occ_on && ts && occ_listed(ts->key)) occ_add(d, E);   // DM_VK_MESH_OCCLUSION (above)
         return 1;
     }
     if (MB.live <= 0 || !MB.o.n) return 1;
@@ -206,7 +344,7 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
     // dispatch runs and the draw site draws nothing (vka_draw.c): what is left of the mesh draws' GPU time is the scaffolding, the difference the dispatches themselves
     int hollow = VKA_ENV("DM_VK_MESH_EMU_HOLLOW", 0) != 0;
     switch (phase) {
-    case MEMU_SETUP: memu_restart(); vka_barrier(g_cb); memu_helper(0); memu_bar(0); break;
+    case MEMU_SETUP: memu_restart(); occ_prepare(); vka_barrier(g_cb); occ_build(); memu_helper(0); memu_bar(0); break;
     case MEMU_TASK: if (idx < MB.o.n && MB.e[idx].ok && MB.e[idx].tcs && !hollow) memu_dispatch(d, 6, MB.e[idx].tcs, &MB.e[idx].tl, MB.e[idx].tp, idx, VKA_MEMU_R_TASK_X); break;
     case MEMU_DIST: if (MB.ntask) { memu_bar(0); memu_helper(1); memu_bar(0); } break;
     case MEMU_MESH: if (idx < MB.o.n && MB.e[idx].ok && !hollow) memu_dispatch(d, 7, MB.e[idx].mcs, &MB.e[idx].ml, MB.e[idx].mp, idx, VKA_MEMU_R_MESH_X); break;

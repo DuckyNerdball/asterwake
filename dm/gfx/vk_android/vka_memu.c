@@ -44,7 +44,7 @@ vka_memu_sh *vka_memu_of(vka_shader *s) {
         d->state = 1;
         // The storage buffers its stage binds and the emulation's two, within the device's limit for one compute stage (Hokkaido #642). And its workgroup
         for (unsigned i = 0; i < s->e->bind_count; i++) if (s->b[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) d->nsb += s->b[i].count ? s->b[i].count : 1;
-        d->nsb += 3;
+        d->nsb += d->L.task ? 4 : 3;   // (a task shader's also the occlusion test's buffer, VKA_MEMU_OCC_BINDING)
         if (d->nsb > V.props.limits.maxPerStageDescriptorStorageBuffers) { snprintf(err, sizeof err, "%u storage buffers with the arena, the records and the control words, the device's compute stage takes %u", d->nsb, V.props.limits.maxPerStageDescriptorStorageBuffers); d->state = -1; }
         if (d->L.threads > V.props.limits.maxComputeWorkGroupInvocations) { snprintf(err, sizeof err, "a workgroup of %u invocations", d->L.threads); d->state = -1; }
         d->ce = *s->e; d->ce.stage = DMSH_VK_STAGE_CS; d->ce.key = s->key ^ VKA_MEMU_KEY_CS;
@@ -81,7 +81,7 @@ vka_shader *vka_memu_cs_of(vka_shader *s, int gl, int soa) {
     if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VRED("%s shader %016llx: its compute form not made (%s); its draws are skipped", stage_name(s->e->stage), (unsigned long long)s->key, err[0] ? err : "vkCreateShaderModule failed"); return NULL; }
     dmsh_vk_entry *e = malloc(sizeof *e); *e = d->ce; e->key = s->key ^ VKA_MEMU_KEY_CS ^ (gl ? VKA_MEMU_KEY_GL : 0) ^ (soa ? VKA_MEMU_KEY_SOA : 0);
     e->flags &= (uint16_t)~DMSH_VK_F_GL_DEPTH;   // (the depth convention is in the module)
-    vka_shader *v = derive(s, e, mod, 1);
+    vka_shader *v = derive(s, e, mod, d->L.task ? 3 : 1);
     pthread_mutex_lock(&g_mu);
     if (d->cs[gl][soa]) { vka_shader *h = d->cs[gl][soa]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); free(v); free(e); return h; }
     d->cs[gl][soa] = v; pthread_mutex_unlock(&g_mu);
@@ -286,6 +286,27 @@ int vka_memu_helpers(VkPipeline *setup, VkPipeline *dist, VkPipelineLayout *layo
     }
     if (state < 0) return 0;
     *setup = ps; *dist = pd; *layout = pl; return 1;
+}
+// The occlusion test's depth pyramid (memu/memu_occ.comp; vka_memu_draw.inc, DM_VK_MESH_OCCLUSION): its pipeline and layout (push descriptors: the depth image, sampled,
+// and the buffer of the levels; push constants: the level's source and destination), made at its first use
+int vka_memu_occ_pipe(VkPipeline *pipe, VkPipelineLayout *layout) {
+    static int state; static VkPipeline p; static VkPipelineLayout pl;
+    if (!state) {
+        state = -1;
+        VkDescriptorSetLayoutBinding b[2] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+        VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 2, .pBindings = b};
+        VkDescriptorSetLayout sl; VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 32};
+        if (!V.push_desc || vk.vkCreateDescriptorSetLayout(V.dev, &li, NULL, &sl)) { VRED("mesh occlusion: no push descriptors for the depth pyramid; every cell is kept"); return 0; }
+        VkPipelineLayoutCreateInfo pi = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &sl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
+        if (vk.vkCreatePipelineLayout(V.dev, &pi, NULL, &pl)) return 0;
+        VkShaderModule m = make_module(SPV_MEMU_OCC, sizeof SPV_MEMU_OCC / 4); if (!m) return 0;
+        VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = pl, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}};
+        VkResult r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &p); vk.vkDestroyShaderModule(V.dev, m, NULL);
+        if (r) { VRED("mesh occlusion: depth pyramid pipeline: %d; every cell is kept", r); return 0; }
+        state = 1;
+    }
+    if (state < 0) return 0;
+    *pipe = p; *layout = pl; return 1;
 }
 void vka_memu_stats(char *b, size_t n) {
     static uint64_t b0, d0, s0, k0, c0, x0, r0;
