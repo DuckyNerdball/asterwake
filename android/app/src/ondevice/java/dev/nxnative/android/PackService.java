@@ -606,7 +606,7 @@ public final class PackService extends Service {
                 return;
             }
             if (j.buildKey() != null) {
-                DumpLayout.Found now = DumpLayout.find(j.dump());
+                DumpLayout.Found now = DumpLayout.find(j.dump(), false, j.program());
                 if (now.error != null || now.profile == null || !j.buildKey().equals(now.profile.buildKey) || !j.titleId().equals(now.titleId)) {
                     String error = now.error == null ? Tx.s(R.string.prepare_imported_changed) : now.error;
                     j.fail(new PrepareText.Failure(error, "", PrepareText.FIX_RETRY));
@@ -723,7 +723,7 @@ public final class PackService extends Service {
 
     private void runGpuRecheck(Job j) throws InterruptedException {
         if (j.buildKey() != null) {
-            DumpLayout.Found now = DumpLayout.find(j.dump());
+            DumpLayout.Found now = DumpLayout.find(j.dump(), false, j.program());
             if (now.error != null || now.profile == null || !j.buildKey().equals(now.profile.buildKey) || !j.titleId().equals(now.titleId)) return;
         }
         if (!j.publishedPack()) return;
@@ -854,7 +854,7 @@ public final class PackService extends Service {
     private String step(Job j, int i) throws IOException {
         String s = Job.STEPS[i];
         if (s.equals("identify")) {
-            DumpCheck.Result r = DumpCheck.check(j.dump(), false, j.tryAnyway());
+            DumpCheck.Result r = DumpCheck.check(j.dump(), false, j.tryAnyway(), j.program());
             if (!r.ok()) {
                 failure = new PrepareText.Failure(r.error, r.detail, r.otherBuild ? PrepareText.FIX_ANYWAY : PrepareText.FIX_RETRY);
                 return r.error;
@@ -873,6 +873,12 @@ public final class PackService extends Service {
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the
         // tools take where they take the folders (android/NUP.md "Naming a package"); the dump itself goes to pack_android.py as it is, folder or .nup
         String upRomfs = DumpCheck.versionPath(dump, j.version(), "romfs"), upMain = DumpCheck.versionPath(dump, j.version(), "exefs/main");
+        if (j.program() > 0) {   // program n (pack_android.py --program): its own main with program 0's newest RomFS, its "conorig", which the Mac's split reads for it too
+            File pd = DumpLayout.programDir(dump, j.program());
+            if (pd == null) { j.stepState("identify", "pending"); return "interrupted"; }   // the dump changed: the identify step says how (DumpCheck)
+            upRomfs = DumpCheck.versionPath(dump, DumpLayout.newest(dump), "romfs");
+            upMain = new File(pd, "exefs/main").getPath();
+        }
         File split = new File(od, "split"), splitTmp = new File(od, "split.tmp"), splitScan = j.splitScan(this), xlate = j.results(this), lib = new File(od, "lib");
         String tool;
         String[] argv;
@@ -960,8 +966,8 @@ public final class PackService extends Service {
                     return "interrupted";   // work() sets this step pending and goes on with the first step not done
                 }
                 tool = "scripts/pack_android.py";
-                argv = new String[] {dump.getPath(), "--version", v, "--out", pack.getPath(), "--shader-cache", j.shaderCache().getPath(), "--shader-pkg", new File(split, "pkg").getPath(), "--keep-code", "-j", "1", "--in-process",
-                        "--made-by", "app " + BuildConfig.VERSION_NAME};   // the pack's own marker: the launcher updates its code by itself when only the tools change (Ondevice.ownPack)
+                argv = j.programArgs(new String[] {dump.getPath(), "--version", v, "--out", pack.getPath(), "--shader-cache", j.shaderCache().getPath(), "--shader-pkg", new File(split, "pkg").getPath(), "--keep-code", "-j", "1", "--in-process",
+                        "--made-by", "app " + BuildConfig.VERSION_NAME});   // the pack's own marker: the launcher updates its code by itself when only the tools change (Ondevice.ownPack)
                 // a code-only job (Job.codeOnly) makes a valid pack with no shader library: it takes a current one from the cache when there is one, else packs without
                 // (pack_android.py --optional-shaders); the game builds its shaders while it plays (android/SHADERS.md "Prepare without shaders")
                 if (j.codeOnly()) {

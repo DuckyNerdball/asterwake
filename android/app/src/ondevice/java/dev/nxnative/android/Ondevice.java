@@ -57,6 +57,13 @@ final class Ondevice {
     /** Prepare the dump (MainActivity's Add game, a game card's Prepare again): checked off the main thread, then asked before anything is written */
     static void prepare(MainActivity a, File dump, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }
 
+    /**
+     * Prepare program n of a dump folder (MainActivity.launch: the player picked the Switch 2 Edition, program 1, and this APK has no profile of it nor a pack):
+     * the generic host's job for that program (DumpCheck with program n, pack_android.py --program n), started without a question as Add game starts an unlisted
+     * game's. Its pack goes to the app's packs/&lt;program n's ID&gt;-&lt;build&gt;, where Edition.forPlay finds it; the game's card stays the game's (addGame)
+     */
+    static void prepareProgram(MainActivity a, File dump, int program) { if (panel != null && panel.a == a) panel.picked(dump, true, null, false, false, false, program); }
+
     /** Prepare asked for the shaders (the game page's Update shaders, Build all): as {@link #prepare}, with "Also build all shaders now" ticked when a code update comes first */
     static void prepareShaders(MainActivity a, File dump, boolean again) {
         if (panel == null || panel.a != a) return;
@@ -1081,20 +1088,23 @@ final class Ondevice {
             show();
             startService(j);
         }
+        /** The list's card of this job's game with its pack; for a job of program n &gt; 0 (prepareProgram) the dump's card, whose edition switch plays that pack (Edition.forPlay) */
         Game listedGame(Job j) {
-            for (Game g : Game.load(a)) if (GameList.samePath(g.gameDir, j.dump().getPath()) && GameList.samePath(g.packDir, j.pack().getPath())) return g;
+            for (Game g : Game.load(a)) if (GameList.samePath(g.gameDir, j.dump().getPath()) && (j.program() > 0 || GameList.samePath(g.packDir, j.pack().getPath()))) return g;
             return null;
         }
 
-        /** Whether the list has this job's game with its pack */
-        boolean listed(Job j) {
-            for (Game g : Game.load(a)) if (GameList.samePath(g.gameDir, j.dump().getPath()) && GameList.samePath(g.packDir, j.pack().getPath())) return true;
-            return false;
-        }
+        /** Whether the list has this job's game with its pack (listedGame) */
+        boolean listed(Job j) { return listedGame(j) != null; }
 
         /** The finished job's game into the list (its dump and pack); a picked pack folder (Folders) follows to the new pack */
         void addGame(Job j) {
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
+            if (j.program() > 0) {   // program n's pack: no card of its own (it would replace the game's card, the same dump: GameList); the game's card plays it (Edition.forPlay)
+                Game c = listedGame(j);
+                if (c != null) android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, Edition.name(c)), android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
             if (listed(j)) return;
             Pack p;
             try { p = Pack.read(j.pack()); } catch (IOException e) { return; }
@@ -1139,7 +1149,10 @@ final class Ondevice {
         void picked(File dump, boolean start, File packOverride, boolean again, boolean card) { picked(dump, start, packOverride, again, card, false); }
 
         /** anyBuild: Try anyway for a dump of a build this app does not list (asked first: untested); a job beside the dump that was tried anyway keeps it */
-        void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild) {
+        void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild) { picked(dump, start, packOverride, again, card, anyBuild, 0); }
+
+        /** program: 0 the game, 1 a Switch 2 Edition's program 1 on the generic host (prepareProgram): its ID names the job, the work and the pack folders */
+        void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int program) {
             boolean want = wantShaders && !card;
             wantShaders = false;
             if (a.needAccess(dump)) return;
@@ -1150,16 +1163,16 @@ final class Ondevice {
                 f.wantShaders = want;
                 boolean any = anyBuild;
                 try {
-                    String id = Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
-                    File jf = Job.fileOf(DumpCheck.workOf(dump, id));
-                    if (jf.isFile()) {
+                    String id = program > 0 ? Edition.program1(dump) : Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
+                    File jf = id == null ? null : Job.fileOf(DumpCheck.workOf(dump, id));
+                    if (jf != null && jf.isFile()) {
                         f.existing = jf;
                         try { any |= Job.read(jf).tryAnyway(); } catch (IOException e) { /* another format: a new job replaces it */ }
                     }
                 } catch (IOException e) {
                     // DumpCheck says what is wrong
                 }
-                f.r = DumpCheck.check(dump, f.existing == null, any);
+                f.r = DumpCheck.check(dump, f.existing == null, any, program);
                 if (f.r.ok() && f.r.buildKey != null) {
                     File jobFile = Job.fileOf(f.r.work);
                     f.existing = jobFile.isFile() ? jobFile : null;
@@ -1365,7 +1378,7 @@ final class Ondevice {
                 Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
                 Pack p = Pack.read(packDir);
                 Game g = new Game(r.titleId, p.name.isEmpty() || j.buildKey() != null && p.name.equals(j.titleId()) ? j.name() : p.name, r.dump.getPath(), packDir.getPath());
-                Game.put(a, g);   // one card per game (GameList)
+                if (r.program == 0) Game.put(a, g);   // one card per game (GameList); program n's pack is played by the game's card (addGame)
                 a.refresh();
                 show();
                 new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_ready_to_play)).setMessage(Tx.s(R.string.prepare_pack_fits, packDir.toString())).setPositiveButton(android.R.string.ok, null).show();
@@ -1455,6 +1468,7 @@ final class Ondevice {
         void play() {
             if (job == null) return;
             if (!ready(job)) { Game g = playsOld(job) ? listedGame(job) : null; if (g != null) a.launch(g); return; }   // the older library while the update runs
+            if (job.program() > 0) { Game c = listedGame(job); if (c != null) a.launch(c); return; }   // program n's pack plays from the game's card (Edition.forPlay), never a card of its own (addGame)
             Pack p;
             try { p = Pack.read(job.pack()); } catch (IOException e) { a.error(e.getMessage()); return; }
             if (p.simulated) {

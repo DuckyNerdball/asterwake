@@ -260,7 +260,7 @@ public class Handoff {
         int nextStep=-1;
         int next() { return nextStep; } String state() { return stage; }
         boolean publishedPack() { return packOk; } boolean apkChanged() { return !fresh; }
-        String buildKey() { return generated ? "key" : null; } String titleId() { return "id"; }
+        String buildKey() { return generated ? "key" : null; } String titleId() { return "id"; } int program() { return 0; }
         void finishGpu() { completed=true; recheck=false; }
         void stepNote(String step, String text) { if (!"pack".equals(step)) throw new AssertionError(step); }
         void state(String s, String reason, String error) { stage=s; why=reason; }
@@ -272,7 +272,7 @@ public class Handoff {
     static class DumpLayout {
         static class Found { String error, titleId="id"; JobProfile profile=new JobProfile(); }
         static class JobProfile { String buildKey="key"; }
-        static Found now=new Found(); static Found find(File f) { return now; }
+        static Found now=new Found(); static Found find(File f) { return now; } static Found find(File f, boolean anyBuild, int program) { return now; }
     }
     static class GpuPrepareService {
         static class Result { boolean complete, cancelled; String message="test result"; }

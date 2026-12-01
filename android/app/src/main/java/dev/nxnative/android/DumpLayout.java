@@ -141,6 +141,21 @@ final class DumpLayout {
      * program&lt;n&gt;/ is the base's. null when none has it, and for a .nup, which holds program 0 only
      */
     static File programDir(File dump, int n) {
+        Object[] p = program(dump, n);
+        return p == null ? null : (File) p[1];
+    }
+
+    /**
+     * The version programDir's folder is of (its updates/&lt;v&gt;, 0 for the base's), -1 when there is none: the version pack_android.py --program packs (pack_dump.py
+     * program_dir picks the same folder) and writes as pack.tsv's version, so a generated program's build key (Profile.buildKey, Pack.generatedKey) is made from it
+     */
+    static long programVersion(File dump, int n) {
+        Object[] p = program(dump, n);
+        return p == null ? -1 : (Long) p[0];
+    }
+
+    /** programDir's search: {its version, its folder}, null when none has it */
+    private static Object[] program(File dump, int n) {
         if (Nup.isNup(dump)) return null;
         long best = -1;
         File found = null;
@@ -166,7 +181,7 @@ final class DumpLayout {
             for (File d : cands)
                 if (ver > best && new File(d, "exefs/main.npdm").isFile()) { best = ver; found = d; break; }
         }
-        return found;
+        return found == null ? null : new Object[] {best, found};
     }
 
     /**
@@ -311,13 +326,21 @@ final class DumpLayout {
      * main.npdm and a RomFS is taken (untested), with its modules' own build IDs. The rewriter then applies only what holds for any build (build-gated cuts and the
      * host's fixed addresses check the build ID), and the shaders are found by key
      */
-    static Found find(File dump, boolean anyBuild) {
+    static Found find(File dump, boolean anyBuild) { return find(dump, anyBuild, 0); }
+
+    /**
+     * program n &gt; 0: program n of a folder dump instead of the game (a Switch 2 Edition's program 1, programDir) when this APK has no profile of it (Edition: the
+     * player picked the Edition at Play): its title ID (its main.npdm's), its version (programVersion) and its own ExeFS's modules, registered for the generic host
+     * as an unlisted program 0 is (discover). The job then packs it with pack_android.py --program n. A program with a profile of its own, and a .nup (program 0
+     * only), are refused: their packs are made on a computer
+     */
+    static Found find(File dump, boolean anyBuild, int program) {
         Found f = new Found();
-        f.error = find(f, dump, anyBuild);
+        f.error = find(f, dump, anyBuild, program);
         return f;
     }
 
-    private static String find(Found f, File dump, boolean anyBuild) {
+    private static String find(Found f, File dump, boolean anyBuild, int program) {
         String fn = dump.getName();
         boolean nup = Nup.isNup(dump);
         if (Nup.wrongCase(dump)) return fn + ": rename it so that its name ends in \".nup\" or \".nsp\" (lower case); the tools and the game read only that name.";
@@ -332,19 +355,24 @@ final class DumpLayout {
             return nup ? fn + " holds no game code: no exefs/main in its base or an update package."
                     : dump + " is not a dump folder: it has no base/exefs/main and no updates/<version>/exefs/main. Pick the folder with base/ or updates/ (and dlc/).";
         }
+        File pd = program > 0 ? programDir(dump, program) : null;
+        if (program > 0 && pd == null) return fn + " has no program " + program + " (a Switch 2 Edition's updates/<version>/program/" + program + "/exefs/main.npdm, or the base's).";
         try {
-            f.titleId = Pack.titleIdOf(dump);
+            f.titleId = pd != null ? Pack.programId(new File(pd, "exefs/main.npdm")) : Pack.titleIdOf(dump);
         } catch (IOException e) {
             return e.getMessage();
         }
         Profile prof = Profile.curated(f.titleId);
+        if (program > 0 && (prof != null || !Profile.canGenerate(f.titleId)))   // only the generic host's program n is prepared here
+            return prof == null ? Profile.notIncluded(f.titleId, null)
+                    : f.titleId + " (program " + program + " of this dump) has a profile of its own: make its pack on a computer with scripts/pack_android.py --program " + program + ".";
         if (prof == null && Profile.canGenerate(f.titleId)) {
             try {
-                // Prepare here builds program 0. A card for a bundled Edition still needs its own pack.
-                if (!Profile.switch2(f.titleId) && !Pack.playableIdOf(dump).equals(f.titleId))
+                // Prepare here builds program 0, or program n when asked (a Switch 2 Edition's program 1 without a profile). A card for a bundled Edition still needs its own pack.
+                if (program == 0 && !Profile.switch2(f.titleId) && !Pack.playableIdOf(dump).equals(f.titleId))
                     return Profile.notIncluded(f.titleId, null);
-                long version = have.get(have.size() - 1);
-                f.profile = discover(dump, f.titleId, version, f.buildIds);
+                long version = program > 0 ? programVersion(dump, program) : have.get(have.size() - 1);
+                f.profile = discover(dump, f.titleId, version, f.buildIds, program);
                 f.version = f.build = version;
                 if (nup) f.dlc = Nup.open(dump).of(Nup.ADDON).size();
                 else {
@@ -455,9 +483,14 @@ final class DumpLayout {
         return Pack.programId(n.read(x, -1), dump.getName() + ":" + sel + "/exefs/main.npdm");
     }
 
-    /** A generated build uses the latest version's own complete ExeFS and the RomFS available to that version. */
-    private static Profile discover(File dump, String id, long version, Map<String, String> modules) throws IOException {
-        if (version < 0 || version > 0xffffffffL || !hasRomfs(dump, version)) throw new IOException("The selected version has no usable RomFS or version number.");
+    /**
+     * A generated build uses the latest version's own complete ExeFS and the RomFS available to that version. Program n &gt; 0 (a folder dump's, programDir): its own
+     * ExeFS (BuildCheck.mod's "program/&lt;n&gt;") and RomFS, and program 0's newest RomFS, which pack_android.py --program mounts beside it as "conorig"
+     */
+    private static Profile discover(File dump, String id, long version, Map<String, String> modules, int program) throws IOException {
+        File pd = program > 0 ? programDir(dump, program) : null;
+        boolean romfs = pd != null ? new File(pd, "romfs").isDirectory() && hasRomfs(dump, newest(dump)) : program == 0 && hasRomfs(dump, version);
+        if (version < 0 || version > 0xffffffffL || !romfs) throw new IOException("The selected version has no usable RomFS or version number.");
         byte[] npdm;
         List<String> names = new ArrayList<>();
         String label = null;
@@ -474,7 +507,7 @@ final class DumpLayout {
             for (Nup.Node node : n.children(n.dir(pkg.exefsDir))) if (!node.dir) names.add(node.name);
             label = n.gameMeta().title;
         } else {
-            File exe = new File(dir(dump, version), "exefs");
+            File exe = new File(pd != null ? pd : dir(dump, version), "exefs");
             File meta = new File(exe, "main.npdm");
             if (!meta.isFile() || meta.length() > (4L << 20)) throw new IOException("Invalid or missing exefs/main.npdm.");
             npdm = java.nio.file.Files.readAllBytes(meta.toPath());
@@ -497,7 +530,7 @@ final class DumpLayout {
             if (name.isEmpty() || name.contains("/") || name.contains("\\") || name.equals(".") || name.equals(".."))
                 throw new IOException("Invalid ExeFS file name.");
             boolean module = name.matches("main|rtld|sdk|subsdk[0-9]");
-            byte[] head = BuildCheck.mod(dump, String.valueOf(version), name).head(module ? 0x100 : 4);
+            byte[] head = BuildCheck.mod(dump, pd != null ? "program/" + program : String.valueOf(version), name).head(module ? 0x100 : 4);
             if (!module) {
                 if (java.util.Arrays.equals(head, new byte[]{'N', 'S', 'O', '0'}))
                     throw new IOException("Unsupported ExeFS module " + name);

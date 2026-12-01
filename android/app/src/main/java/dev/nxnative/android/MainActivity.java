@@ -2551,8 +2551,19 @@ public final class MainActivity extends Activity {
 
     private void launch(Game card, Game artCard) {
         if (needAccess(new File(card.gameDir))) return;
+        if (Edition.offered(card) && !Edition.chosen(this, card.titleId)) {   // a set with a Switch 2 Edition: which program Play starts, asked once (the game page's switch changes it)
+            Game c = card;
+            new PadFocus.Builder(this).setTitle(card.name).setMessage(Tx.s(R.string.home_edition_choose))
+                    .setPositiveButton(Tx.s(R.string.home_edition_choose_edition), (d, w) -> { Edition.set(this, c.titleId, true); launch(c, artCard); })
+                    .setNegativeButton(Tx.s(R.string.home_edition_choose_switch), (d, w) -> { Edition.set(this, c.titleId, false); launch(c, artCard); }).show();
+            return;
+        }
         if (Edition.on(this, card.titleId) && Edition.offered(card)) {   // the card's edition switch: program 1 of its set, as a game of its own (Edition.forPlay)
             Game e = Edition.forPlay(this, card);
+            if (e == null && Profile.curated(Edition.program1(new File(card.gameDir))) == null) {   // no pack and no profile of its own: the phone prepares it for the generic host
+                Ondevice.prepareProgram(this, new File(card.gameDir), 1);
+                return;
+            }
             if (e == null) {
                 Ui.explain(this, Tx.s(R.string.home_no_pack_for_the_switch), Tx.s(R.string.home_edition_needs_pack, Edition.name(card), Edition.program1(new File(card.gameDir))),
                         "Game: " + card.gameDir).setPositiveButton(android.R.string.ok, null).show();

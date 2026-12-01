@@ -30,6 +30,7 @@ final class DumpCheck {
         Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (32 hex digits)
         int dlc;
         long free;
+        int program;                // the dump's program it prepares: 0 the game, n > 0 program n (a Switch 2 Edition's program 1 without a profile: DumpLayout.find, pack_android.py --program)
         boolean otherBuild;   // refused only for its build (DumpLayout.Found.otherBuild): Try anyway can prepare it
         boolean untested;     // checked with Try anyway: a build the profile does not list
         String detail = "";   // the technical part of error, for Details
@@ -56,16 +57,20 @@ final class DumpCheck {
     }
 
     /** needFree: check the free space too (a fresh job; a resumed one has written most of what it needs already); anyBuild: Try anyway (DumpLayout.find) */
-    static Result check(File dump, boolean needFree, boolean anyBuild) {
+    static Result check(File dump, boolean needFree, boolean anyBuild) { return check(dump, needFree, anyBuild, 0); }
+
+    /** program n &gt; 0: program n of the dump instead of the game, on the generic host (DumpLayout.find); its title ID names the work and pack folders */
+    static Result check(File dump, boolean needFree, boolean anyBuild, int program) {
         Result r = new Result();
         r.dump = dump;
+        r.program = program;
         r.error = check(r, needFree, anyBuild);
         return r;
     }
 
     /** The dump's layout and builds (DumpLayout.find: the base, an update, or both; the version whose modules are a profile build), then the free space */
     private static String check(Result r, boolean needFree, boolean anyBuild) {
-        DumpLayout.Found f = DumpLayout.find(r.dump, anyBuild);
+        DumpLayout.Found f = DumpLayout.find(r.dump, anyBuild, r.program);
         r.titleId = f.titleId;
         r.otherBuild = f.otherBuild;
         r.untested = f.untested;

@@ -410,7 +410,41 @@ public final class GameListJvmTest {
         gameList(run);
         generated(repo, new File(run, "switch"), python, "0100000000CA0000");
         generated(repo, new File(run, "switch2"), python, "0400000000CA0000");
+        program1(new File(run, "program1"));
         System.out.println("ok " + n);
+    }
+
+    /**
+     * A Switch 2 Edition's program 1 without a profile of its own (Edition, Ondevice.prepareProgram): DumpLayout.find with program 1 takes its title ID, its
+     * version (the update folder that holds it, as pack_android.py --program packs it) and its own modules, and registers that build for the generic host; the
+     * pack --program 1 makes (pack.tsv's version that version, its program and application rows) is of that build key, and BuildCheck checks it against
+     * program 1's folder, not program 0's newest version. Program 0 is found as before; a dump without program 1 is refused
+     */
+    static void program1(File run) throws Exception {
+        Profile.registry = new File(run, "registry");
+        String app = "0100000000CB0000", p1 = "0400000000CB0001";
+        File dump = new File(run, "edition"), prog = new File(dump, "updates/65536/program/1");
+        version(new File(dump, "base/program/0"), app, 16, true);
+        version(prog, p1, 17, true);
+        byte[] meta = npdm(p1);
+        meta[0xc] = 1;   // AArch64
+        write(new File(prog, "exefs/main.npdm"), meta);
+        DumpLayout.Found f = DumpLayout.find(dump, false, 1);
+        check(f.error == null && f.titleId.equals(p1) && f.version == 65536 && f.buildIds.keySet().equals(new java.util.HashSet<>(List.of("main", "sdk")))
+                && f.buildIds.get("main").startsWith(id(17)) && f.profile.generated && f.profile.buildKey.equals(Profile.dumpKey(dump, p1)), "program 1 on the generic host: " + f.error);
+        check(DumpLayout.find(dump).titleId.equals(app) && Profile.dumpKey(dump, app) == null, "program 0 found as before, not registered by program 1");
+        Pack pack = pack(new File(run, "edition-pack"), p1, "65536", "main=" + id(17), "sdk=" + id(3));
+        Files.write(new File(pack.dir, "pack.tsv").toPath(), ("source_build\tmain=" + id(17) + "\nsource_build\tsdk=" + id(3) + "\nprogram\t1\napplication\t" + app + "\n")
+                .getBytes(StandardCharsets.US_ASCII), java.nio.file.StandardOpenOption.APPEND);
+        pack = Pack.read(pack.dir);
+        check(pack.program == 1 && f.profile.buildKey.equals(pack.generatedKey()) && Pack.profileFor(pack.dir, p1) != null, "the --program 1 pack is of the registered build");
+        BuildCheck.Result b = BuildCheck.build(pack, dump);
+        check(b.ok(), "program 1's pack fits program 1's folder: " + b.kind + " " + b.detail);
+        File plain = new File(run, "no-edition");
+        version(new File(plain, "base"), app, 16, true);
+        String none = DumpLayout.find(plain, false, 1).error;
+        check(none != null && none.contains("no program 1"), "a dump without program 1: " + none);
+        Profile.registry = null;
     }
 
     static void generated(File repo, File run, String python, String tid) throws Exception {

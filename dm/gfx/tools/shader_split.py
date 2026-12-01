@@ -5006,6 +5006,8 @@ def dump_addons(dump, identities=None):
     import pack_dump
     try: app, _, dlc = pack_dump.scan(pack_dump.Path(dump))
     except pack_dump.Error as e: red(f'DM_SPLIT_DUMP: {e}')
+    job = os.environ.get('DM_GAME', '')   # the phone's job (PackService): program n > 0 of this application when it prepares a Switch 2 Edition's program 1, for which scan gives program 0
+    if re.fullmatch(r'[0-9A-Fa-f]{16}', job) and int(job, 16) & pack_dump.TITLE_NUMBER & ~0xFF == app & pack_dump.TITLE_NUMBER & ~0xFF: app = int(job, 16)
     roots = [str(r) for r in pack_dump.split_addons(app, dlc)]
     if identities is not None:
         identities.update({str(root): f'{tid:016X}' for tid, root in dlc.items()})

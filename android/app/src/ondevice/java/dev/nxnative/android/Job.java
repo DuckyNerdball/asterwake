@@ -33,7 +33,8 @@ import java.util.Locale;
  * { "format": 1, "title_id", "name", "version", "dump", "work", "pack": the pack folder the job writes,
  *   "apk": { "engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source", "version_code" }: what the outputs depend on (a change restarts the translation, unless the pack's library was kept for the new Vulkan chain: settleKeptChain, "kept_from"),
  *   "state": "pending" | "running" | "paused" | "done" | "failed", "reason": why paused (user, battery, play, thermal, timeout) or "", "error": why failed,
- *   "step": the current step, "steps": { "&lt;step&gt;": { "state": "pending" | "running" | "done", "done", "total", "stage" } }, "code_only": true for a job with no shader translation (create / adopt codeOnly), "redo_code": an adopted job that rewrites the code (adopt; redoesCode), "updated": ms }
+ *   "step": the current step, "steps": { "&lt;step&gt;": { "state": "pending" | "running" | "done", "done", "total", "stage" } }, "code_only": true for a job with no shader translation (create / adopt codeOnly), "redo_code": an adopted job that rewrites the code (adopt; redoesCode), "updated": ms,
+ *   "program": n &gt; 0 for a job of program n of the dump instead of the game (a Switch 2 Edition's program 1 without a profile: DumpCheck, pack_android.py --program; absent for the game) }
  * </pre>
  * A "running" job whose service is gone (the process was killed, the phone rebooted) is resumed by the service (START_STICKY) or the launcher's Resume.
  */
@@ -85,6 +86,7 @@ final class Job {
                 .put("dump", r.dump.getPath()).put("work", r.work.getPath()).put("apk", apk()).put("state", "pending").put("reason", "").put("error", "")
                 .put("step", STEPS[0]).put("created", System.currentTimeMillis()).put("try_anyway", r.untested);
         if (r.buildKey != null) o.put("generated_build", r.buildKey);
+        if (r.program > 0) o.put("program", r.program);   // kept in job.json: a resumed job checks and packs the same program
         // the fake engine never writes over a real pack: its pack is a placeholder in ondevice/
         File pack = "fake".equals(BuildConfig.NX_PACK_ENGINE) ? new File(r.work, "ondevice/fake-pack") : appPack;
         o.put("pack", pack.getPath());
@@ -258,6 +260,18 @@ final class Job {
     synchronized File dump() { return new File(o.optString("dump")); }
     synchronized File work() { return new File(o.optString("work")); }
     synchronized File pack() { return new File(o.optString("pack")); }
+    /** The dump's program the job prepares: 0 the game, n &gt; 0 program n (create; DumpCheck.Result.program) */
+    synchronized int program() { return o.optInt("program"); }
+
+    /** pack_android.py's arguments with --program n for a job of program n &gt; 0 (it then packs that program's own version, whatever --version says); as they are for the game's */
+    String[] programArgs(String[] argv) {
+        int n = program();
+        if (n == 0) return argv;
+        String[] out = java.util.Arrays.copyOf(argv, argv.length + 2);
+        out[argv.length] = "--program";
+        out[argv.length + 1] = String.valueOf(n);
+        return out;
+    }
     // Only the private variant build supplies extra arguments. Ordinary job manifests can never redirect a rewrite.
     private String[] modArgs = {};
     String[] modArgs() { return modArgs; }
@@ -268,8 +282,8 @@ final class Job {
 
     String[] rewriteArgs() {
         String[] args = modArgs();
-        String[] base = {dump().getPath(), "--version", String.valueOf(version()), "--out", pack().getPath(),
-                args.length == 0 ? "--code-only" : "--optional-shaders", "-j", "1", "--in-process"};
+        String[] base = programArgs(new String[] {dump().getPath(), "--version", String.valueOf(version()), "--out", pack().getPath(),
+                args.length == 0 ? "--code-only" : "--optional-shaders", "-j", "1", "--in-process"});
         if (args.length == 0) return base;
         // Finish the variant in the same invocation, with a read-only shader cache.
         java.util.List<String> all = new java.util.ArrayList<>(java.util.Arrays.asList(base));

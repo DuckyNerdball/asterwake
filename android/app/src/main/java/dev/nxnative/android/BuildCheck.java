@@ -158,7 +158,8 @@ final class BuildCheck {
         Profile known = Profile.of(p.titleId);
         if (known != null && known.generated) {
             String key = p.generatedKey();
-            if (key == null || !key.equals(Profile.dumpKey(game, p.titleId)) || DumpLayout.newest(game) != parse(p.version)
+            // (a program pack's version is its program/<n> folder's, pack_android.py --program: DumpLayout.programVersion, not program 0's newest)
+            if (key == null || !key.equals(Profile.dumpKey(game, p.titleId)) || (p.program > 0 ? DumpLayout.programVersion(game, p.program) : DumpLayout.newest(game)) != parse(p.version)
                     || !want.keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList(p.modules))))
                 return new Result(Kind.OTHER_BUILD, Words.s("err_imported_pack_mismatch", "This pack does not match the imported version and its modules. Prepare this dump again."), "");
         }
@@ -167,7 +168,7 @@ final class BuildCheck {
         String name = p.name.isEmpty() ? p.titleId : p.name;
         StringBuilder diff = new StringBuilder();
         String firstMod = null, firstWant = null, firstHave = null;
-        String gv = known != null && known.generated ? p.version : p.gameVersion(game);   // the dump's version with the pack's build IDs (the same code under another version number plays as it is), else the pack's
+        String gv = known != null && known.generated && p.program == 0 ? p.version : p.gameVersion(game);   // the dump's version with the pack's build IDs (the same code under another version number plays as it is), else the pack's; a program pack's program/<n>
         for (Map.Entry<String, String> e : want.entrySet()) {
             Mod nso = mod(game, gv, e.getKey());
             if (nso.error != null) return new Result(Kind.UNREADABLE, nso.error, nso.label + ": " + nso.error);
