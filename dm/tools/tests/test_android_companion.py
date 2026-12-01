@@ -2,7 +2,7 @@
 and CompanionBundleJvmTest (the APK's bundled packages: installed when none or an older one is, a newer imported one stays), plus the pinned list
 dm/third_party/eden-duo-mods/packages.tsv. javac compiles CompanionFile.java with stand-ins for Context, AssetManager, Log, Mods and a small
 org.json (Android's own is not on the desktop). Skipped without a JDK."""
-import re, shutil, subprocess, tempfile, unittest
+import shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]

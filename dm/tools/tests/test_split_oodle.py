@@ -189,8 +189,10 @@ class SplitDecoder(unittest.TestCase):
                 with peer.makefile('rb') as src:
                     src.read(17)
                     peer.sendall(struct.pack('<Q', 8))
-                    for _ in range(8):
-                        time.sleep(0.025)
+                    for _ in range(8):   # 8 gaps of 25 ms: 200 ms in all, past the 120 ms idle timeout, each gap well inside it
+                        # A spin, not time.sleep: macOS timer coalescing (background QoS, as on GitHub's runners) stretched each 25 ms sleep to ~125 ms there
+                        end = time.monotonic() + 0.025
+                        while time.monotonic() < end: pass
                         peer.sendall(b'x')
             t = threading.Thread(target=feed)
             t.start()

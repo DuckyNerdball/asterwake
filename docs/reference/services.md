@@ -1364,7 +1364,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** gRPC in Nintendo's online library (NPLN) aborts at startup (`main+0x21f0c7c`) because its poll engine's initializer (`main+0x21f1280`) finds no wakeup fd while socket calls fail offline.
 - **Cause:** `nn::socket::EventFd` is Linux's `eventfd` exposed through the bsd service. As a local counter it does not require an active network session, but the offline cut had failed all socket calls indiscriminately.
-- **Fix:** implement eventfd counters (descriptors 512..575) directly in `dm/host/hle_net.c`: tracking counts, nonblocking modes and semaphore semantics with `pthread_cond_timedwait` for poll/select.
+- **Fix:** implement eventfd counters (descriptors 512..575) directly in `dm/host/hle_net.c`: tracking counts, nonblocking modes and semaphore semantics with `pthread_cond_timedwait` for poll/select. Poll and select wait in 100 ms slices but run a timeout over 100 ms to its end, as a console's poll does: until 2026-12-01 they stopped after the first quiet slice, so a 2000 ms poll returned 0 at 100 ms and missed a later write (`t_net_eventfd`). A wait of -1 is still one 100 ms idle slice, as with no eventfd.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
 
 ### An asynchronous play report opens prepo:u

@@ -278,7 +278,7 @@ HLE_FORCE_BIG("_ZN2nn2sf4hipc15SendSyncRequestENS_3svc6HandleEPvm", "send a requ
             if (!res && (written > n || dm_guest_write_checked((uintptr_t)m, audio->message, written))) {
                 const uint32_t *reply = audio->message;
                 if (reply[1] >> 31) {
-                    if (reply[2] == (1u << 5)) sf_close_locked(sf_slot(reply[3]));
+                    if (reply[2] == (1u << 5)) { int k = sf_slot(reply[3]); if (k >= 0) sf_close_locked(k); }   // not a host session: nothing of ours to close (g_sf[-1] before)
                     else aud_service_close_event(reply[3]);
                 } else if (g_sf[i].domain && reply[4] == 1) {
                     aud_request req = {0}; aud_reply ignored = {0}; uint32_t move = 0, child = 0;
