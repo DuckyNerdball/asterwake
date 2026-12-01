@@ -191,13 +191,15 @@ class KeyboardOverLowerScreen(unittest.TestCase):
 
 
 class FrontendStartsOnTop(unittest.TestCase):
-    """A frontend on the Thor's lower screen (a dual-screen home) launches through FrontendLaunch: the game and Home open on the top screen at once."""
-    def test_frontend_starts_ask_for_the_top_screen(self):
+    """A frontend on the Thor's lower screen (a dual-screen home) launches through FrontendLaunch: the game and Home it starts move themselves to the top
+    screen in onCreate (ThorLowerScreen.moveToTop), so FrontendLaunch's own starts need nothing."""
+    def test_frontend_starts_land_on_the_top_screen(self):
         src = ACTIVITY.with_name('FrontendLaunch.java').read_text()
-        self.assertIn('startActivity(start, ThorLowerScreen.onTop(this, start));', src)
-        self.assertIn('startActivity(h, ThorLowerScreen.onTop(this, h));', src)
-        self.assertEqual(src.count('startActivity('), 2, 'every start of FrontendLaunch asks for the top screen')
+        self.assertIn('startActivity(new Intent(this, GameActivity.class)', src)
+        self.assertIn('Intent h = new Intent(this, MainActivity.class)', src)
+        self.assertIn('if (saved == null && ThorLowerScreen.moveToTop(this)) { movedToTop = true; return; }', ACTIVITY.read_text())
+        self.assertIn('if (saved == null && ThorLowerScreen.moveToTop(this)) return;', ACTIVITY.with_name('MainActivity.java').read_text())
         lower = ACTIVITY.with_name('ThorLowerScreen.java').read_text()
-        on_top = lower[lower.index('    static Bundle onTop('):lower.index('    static void keepOnTop(')]
-        self.assertIn('if (!onLowerScreen(a)', on_top)   # elsewhere Android picks as before
-        self.assertIn('setLaunchDisplayId(Display.DEFAULT_DISPLAY)', on_top)
+        move = lower[lower.index('    static boolean moveToTop('):lower.index('    static void keepOnTop(')]
+        self.assertIn('if (!onLowerScreen(a) || from.getBooleanExtra(TOP, false)) return false;', move)   # elsewhere, or moved once already: left as it is
+        self.assertIn('setLaunchDisplayId(Display.DEFAULT_DISPLAY)', move)

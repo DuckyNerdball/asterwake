@@ -18,6 +18,11 @@ Rows appear only when the game's profile has them. If this app has no profile fo
 - **When to toggle:** off if you want the game to wait for a complete shader library (a Prepare of all shaders, or an imported library) before it starts.
 - **Default:** on.
 
+## Predict unseen pipelines
+- **What it does:** guesses the graphics pipelines of places you have not visited yet and builds them once, in the *Compiling pipelines* screen when the game starts, so a first visit stutters less. Uses up to 1 GB of storage and almost no memory.
+- **When to toggle:** on if first visits to new areas stutter; off to start faster (only recorded pipelines are built).
+- **Default:** off.
+
 ## Game options
 
 ### Full vegetation

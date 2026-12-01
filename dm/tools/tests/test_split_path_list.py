@@ -77,7 +77,7 @@ class PathList(unittest.TestCase):
         self.assertEqual(self.split('odd', rom, main), plain, 'the same shaders from the same files under another name')
 
     def test_split_reads_only_selected_compiler_outputs(self):
-        from test_unity_text_glslc import glslc_output
+        from dm.tools.tests.test_unity_text_glslc import glslc_output
         rom, main = self.dump('dump', 1)
         captures = Path(rom).parent / 'glslc_capture'
         captures.mkdir()

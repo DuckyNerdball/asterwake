@@ -42,7 +42,7 @@ class Prepare(unittest.TestCase):
                 self.assertIsNone(scan.submit((str(path), 'p.zs')))
 
     def test_split_cache_replaces_changed_content_and_rejects_a_torn_entry(self):
-        from test_split_targeted import bnsh, ps, vs
+        from dm.tools.tests.test_split_targeted import bnsh, ps, vs
         scan = prepare_split.PrepareScan(None, 1, self.root)
         split = prepare_split.split
         def read(n):

@@ -291,3 +291,5 @@ main/java/dev/nxnative/android/PackUi.java	# the game and the profile inputs thi
 ondevice/java/dev/nxnative/android/Ondevice.java	 moved in, no check
 ondevice/java/dev/nxnative/android/Ondevice.java	; the sampled check decides)
 main/java/dev/nxnative/android/SelftestActivity.java	DM_VK_DRIVER=
+# A log line (Native.note), not shown in the interface
+main/java/dev/nxnative/android/GameActivity.java	 by the player

@@ -37,7 +37,8 @@ static unsigned char good[36] = {32, 0, 0, 0, 1, [32] = 0x42};
 #define VK_PIPELINE_CACHE_HEADER_VERSION_ONE 1
 static enum scenario mode;
 static int reports, queries, copies, recipe_calls;
-static uint64_t clock_ns, g_made = 2;
+static uint64_t clock_ns;
+static _Atomic uint64_t g_made = 2;
 static _Atomic uint64_t g_saved_at = 1, g_save_ns_total;
 static int g_pc = 1, g_pc_lib = 1, g_pc_persisted = 1;
 static size_t g_pc_size;
@@ -181,7 +182,9 @@ static const char *vka_driver_tag(void) { return ""; }
 static void vka_pcache_name(char *p, size_t n, const char *d, const char *t, const char *g) {
     snprintf(p, n, "%s/cache%s%s", d, t, g);
 }
-static uint64_t clock_ns = 100000000000ull, g_made = 1, g_pc_lib;
+static uint64_t clock_ns = 100000000000ull, g_pc_lib;
+static _Atomic uint64_t g_made = 1;
+static _Atomic int g_prep;   // (vka_pso.c: the boot hold; 0 here, outside it)
 static _Atomic uint64_t g_saved_at, g_save_ns;
 static uint64_t now_ns(void) { return clock_ns; }
 static uint64_t vka_shader_lib_id(void) { return 1; }

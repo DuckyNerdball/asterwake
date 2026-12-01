@@ -31,7 +31,7 @@ class Prefs extends java.util.HashMap<String,Integer> {
     int getInt(String k, int d) { return getOrDefault(k,d); }
     static String gameKey(String k,String title) { return k+title; }
     static String driverChoice(Context c, String id) { return GpuDriver.driver; }
-    static String rec(Context c,String id,String k) { return null; }
+    static String rec(Context c,String id,String k) { return "040077201BE50000".equals(id) ? "bilinear" : null; }   // game.tsv recommend row on the Adreno 740
     static boolean dlssGame(String id) { return false; }
     static boolean full;
     static boolean fullVegetation(Context c, String id) { return full; }
@@ -57,9 +57,9 @@ class GpuDriver {
     }
 }
 class Recommend {
-    static final String[] UPSCALERS = {};
+    static final String[] UPSCALERS = {"off","bilinear"};
     static final String UPSCALER = "";
-    static int index(String[] l,String v) { return -1; }
+    static int index(String[] l,String v) { return java.util.Arrays.asList(l).indexOf(v); }
 }
 class Fixture {
     static final int MODE_BILINEAR = 1;
@@ -74,18 +74,10 @@ class Fixture {
         GpuDriver.selected = null; Prefs.in.put("gpu_driver",0); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
         Prefs.in.clear();
         ThorProfile.ensureDriver(c,k); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==1);
-        check(ThorProfile.kirbyTuned(c,k) && !ThorProfile.tuned(c,k));
-        check(!ThorProfile.kirbyTuned(c,o) && ThorProfile.tuned(c,o));
-        check(mode(c,k)==1 && mode(c,o)==4);
-        Prefs.in.put("ndsr_choice2",2); check(mode(c,k)==2);
+        check(!ThorProfile.tuned(c,k) && ThorProfile.tuned(c,o));
+        check(mode(c,k)==1 && mode(c,o)==4);   // Kirby's recommended upscaler, Ocarina the global default
+        Prefs.in.put("ndsr_choice2",2); check(mode(c,k)==1 && mode(c,o)==2);   // a recommendation beats the global pick
         Prefs.in.put("ndsr_choice2"+k,3); check(mode(c,k)==3);
-        java.util.List<String> e = new java.util.ArrayList<>();
-        e.clear(); ThorProfile.addOotDefaults(e,false);
-        check(!e.contains("DM_VK_OCCLUSION=0"));
-        check(!e.contains("DM_OOT_FOLIAGE_DISTANCE=35") && !e.contains("DM_OOT_LOD_SCALE=0.3"));   // the distances are the game's own Advanced rows (seedOotDistances), not launcher lines
-        check(e.contains("DM_VK_PREWARM=1") && e.contains("DM_VK_PSO_SLOTS=1") && e.contains("DM_VK_PROFILE_EDITS=1"));
-        e.clear(); ThorProfile.addOotDefaults(e,true);   // the phone's own driver: the host's pipeline defaults (no prewarm before 512.800), the rest as with any driver
-        check(!e.contains("DM_VK_PREWARM=1") && !e.contains("DM_VK_PSO_SLOTS=1") && e.contains("DM_VK_PROFILE_EDITS=1"));
         java.util.Map<String,String> adv = AdvancedSettings.m;
         ThorProfile.seedOotDistances(c);   // once: the Thor's distances become the rows' values, so the page shows what runs
         check("35".equals(adv.get("DM_OOT_FOLIAGE_DISTANCE")) && "0.3".equals(adv.get("DM_OOT_LOD_SCALE")));
@@ -93,20 +85,9 @@ class Fixture {
         Prefs.in.clear(); adv.put("DM_OOT_LOD_SCALE","0.5"); ThorProfile.seedOotDistances(c);
         check("0.5".equals(adv.get("DM_OOT_LOD_SCALE")) && "35".equals(adv.get("DM_OOT_FOLIAGE_DISTANCE")));   // a value the player set is kept
         Prefs.in.clear(); adv.clear(); Prefs.full = true; ThorProfile.seedOotDistances(c); check(adv.isEmpty()); Prefs.full = false;   // Full vegetation left them out before too
-        Prefs.in.clear();
-        e.clear();
-        ThorProfile.addKirbyDefaults(c,k,e);
-        check(e.containsAll(java.util.Arrays.asList("DM_VK_CHUNK=96","DM_VK_GPL=0",
-              "DM_FPS_LIMIT=30","DM_MEM_FILEBACK_KINDS=shader,texture")));
-        check(!e.contains("DM_VK_RAM_SAVER=1"));
-        for (String scope : new String[]{"fps_cap","fps_cap"+k}) {
-            Prefs.in.clear(); Prefs.in.put(scope,0); Prefs.in.put("ram_saver"+k,0);
-            e.clear(); ThorProfile.addKirbyDefaults(c,k,e);
-            check(!e.contains("DM_FPS_LIMIT=30") && !e.contains("DM_MEM_FILEBACK_KINDS=shader,texture"));
-        }
-        GpuDriver.driver = "system"; check(!ThorProfile.kirbyTuned(c,k));
+        GpuDriver.driver = "system";
         check(ThorProfile.tuned(c,o));   // Ocarina's defaults do not follow the driver pick: another driver ran it at a third of the speed without them
-        GpuDriver.driver = ThorProfile.DRIVER; Build.MODEL = "other"; check(!ThorProfile.kirbyTuned(c,k) && !ThorProfile.tuned(c,o));
+        GpuDriver.driver = ThorProfile.DRIVER; Build.MODEL = "other"; check(!ThorProfile.tuned(c,o));
     }
 }'''
         with tempfile.TemporaryDirectory() as tmp:

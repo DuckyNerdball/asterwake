@@ -7,7 +7,7 @@ import subprocess
 import sys
 import unittest
 
-import test_nsp as fx
+from dm.tools.tests import test_nsp as fx
 from encrypted_nsp_fixture import Fixture, aes, xts_header
 
 

@@ -32,8 +32,8 @@ final class UsersUi {
     private UsersUi() {}
 
     // The icons: an emoji on a colour (Users.AVATARS of them; the emoji stay in code)
-    private static final String[] EMOJI = {"🍌", "🦊", "🐸", "🐙", "🐼", "🦄", "🚀", "🎮", "🔥", "🌈", "🍄", "🐱"};
-    private static final int[] COLOR = {0xFFF7D154, 0xFFF28C38, 0xFF5BB85D, 0xFF8E6BD8, 0xFF7C8798, 0xFFEC6FB0, 0xFF3B82F6, 0xFF14B8A6, 0xFFEF4444, 0xFF38BDF8, 0xFFE11D48, 0xFFA78BFA};
+    private static final String[] EMOJI = {"🌠", "🦊", "🐸", "🐙", "🐼", "🦄", "🚀", "🎮", "🔥", "🌈", "🍄", "🐱"};
+    private static final int[] COLOR = {0xFFC17AE7, 0xFFF28C38, 0xFF5BB85D, 0xFF8E6BD8, 0xFF7C8798, 0xFFEC6FB0, 0xFF3B82F6, 0xFF14B8A6, 0xFFEF4444, 0xFF38BDF8, 0xFFE11D48, 0xFFA78BFA};
     static final int PICK_PHOTO = 9;
 
     private static EditText nameField;   // the open player page's name field, kept when the page closes

@@ -130,8 +130,8 @@ int main(void) {
                  tex[tex.index('static void gw_grow'):tex.index('// DM_VK_NANSCAN storage watch')]]
         commit = tex.index('void vka_tex_gw_commit')
         parts.append(tex[commit:tex.index('\n}', commit) + 2])
-        stage = draw[draw.index('static int stage_writes('):]
-        locals_ = stage[stage.index('    VkDescriptorBufferInfo map'):stage.index('    for (int i')]
+        stage = draw[draw.index('int stage_write_descriptors('):]
+        locals_ = stage[stage.index('    VkDescriptorBufferInfo map'):stage.index('    VkFormat paired')]   # the raw-memory locals; the sampler ones after them are not used here
         cases = stage[stage.index('case VKA_R_GMEM_MAP:'):stage.index('case VKA_R_SHARED_SPILL:')]
         fixture = fixture.replace('MAP_LOCALS', locals_).replace('MAP_CASE', cases)
         with tempfile.TemporaryDirectory() as tmp:

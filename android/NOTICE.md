@@ -1,6 +1,6 @@
-# Banana Native: license notice for the Android build
+# Asterwake: licence notice for the Android build
 
-Banana Native (the Android launcher in `android/app` and the host it builds, `libnxhost.so`) is based on [nxnative](https://github.com/seedds/nxnative) by seedds,
+Asterwake (the Android launcher in `android/app` and the host it builds, `libnxhost.so`) is a fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative), which is based on [nxnative](https://github.com/seedds/nxnative) by seedds,
 which is MIT-licensed ([LICENSE](../LICENSE)).
 
 **The Android build that includes LSFG is GPL-3.0-or-later.** By default the host links Lossless Scaling frame generation, a C port of
@@ -143,3 +143,14 @@ The second-screen companion runtime is included in the Android host.
 The launcher's wordmark font, [`android/app/src/main/res/font/bitcount_prop_single.ttf`](app/src/main/res/font/bitcount_prop_single.ttf), is Bitcount Prop Single by
 The Bitcount Project Authors ([TYPETR-Bitcount](https://github.com/petrvanblokland/TYPETR-Bitcount)), under the
 [SIL Open Font License 1.1](../dm/third_party/bitcount/OFL.txt).
+
+Also in this build, each under its own licence (the files name it where code was taken):
+[Peanuts Native](https://github.com/igawa6/peanuts-native) by igawa6 (host and renderer fixes, the frame clock, the Mii database, user pictures, the AES library and the companion host integration);
+the companion runtime from [Eden Duo](https://github.com/igawa6/eden-duo) and the packages from [eden-duo-companions](https://github.com/igawa6/eden-duo-companions), both by igawa6 (GPL-3.0);
+[Swap2-Native](https://github.com/mamcjr/Swap2-Native) by mamcjr (MIT: the occlusion queries in `vka_exec.c` and host code, `dm/third_party/eden-duo-mods/LICENSE.host`);
+plumber-racer-2 by seedds (MIT: the soft texture format in `vka_soft.h` and `vka_tex.c`);
+[AstralChain-Dynamic-FPS](https://github.com/yogesh1239/AstralChain-Dynamic-FPS) by yogesh1239 (MIT, notice in `dm/games/01007300020FA000/patches.py`);
+SciresM and Kaphotics (ISC, notice in `dm/gfx/tools/drp.py`);
+MacNativeGames' Super Mario Bros. Wonder frame clock (MIT, `dm/third_party/macnativegames`);
+[SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools) by The Khronos Group (Apache-2.0: `libSPIRV-Tools-shared.so`, the on-device packer's validator) and the .NET runtime (MIT) in `libdmsh_xlate.so`.
+Thanks to them.

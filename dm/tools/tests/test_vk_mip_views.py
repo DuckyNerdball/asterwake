@@ -50,8 +50,9 @@ static _Atomic uint32_t versions[4], *g_tver=versions, g_tgen;
 static void dirty(int **ids, int *n, int *cap, uint8_t **flag, int max, int id) { ++*n; }
 static int vka_fmt_of(int f, vka_fmt *out) { return 0; }
 static uint32_t view_start, view_count;
-static VkImageView vka_view(vka_img *i, VkFormat f, VkImageViewType type, VkImageAspectFlags asp,
-                            uint32_t lv, uint32_t nl, uint32_t a, uint32_t na, const VkComponentMapping *m) {
+static VkImageView image_view(vka_img *i, VkFormat f, VkImageViewType type, VkImageAspectFlags asp,
+                              uint32_t lv, uint32_t nl, uint32_t a, uint32_t na, const VkComponentMapping *m,
+                              VkFormat *actual) {
     view_start=lv; view_count=nl; return (VkImageView)(uintptr_t)1;
 }
 REPLAY
@@ -59,7 +60,7 @@ static void expect_view(vka_img *im, int base, int count, unsigned start, unsign
     treg_ent e = {0};
     e.t.d=im->d;
     if (base >= 0) { e.has_v=1; e.v.set_levels=1; e.v.base_level=base; e.v.nlevels=count; }
-    VkImageView v=view_of(&e, im, VK_IMAGE_VIEW_TYPE_2D, 0, VK_FORMAT_UNDEFINED);
+    VkImageView v=view_of(&e, im, VK_IMAGE_VIEW_TYPE_2D, 0, VK_FORMAT_UNDEFINED, NULL);
     assert((v != VK_NULL_HANDLE) == (levels > 0));
     if (levels) { assert(view_start == start); assert(view_count == levels); }
 }

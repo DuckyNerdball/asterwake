@@ -3,11 +3,11 @@
 Back to the [main page](../../.github/README.md).
 
 Unofficial and experimental, tested on one phone. Not affiliated with Nintendo, nxnative, Eden or
-[nx2android](https://github.com/shirai91/nx2android): please don't send them bug reports about this. Banana Native is
-its own codebase, ported from [nxnative](https://github.com/seedds/nxnative), and not a fork of nx2android; a few shader
-translator fixes are adapted from nx2android (MIT), credited in [NOTICE](../../android/NOTICE.md). Most of the code was
-written with an AI coding assistant (Claude) and tested by hand. Releases are only published on the project's page on
-[git.eden-emu.dev](https://git.eden-emu.dev/moceure/BananaNative/releases).
+[nx2android](https://github.com/shirai91/nx2android): please don't send them bug reports about this. Asterwake is a
+fork of Banana Native, which is ported from [nxnative](https://github.com/seedds/nxnative), and not a fork of
+nx2android; a few shader translator fixes are adapted from nx2android (MIT), credited in
+[NOTICE](../../android/NOTICE.md). Releases are only published on the project's
+[GitHub page](https://github.com/Link-248/asterwake/releases).
 
 ## What it contains, and what it needs
 

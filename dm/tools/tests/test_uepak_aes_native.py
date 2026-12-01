@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from test_uepak_aes import CIPHER, KEY, PLAIN, REPO, uepak
+from dm.tools.tests.test_uepak_aes import CIPHER, KEY, PLAIN, REPO, uepak
 
 
 @unittest.skipUnless(platform.system() == 'Darwin' and platform.machine() == 'arm64', 'requires arm64 macOS')

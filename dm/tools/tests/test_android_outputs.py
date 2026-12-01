@@ -35,7 +35,8 @@ class NoFolderRename(unittest.TestCase):
         self.assertIn('Outputs.begin(split)', s)
         self.assertIn('Outputs.finish(split)', s)
         self.assertIn('Outputs.complete(split)', s)
-        self.assertNotIn('Files.move(', s)
+        # The only move left is the imported output's staging file to its final name (a file, not a folder)
+        self.assertEqual(s.count('Files.move('), s.count('Files.move(staging.toPath(), new File(captured, name).toPath()'))
 
 
 class OutputsThatWent(unittest.TestCase):
