@@ -114,7 +114,7 @@ class Lz4Archive(unittest.TestCase):
             rows = [(i * len(block), len(block), len(raw), 3) for i in range(count)]
             pak(self.rom / 'Game.pak', library(rows, block * count))
             uniq = {}
-            peaks.append(peak_bytes(lambda: self.prepare(uniq)))
+            peaks.append(peak_bytes(lambda uniq=uniq: self.prepare(uniq)))
             last = split.ue_record(f'/ue_shaders/{NAME}', count - 1, 3, raw)
             self.assertEqual(uniq, split.last_entries([last]))
             print(f'\nPrepare, {count * len(raw) / 2**20:.0f} MiB decoded: {peaks[-1] / 2**20:.2f} MiB peak')
@@ -308,7 +308,7 @@ uepak.finish(*sys.argv[1:])
                 self.assertEqual((entry['compression'], n), ('LZ4', 0))
                 uepak.finish(str(self.work), str(self.out))
             peak = peak_bytes(stream)
-            old = peak_bytes(lambda: uepak.decoded_archive(data, uepak.lz4_shaders(data, uepak.archive(data))))
+            old = peak_bytes(lambda data=data: uepak.decoded_archive(data, uepak.lz4_shaders(data, uepak.archive(data))))
             self.assertGreaterEqual(old, count * len(raw))
             self.assertLess(peak, 4 << 20)
             self.assertEqual((self.out / NAME).stat().st_size, uepak.archive(data)['code'] + count * len(raw))

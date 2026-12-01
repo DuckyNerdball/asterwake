@@ -140,7 +140,7 @@ class Discovery(unittest.TestCase):
             for label, dump in [('folder', self.dump), ('fd', stand)]:
                 out = self.root / label; profiles = self.root / f'{label}-profiles'
                 log = self.root / 'pack.log'
-                def run(mode):
+                def run(mode, dump=dump, out=out, profiles=profiles, log=log):   # this pass's paths, bound now (ruff B023)
                     args = [dump, '--out', out, mode, '--in-process', '--no-shaders']
                     return pack_android.run_in_process(REPO / 'scripts/pack_android.py', args, {'DM_GAMES_DIR': str(profiles)}, log)
                 self.assertEqual(run('--code-only'), 0, log.read_text())

@@ -1079,7 +1079,7 @@ def _finish_archives(work, stage, meta, results):
         if x.get('compression') == 'LZ4':
             decoded = _finish_lz4(path, target, x['shaders'])
         else:
-            def result(i, _stored, raw):
+            def result(i, _stored, raw, name=name):   # name bound now (ruff B023); called within this archive's _write_archive
                 if not results or next(records, None) != [name, i] or results.read(4) != struct.pack('<I', raw) or not raw:
                     raise ValueError(f'{name}: shader {i} was not decoded to its declared size')
                 record = results.read(raw)
