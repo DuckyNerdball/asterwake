@@ -88,7 +88,7 @@ public final class UpdateCheckJvmTest {
         eq("[x](", md("[x]("), "a broken link stays");
     }
 
-    static final UpdateCheck.Source GH = UpdateCheck.SOURCES.get(0), FJ = UpdateCheck.SOURCES.get(1);
+    static final UpdateCheck.Source GH = UpdateCheck.SOURCES.get(0), FJ = UpdateCheck.forgejo("owner/name");   // a second source (update.txt forgejo=): the release app asks GitHub alone
 
     static UpdateCheck.Asset fjApk(String tag) {
         return new UpdateCheck.Asset("banana-native-" + tag + ".apk", "https://git.eden-emu.dev/moceure/BananaNative/releases/download/" + tag + "/banana-native-" + tag + ".apk", 44791088, null);
@@ -100,12 +100,13 @@ public final class UpdateCheckJvmTest {
 
     /** The release sources: their fixed APIs, parsing both APIs' JSON (fixture: a recorded, trimmed Forgejo answer), the newest across sources, the asset hosts */
     static void sources(String fixture) throws java.io.IOException {
-        eq(2, UpdateCheck.SOURCES.size(), "two sources");
-        eq("GitHub", GH.name, "GitHub first");
-        eq("https://api.github.com/repos/moceure/BananaNative/releases?per_page=10", GH.api, "GitHub's API");
-        eq("git.eden-emu.dev", FJ.name, "then the Forgejo mirror");
-        eq("https://git.eden-emu.dev/api/v1/repos/moceure/BananaNative/releases?limit=10", FJ.api, "Forgejo's API");
-        eq("https://git.eden-emu.dev/moceure/BananaNative/releases", FJ.page, "Forgejo's release page");
+        eq(1, UpdateCheck.SOURCES.size(), "one source");
+        eq("GitHub", GH.name, "GitHub");
+        eq("https://api.github.com/repos/Link-248/asterwake/releases?per_page=10", GH.api, "Asterwake's releases API");
+        eq("https://github.com/Link-248/asterwake/releases", GH.page, "Asterwake's release page");
+        eq("git.eden-emu.dev", FJ.name, "forgejo() for update.txt");
+        eq("https://git.eden-emu.dev/api/v1/repos/owner/name/releases?limit=10", FJ.api, "Forgejo's API");
+        eq("https://git.eden-emu.dev/owner/name/releases", FJ.page, "Forgejo's release page");
 
         // Forgejo's real answer (v0.2.0)
         String json = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fixture)), java.nio.charset.StandardCharsets.UTF_8);
@@ -333,7 +334,7 @@ public final class UpdateCheckJvmTest {
         eq("https://example.test/r?a=1&_=t#x", UpdateCheck.busted("https://example.test/r?a=1#x", "t"), "before a fragment");
         eq(true, UpdateCheck.busted(FJ.api, "1").startsWith(FJ.api), "the source's URL is a prefix");
         eq(true, UpdateCheck.busted(GH.api, "1").startsWith(GH.api), "GitHub's as well");
-        eq(FJ.api, UpdateCheck.SOURCES.get(1).api, "the source's own URL is unchanged");
+        eq("https://api.github.com/repos/Link-248/asterwake/releases?per_page=10", UpdateCheck.SOURCES.get(0).api, "the source's own URL is unchanged");
         eq(null, UpdateCheck.busted(null, "t"), "null");
 
         // release notes (ReleaseNotes)
