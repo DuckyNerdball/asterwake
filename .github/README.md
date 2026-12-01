@@ -1,4 +1,4 @@
-<p align="center"><img src="../android/images/asterwake-icon.png" alt="Asterwake's drone on a violet ground" width="144"></p>
+<p align="center"><img src="../android/images/asterwake-icon.png" alt="Asterwake's drone on a starfield" width="144"></p>
 
 <h1 align="center">Asterwake</h1>
 

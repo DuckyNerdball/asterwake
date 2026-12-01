@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The themed icon: the drone's silhouette with its eye cut out (drawable-nodpi/ic_launcher_monochrome.png) and the variant's badge -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_monochrome" />
+    <item android:drawable="@drawable/ic_launcher_badge_mono" />
+</layer-list>

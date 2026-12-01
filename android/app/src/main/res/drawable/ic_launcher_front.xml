@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The adaptive icon's front: the drone (drawable-nodpi/ic_launcher_foreground.png, over the starfield ic_launcher_stars.png) and the variant's badge
+     (src/variant-test or src/variant-play, picked by -PnxPlay / -PnxLive in build.gradle) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_foreground" />
+    <item android:drawable="@drawable/ic_launcher_badge" />
+</layer-list>

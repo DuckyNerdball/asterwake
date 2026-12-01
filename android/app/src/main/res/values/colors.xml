@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The icon's ground (deep violet) behind the drone -->
-    <color name="ic_launcher_background">#FF2B2342</color>
+    <color name="ic_launcher_background">#FF15121D</color>
 
     <!-- The launcher's palette (Ui.java, themes.xml), taken from the drone sprite: violet and lilac on a pale lavender home, mint for ready, the eye's red
          for problems. The bn_banana names are the primary colour (the "aster" violet). values-night has the dark set -->
