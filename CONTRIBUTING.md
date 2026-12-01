@@ -1,8 +1,8 @@
 # Contributing
 
-Issues and pull requests are welcome. This page says how a change gets into Banana Native, the Android compatibility layer. What the code does and where things are is in [AGENTS.md](AGENTS.md), [android/README.md](android/README.md) and [docs/development.md](docs/development.md).
+Issues and pull requests are welcome. This page says how a change gets into Asterwake. What the code does and where things are is in [AGENTS.md](AGENTS.md), [android/README.md](android/README.md) and [docs/development.md](docs/development.md).
 
-Banana Native maintains the Android path only: the launcher (`android/app`), the Android host (`android/host`, `dm/host`), the Vulkan backend (`dm/gfx/vk_android`), the shader chain and the tools. The Mac and iOS path (the Metal host, Mac apps and IPAs) is [nxnative](https://github.com/seedds/nxnative)'s: send changes and reports about it there. A change here must not break the Mac tools the shader chain uses, but it does not need to be built or tested on Mac or iOS.
+Asterwake maintains the Android path only: the launcher (`android/app`), the Android host (`android/host`, `dm/host`), the Vulkan backend (`dm/gfx/vk_android`), the shader chain and the tools. The Mac and iOS path (the Metal host, Mac apps and IPAs) is [nxnative](https://github.com/seedds/nxnative)'s: send changes and reports about it there. A change here must not break the Mac tools the shader chain uses, but it does not need to be built or tested on Mac or iOS.
 
 ## Reporting a problem
 
@@ -28,7 +28,7 @@ Never commit or attach game files, keys, title keys or anything extracted from a
 
 ## A pull request
 
-- **One change per PR, off the current `android` branch.** Rebase on `android` rather than merging it in. A branch forked before a history rewrite carries old copies of public commits and cannot be merged, whatever the merge button says: start a new branch from the current `android` and cherry-pick your own commits onto it.
+- **One change per PR, off the current `main` branch.** Rebase on `main` rather than merging it in. A branch forked before a history rewrite carries old copies of public commits and cannot be merged, whatever the merge button says: start a new branch from the current `main` and cherry-pick your own commits onto it.
 - **Commits.** Each commit message says what changed and why, in plain English sentences, as the history does: the symptom, the cause, the fix, and what was measured or checked.
 - **Source only.** No binaries of any kind: no translator DLLs (`dm/gfx/tools/dmsh_xlate_bin`), no `.so`, APK, GPU driver, shader library or prewarm seed. The maintainer builds every binary from source. A translator change is the `.cs` diff plus the shaders it fixes.
 - **The shader chain.** Do not change `dm/gfx/tools/dmsh_chain.lock` or the chain headers (`dm/gfx/nvn/dmsh_chain.h`, `dmsh_chain_vk.h`): they are regenerated here, because a new chain version means a shader rebuild for every player. Say which games' shaders your change affects, with evidence: a change to the translator or to a shader chain tool (`dm/third_party/ryujinx`, `dm/gfx/tools/dmsh_*`, `vk_android_*`) needs a **shader impact report** in the PR text. Build the library of one game you have (a sample is enough: every 25th key of its map, `vk_android_build.py` with a key list) once with the current tools and once with yours, and say how many of the sample's entries differ (`vk_delta.tsv` hashes) and in which stage. If old games' entries change, the PR is shipped as an opt-in shader update (old libraries keep playing; the maintainer publishes the delta manifests), so say that too. A PR that adds a game brings that game's profile tables, not a library.
@@ -40,7 +40,7 @@ Never commit or attach game files, keys, title keys or anything extracted from a
 
 ## Checking a change
 
-There is no CI on the public repository: run the checks yourself and say in the PR which ran ([Checking a change for Android](docs/agents/06-dev-loop.md#checking-a-change-for-android); by what the change touches: [Before you open a pull request](docs/agents/06-dev-loop.md#7-before-you-open-a-pull-request)).
+CI runs the host, sanitizer and Python tests and the linters on every push to `main` and on every pull request; the runs of a contributor from outside the project start once the maintainer approves them. CI has no phone, so run the checks below yourself too and say in the PR which ran ([Checking a change for Android](docs/agents/06-dev-loop.md#checking-a-change-for-android); by what the change touches: [Before you open a pull request](docs/agents/06-dev-loop.md#7-before-you-open-a-pull-request)).
 
 1. **Unit tests**: `make -C dm/host/tests GAME=<id> run`, and `make -C dm/gfx/tests GAME=<id> run` when the change reaches graphics or the shader chain. The maintainer runs them on macOS, so new tests must pass there: no `-no-pie`, no AddressSanitizer leak detection, no Linux-only flags such as `MAP_FIXED_NOREPLACE`.
 2. **Python tests**: `DM_GAME=<id> python3 -m unittest discover -s dm/tools/tests`. They include the launcher's JVM tests (`test_android_*.py`) and the docs check (`test_docs.py`).
@@ -50,10 +50,10 @@ Say what was not checked too.
 
 ## Large changes
 
-- **Agree on the scope first.** Open an issue before writing a change that adds a device class or a GPU vendor, adds a second implementation of an existing path, or runs to more than about 1,000 lines. A large PR built on an older `android` can rarely be reviewed or merged, however well it was tested.
-- **One concern per PR.** A launcher feature, a host change and one game's fixes are separate PRs, each on the current `android`.
+- **Agree on the scope first.** Open an issue before writing a change that adds a device class or a GPU vendor, adds a second implementation of an existing path, or runs to more than about 1,000 lines. A large PR built on an older `main` can rarely be reviewed or merged, however well it was tested.
+- **One concern per PR.** A launcher feature, a host change and one game's fixes are separate PRs, each on the current `main`.
 - **Supported phones** are the ones the [README](README.md) names: Android 13 or later, a Snapdragon (Adreno) GPU, and at least 12 GB of RAM. Supporting other GPUs or smaller phones is the maintainer's decision, so ask in an issue first: it adds code paths that every later change has to keep working and that few contributors can test.
 
 ## How changes get in
 
-The maintainer reviews every PR against [the review checklist](docs/agents/07-pr-review.md), builds and tests it on the current tree, runs it on the phone, and merges it into `android`, so the PR shows as merged and its author as a contributor. The maintainer may ask for a split, or rebase a PR that conflicts with `android`. A merged change reaches players with the next release.
+The maintainer reviews every PR against [the review checklist](docs/agents/07-pr-review.md), builds and tests it on the current tree, runs it on the phone, and merges it into `main`, so the PR shows as merged and its author as a contributor. The maintainer may ask for a split, or rebase a PR that conflicts with `main`. A merged change reaches players with the next release.
