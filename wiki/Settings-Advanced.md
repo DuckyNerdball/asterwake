@@ -63,6 +63,12 @@ Rows you set are written into the log of the next run (`[adv]` lines), so a shar
 - **What to expect:** distant models look simpler and may change as you walk closer.
 - **Default:** Auto.
 
+### Faster plant shaders
+- **What it does:** Ocarina of Time only, with the game's shader edits on (the Thor with the bundled driver). The plant shaders skip work on grass blades that are not plants, which they never draw, and add up their triangle counts in one step instead of 32. The picture is the same.
+- **When to toggle:** turn it off only if plants or bushes look wrong; then tell us where. It takes effect at the next game start.
+- **What to expect:** in Zora's Domain with Full vegetation, the GPU frame went from 67.8 to 56.3 ms at the cave entrance (2026-12-01).
+- **Default:** On.
+
 ## Rows for memory and speed
 
 These are in the Advanced group, collapsed. None is measured on every game.

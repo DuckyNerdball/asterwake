@@ -776,6 +776,7 @@ DM_VK_PREWARM_SEED	developer	Graphics			text			both
 DM_VK_PREWARM_WHY	developer	Diagnostics			text			both							
 DM_VK_PROF	developer	Diagnostics			text			both							
 DM_VK_PROFILE_EDITS	developer	Graphics			text			both							
+DM_VK_PROFILE_EDITS_OPTIONAL	friendly	Performance	Faster plant shaders	the game is slow where there are plants or bushes (it skips plant work that draws nothing)	toggle	Off=0;On=1	On with the game's shader edits	game				0400486024DEC000	slow;fps;lag		
 DM_VK_PRUNE_MS	developer	Graphics			text			both							
 DM_VK_PSO_ASYNC	advanced	Performance	Background pipelines		toggle			game		Game settings > Background pipelines					
 DM_VK_PSO_ASYNC_BLEND	developer	Performance			text			both							

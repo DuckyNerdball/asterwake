@@ -330,6 +330,7 @@
     X(DM_VK_PREWARM_WHY,         64, live, pso, "", 0, "=<n>: for the first n pipelines the frame path makes, a log line saying why the prewarm list did not have...") \
     X(DM_VK_PROF,                0, live, perf, "", 0, "1: times the draw recording path's steps (resolve, layout, pipeline, sets, vertex buffers, draw; set writes...") \
     X(DM_VK_PROFILE_EDITS,       VKS_AT_USE, env, shader, "", 0, "1: applies this game profile’s shader edits after validating the module digests.") \
+    X(DM_VK_PROFILE_EDITS_OPTIONAL, 1, env, shader, "", 0, "0: leaves out the profile's optional shader edits (shader_edits_optional.bin), which apply only with DM_VK_PROFILE_EDITS=1.") \
     X(DM_VK_PRUNE_MS,            0, live, tex, "", 0, "=<ms>: the most replay-thread time one frame gives to texture cache evictions; a prune (from the limit down a...") \
     X(DM_VK_PSO_ASYNC,           0, restart, pso, "", 0, "=<n>: threads that make the graphics pipelines the frame path misses (a cache-only try still runs on the...") \
     X(DM_VK_PSO_ASYNC_BLEND,     1, restart, pso, "", 0, "0: every draw waits for a new graphics pipeline on the frame path; 1 a draw that can come late (it blends...") \

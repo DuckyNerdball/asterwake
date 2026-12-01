@@ -5,6 +5,7 @@
 #include "../../host/dm.h"   // LOG_ON (log groups)
 #include "vka_profile_edits.h"
 extern const uint8_t nx_shader_edits[], nx_shader_edits_end[];
+extern const uint8_t nx_shader_edits_optional[], nx_shader_edits_optional_end[];
 #endif
 #include "vka_abi_compat.h"
 #include <fcntl.h>
@@ -204,6 +205,12 @@ uint32_t *vka_shlib_spirv(const vka_shlib *L, const dmsh_vk_module *m, size_t *n
     const char *enable = getenv("DM_VK_PROFILE_EDITS");
     if (enable && !strcmp(enable, "1")) {
         uint32_t *edited = vka_profile_edit(nx_shader_edits, (uintptr_t)nx_shader_edits_end - (uintptr_t)nx_shader_edits, w, nb, &nb, plat_sha256);
+#ifdef NX_PROFILE_EDITS_OPTIONAL
+        // ponytail: a module gets one edit, from the main table or else this one; chain them if a module ever needs both
+        const char *optional = getenv("DM_VK_PROFILE_EDITS_OPTIONAL");
+        if (!edited && !(optional && !strcmp(optional, "0")))
+            edited = vka_profile_edit(nx_shader_edits_optional, (uintptr_t)nx_shader_edits_optional_end - (uintptr_t)nx_shader_edits_optional, w, nb, &nb, plat_sha256);
+#endif
         if (edited) {
             free(w); w = edited;
             if (LOG_ON(shader)) fprintf(stderr, "[dm] validated shader optimization applied (%u -> %zu bytes)\n", m->size, nb);
