@@ -81,7 +81,7 @@ static int read_anchor(const char *name, SteadyAnchor *a) {
     struct stat st;
     int ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
              (st.st_size == sizeof *a || st.st_size == offsetof(SteadyAnchor, source)) &&
-             read(fd, a, st.st_size) == st.st_size;
+             read(fd, a, st.st_size) == st.st_size;   // NOLINT(clang-analyzer-unix.BlockInCriticalSection): under steady_mu by design, so active stays one sample: a fstat-checked anchor of at most sizeof *a from a regular file, at most once a second near the interval's end; the writes run outside the lock (checkpoint_steady)
     close(fd);
     return ok && ((a->version == 2 && st.st_size == sizeof *a) ||
                   (a->version == 1 && st.st_size == offsetof(SteadyAnchor, source))) &&

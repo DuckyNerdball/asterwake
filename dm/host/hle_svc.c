@@ -253,7 +253,7 @@ static int64_t alias_unmapped(uint64_t off, uint64_t n) {
     int64_t c = 0;
     for (uint64_t p = off >> 12, e = (off + n + 0xFFF) >> 12; p < e; ) {
         uint64_t sh = p & 63, k = 64 - sh < e - p ? 64 - sh : e - p, m = (k == 64 ? ~0ull : (1ull << k) - 1) << sh;
-        c += __builtin_popcountll(~atomic_load(&g_alias_bits[p >> 6]) & m);
+        c += __builtin_popcountll(~atomic_load(&g_alias_bits[p >> 6]) & m);   // NOLINT(clang-analyzer-security.ArrayBound): callers keep off + n inside g_alias_cap (memory_contains, guest_access_end) and the bitmap covers it; the analyzer loses that through the uintptr_t arithmetic, seen with t_audren_service's one-word bitmap
         p += k;
     }
     return c;

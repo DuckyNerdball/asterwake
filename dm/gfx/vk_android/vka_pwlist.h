@@ -36,7 +36,8 @@ static inline uint32_t vka_pw_layout(void) {
     static const uint32_t o[] = {offsetof(vka_gkey, dfmt), offsetof(vka_gkey, ncolor), offsetof(vka_gkey, samples), offsetof(vka_gkey, topo), offsetof(vka_gkey, poly_mode),
         offsetof(vka_gkey, fs_variant), offsetof(vka_gkey, alpha_func), offsetof(vka_gkey, gs_fx), offsetof(vka_gkey, vin_u), offsetof(vka_gkey, tex_u), offsetof(vka_gkey, att), offsetof(vka_gkey, vin_static),
         offsetof(vka_gkey, va), offsetof(vka_gkey, vb), sizeof(vka_gkey), 3 /* the format's own version */};
-    return (uint32_t)vka_pw_fnv(o, sizeof o, VKA_PW_FNV0);
+    uint8_t b[sizeof o]; memcpy(b, o, sizeof o);   // the same bytes; clang's analyzer (LLVM 23) took byte offsets into o as uint32 indices and read past its end
+    return (uint32_t)vka_pw_fnv(b, sizeof b, VKA_PW_FNV0);
 }
 static inline size_t vka_pw_size(const pwrec *r) { return sizeof *r + ((r->klen + 7) & ~(size_t)7); }
 // A record's identity: its kind, shaders and key bytes (bad zeroed)
