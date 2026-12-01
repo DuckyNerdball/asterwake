@@ -72,7 +72,8 @@ final class LayerPending {
         return n[0];
     }
 
-    /** This app's package and the test for a live process of its own (/proc/&lt;pid&gt;), set by the game's start (LayerWatch.start); null package: the time rule alone */
+    /** This app's package and the test for a live process of its own, set by the game's start (LayerWatch.start); null package: the time rule alone. On the phone NxApp sets
+     *  the test to a null signal: /proc/&lt;pid&gt; of another process of the app is hidden there (hidepid=invisible, processes not dumpable); /proc stays for the JVM test */
     static volatile String selfPackage;
     static volatile java.util.function.IntPredicate alive = pid -> new File("/proc/" + pid).isDirectory();
 

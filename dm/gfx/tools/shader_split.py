@@ -34,6 +34,13 @@
 #       NieR:Automata's DAT members instead prefix length-delimited NVN code and control sections with a binding table (pg_sized_shader)
 #   · HNSHV002 (Needle, Persona 5 Royal): NVN section descriptors in the shader containers embedded in main and the GSC files of its CPK archives, see needle_shaders
 #   · GFPAK (Game Freak, Pokémon Sword, Pokémon Legends: Arceus): BNSH entries of the archives under bin/archive (Sword's LZ4; Arceus's Oodle Kraken, decoded by the game's own decoder in the Mac host), see gfpak_members
+#   · DRPF (New Pokémon Snap): the entries of its 1,034 .drp files, each decrypted in one XorShift stream under a seed the entry carries (drp.py), its Oodle payload decoded by the game's own
+#       decoder (oodle) and checked against its seed, then scanned like a loose file (the shaders are GLSLC outputs in the SSBH shader databases of its .nushdb entries), see the DRPF branch of scan_file_in
+#   · TT Games' DAT archives (LEGO CITY UNDERCOVER): BNSH files in the .nnx_shaders resources of its RFPK-compressed files, found by the archive's index (ttdat.py), see ttdat_jobs
+#   · MVGL (Media.Vision, Digimon Story Time Stranger, The Hundred Line -Last Defense Academy-): NXVS / NXFS containers in the LZ4 'shad' entries of the 64-bit archives, see mvgl_jobs and
+#       nxsh_shader; the same containers inside main, see nxsh_in. The 32-bit layout (mvgl.py, Digimon Story Cyber Sleuth, an OpenGL game) is scanned as any file
+#   · VFS3 (Level-5, Ni no Kuni II): GLSLC outputs in the zstd members (.vfxo / .pfxo / .gfxo / .cfxo) of its archives, see vfs3_members; NNDXDHSC (Level-5, Inazuma Eleven: Victory Road): one
+#       stage per object, in its CPK members under data/nx/shader/, see nndx_shader
 #   · .tfxo (Silicon Studio's YEBIS post effects, Pokémon Sword): control sections each followed by its code area, in a zlib stream in main, see tfxo_streams and tfxo_shaders
 #   · control sections loose in main, in no GLSLC output or BNSH file (Advance Wars 1+2: Re-Boot Camp's Bink 2 shaders): paired with their code areas by data records or adjacency, see raw_shaders
 #   · SNVN (Retro Studios, Donkey Kong Country: Tropical Freeze, Metroid Prime Remastered): zlib program records in the SNVN chunks of MaterialArchive.arc, of the MTRL resources in its
@@ -587,6 +594,75 @@ def glslc_shaders(d, label, need=True, skip=(), sink=None):
     if not out and need: red(f'{label}: no GLSLC output')
     return out
 
+VFS3 = b'VFS3\x10\0\0\0\x01\0\0\0'   # Level-5's VFS3 archive, version 16, generation 1 (Ni no Kuni II's data/preload_zstd.vfs)
+VFS3_STAGES = {'.vfxo': 'vs', '.pfxo': 'ps', '.gfxo': 'gs', '.cfxo': 'cs'}   # its shader members, one GLSLC output each, the stage by the extension
+
+def vfs3_members(f, label):
+    """(name, bytes) of each shader member (VFS3_STAGES) of a Level-5 VFS3 archive, using the file ID to look up each name. The index holds the
+    12-byte header, u32 folder count and 28 bytes per folder, u32 file count and 40 bytes per file {u64 payload offset, u64 stored length, u64 length, u32, u32 file ID, u32 parent folder,
+    i16 codec (3 = zstd), i16 dictionary (-1 none)}, then three u64 offsets: the chunk lists, the zstd dictionaries and the names. Payload offsets are relative to the end of the index aligned
+    to 16. A compressed member is stored as zstd blocks without their frame (its chunk list: one i32 per block, the stored length, negative for a raw block), so its frame is rebuilt here around
+    them, with the archive's dictionary when it names one. Every range, count and length is checked: a damaged archive is red, never a short read"""
+    import io
+    def take(stream, n):
+        if n > 16 << 20: red(f'{label}: oversized VFS3 table or shader')
+        b = stream.read(n)
+        if len(b) != n: red(f'{label}: truncated VFS3 table or shader')
+        return b
+    def u32(stream): return int.from_bytes(take(stream, 4), 'little')
+    def strings(stream, count):
+        if u32(stream) != count: red(f'{label}: VFS3 string count mismatch')
+        for _ in range(count): yield take(stream, u32(stream)).decode('utf-8')
+
+    size = f.seek(0, 2); f.seek(0)
+    if take(f, 12) != VFS3: red(f'{label}: unsupported VFS3 header')
+    nd = u32(f); f.seek(16 + 28 * nd)
+    nf = u32(f); records = take(f, 40 * nf)
+    chunks, dictionaries, names = struct.unpack('<3Q', take(f, 24))
+    base = (f.tell() + 15) & ~15
+    if not base <= chunks <= dictionaries <= names <= size: red(f'{label}: invalid VFS3 index ranges')
+    f.seek(names); strings_io = io.BytesIO(take(f, size - names))
+    files = list(strings(strings_io, nf))
+    for _ in strings(strings_io, nd): pass
+    if strings_io.tell() != size - names: red(f'{label}: trailing VFS3 names')
+
+    f.seek(chunks); table = io.BytesIO(take(f, dictionaries - chunks))
+    if u32(table) != dictionaries - chunks - 4: red(f'{label}: invalid VFS3 chunk table size')
+    blocks = []
+    for _ in range(nf):
+        n = u32(table)
+        if n % 4: red(f'{label}: invalid VFS3 chunk list length')
+        blocks.append(take(table, n))
+    if table.tell() != dictionaries - chunks: red(f'{label}: trailing VFS3 chunk lists')
+    table = io.BytesIO(take(f, names - dictionaries))
+    count, n = struct.unpack('<II', take(table, 8))
+    if n != names - dictionaries - 8: red(f'{label}: invalid VFS3 dictionary table size')
+    z = zstd_mod()
+    dicts = [z.ZstdDict(take(table, u32(table))) for _ in range(count)]
+    if table.tell() != names - dictionaries: red(f'{label}: trailing VFS3 dictionaries')
+
+    seen = set()
+    for off, stored, raw, _, fid, parent, codec, did in struct.iter_unpack('<QQQIIIhh', records):
+        if fid >= nf or fid in seen or parent >= nd or codec != 3 or not -1 <= did < count: red(f'{label}: invalid VFS3 member metadata')
+        seen.add(fid)
+        if base + off + stored > chunks: red(f'{label}: invalid VFS3 member range')
+        name = files[fid]
+        if os.path.splitext(name)[1].lower() not in VFS3_STAGES: continue
+        if raw > 16 << 20: red(f'{label}/{name}: oversized VFS3 shader')
+        f.seek(base + off); data = take(f, stored)
+        if stored != raw:
+            frame = bytearray(b'\x28\xb5\x2f\xfd\x00\x88'); pos = 0   # a zstd frame header: no content size, no checksum, a 128 MB window
+            for (block,) in struct.iter_unpack('<i', blocks[fid]):
+                n = abs(block)
+                if not 0 < n <= 131072 or pos + n > stored: red(f'{label}/{name}: invalid VFS3 block range')
+                frame.extend(((n << 3) | (4 if block > 0 else 0)).to_bytes(3, 'little')); frame.extend(data[pos:pos + n]); pos += n   # a block header: its length, compressed (2) or raw (0)
+            if pos != stored: red(f'{label}/{name}: VFS3 block sizes do not cover member')
+            frame.extend(b'\x01\0\0')   # the last block: raw, empty
+            dec = z.ZstdDecompressor(zstd_dict=dicts[did] if did >= 0 else None)
+            data = dec.decompress(frame, raw + 1)
+            if not dec.eof or len(data) != raw: red(f'{label}/{name}: VFS3 decompressed size mismatch')
+        yield name, data
+
 SNOWDROP_RECORD = rb'[\xc5\xc6]\x00\xcd\xab'
 def snowdrop_wrapped(d, label):
     """Shader cache records can themselves be SDF zstd chunks. Peek at the decoded header of each frame, and finish only frames starting with a cache record, not other assets.
@@ -1102,6 +1178,138 @@ def cpk_shaders(path, rel, ents, out):
             print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True); continue
         scan_blob(d, f'/{rel}/{e[0]}', out)
 
+# Media.Vision's MVGL archives in their 64-bit layout (Digimon Story Time Stranger, 010062E01FE0C000: 176,835 entries in app_0.nx64.mvgl, 6.2 GB; The Hundred Line -Last Defense Academy-,
+# 010093C0215B4000). Read whole, the 6.2 GB archive failed on macOS (one read() of more than 2 GB: OSError EINVAL) and gave no shader. Its shaders are the archive's 'shad' entries (the
+# archive's own type field, not a file name): 28,354 vertex and 28,354 pixel shaders, each one LZ4 block holding an NX?S container (nxsh_shader). mvgl.py reads the 32-bit layout of Digimon
+# Story Cyber Sleuth (an OpenGL game, its shader table empty), which mvgl_wide refuses, so those archives are scanned as before
+MVGL = b'MDB1'
+
+def mvgl_wide(h):
+    """The data entry size (16 or 24) of a 64-bit MVGL archive from its first 0x20 bytes, 0 for any other file. Layout, little-endian: +0x00 'MDB1', u32 tree entries, u32 name entries,
+    u32 data entries, u64 data start, u64 archive size; from +0x20 the tree entries (16 bytes: u32 compare bit, u32 data index, 0xffffffff for the root and inner nodes, u32 left, u32 right),
+    the name entries by tree index (0x80 bytes: char[4] extension, char[0x7c] name), then the data entries: Digimon Story Time Stranger's 16 bytes (u64 offset from the data start, u32 length,
+    u32 stored length), The Hundred Line's 24 (u64 each). The layout and the entry size are told by the tables ending exactly at the data start, 16 tried first, so Digimon's archives read
+    as 16 whatever 24 would give; the 32-bit layout (u16 counts, u32 start) does not end its tables at a 64-bit start"""
+    if len(h) < 0x20 or h[:4] != MVGL: return 0
+    nt, nn, nd, start = struct.unpack_from('<IIIQ', h, 4)
+    tables = 0x20 + nt * 16 + nn * 0x80
+    return 16 if tables + nd * 16 == start else 24 if tables + nd * 24 == start else 0
+
+def mvgl_index(f):
+    """{'name.ext': (archive offset, length, stored length)} of the 64-bit MVGL archive open in f (mvgl_wide); ValueError for tables that do not fit the file. Names are '\\'-separated paths"""
+    f.seek(0); h = f.read(0x20); de = mvgl_wide(h)
+    if not de: raise ValueError('not a 64-bit MVGL archive')
+    nt, nn, nd, start = struct.unpack_from('<IIIQ', h, 4)
+    size = f.seek(0, 2)
+    if start > size: raise ValueError(f'its tables take {start:#x} bytes, the file has {size:#x}')
+    f.seek(0x20); t = f.read(start - 0x20)
+    if len(t) != start - 0x20: raise ValueError(f'its tables take {start:#x} bytes, the file has {0x20 + len(t):#x}')
+    at_names, at_data, files = nt * 16, nt * 16 + nn * 0x80, {}
+    for k in range(nt):
+        idx = struct.unpack_from('<I', t, k * 16 + 4)[0]
+        if idx == 0xffffffff: continue
+        if idx >= nd or k >= nn: raise ValueError(f'tree entry {k}: data entry {idx} of {nd}, name entry {k} of {nn}')
+        nm = t[at_names + k * 0x80:at_names + (k + 1) * 0x80]
+        off, n, cn = struct.unpack_from('<QII' if de == 16 else '<QQQ', t, at_data + idx * de)
+        files[nm[4:].split(b'\0')[0].decode('latin1') + '.' + nm[:4].rstrip(b'\0 ').decode('latin1')] = (start + off, n, cn)
+    return files
+
+def mvgl_jobs(files, parts=64):
+    """Every 'shad' entry of every 64-bit MVGL archive, in ranges of about equal stored length. → ([(path, rel, (MVGL, ((entry name, offset, length, stored length), …))), …], the archive
+    paths): each range carries its entries' places, so a job does not read the tables again (Digimon Story Time Stranger's are 28 MB). An archive whose tables do not read is left out
+    with a red line, as ue_legacy_jobs leaves out a pak, and is not scanned as a loose file either (a 6.2 GB read fails)"""
+    arcs, bad = [], set()
+    for p, r in files:
+        if not p.lower().endswith('.mvgl'): continue
+        with open(p, 'rb') as f:
+            if not mvgl_wide(f.read(0x20)): continue   # the 32-bit layout, and Cyber Sleuth's CRI AFS2 sound banks under the same extension: scanned as before
+            try: es = mvgl_index(f)
+            except (OSError, ValueError, struct.error) as e:
+                print(f'[RED] /{r}: the MVGL archive cannot be read ({e}); its shaders are left out', flush=True); bad.add(p); continue
+        arcs.append((p, r, [(n, *es[n]) for n in sorted(es) if n.endswith('.shad')]))
+    jobs, step = [], max(1, sum(e[3] for _, _, es in arcs for e in es) / parts)
+    for p, r, es in arcs:
+        cur, size = [], 0
+        for e in es:
+            cur.append(e); size += e[3]
+            if size >= step: jobs.append((p, r, (MVGL, tuple(cur)))); cur, size = [], 0
+        if cur: jobs.append((p, r, (MVGL, tuple(cur))))
+    return jobs, {p for p, _, _ in arcs} | bad
+
+def nxsh_shader(d, label):
+    """One NX?S container (NXVS vertex, NXFS pixel): +0x04 its length, +0x0c / +0x10 the control section's offset and length, +0x14 / +0x18 the code area's"""
+    n, _, co, cn, ko, kn = field(d, '<IIIIII', 4, f'{label} NX?S header')
+    if n != len(d): red(f'{label}: the NX?S header says {n:#x} bytes, the entry has {len(d):#x}')
+    ctl, code = span(d, co, cn, f'{label} control section'), span(d, ko, kn, f'{label} code area')
+    st = 'cs' if code[:4] == CS_MAGIC else sph_stage(code) if code[:4] == GFX_MAGIC else None
+    why = check(label, st, ctl, code) if st else 'unknown shader stage'
+    if why: red(f'{label}: {why}')
+    return (label, st, ctl, code)
+
+NXSH = re.compile(rb'NX[VFCGHD]S')
+def nxsh_in(d, label, skip):
+    """Every NX?S container inside d whose header holds (control section at +0x40, the code area after it, both inside its length) and whose shader passes the checks: the shaders,
+    and each container's span added to skip. Digimon Story Time Stranger keeps its engine's own shaders in main as such containers (172 pixel, 28 vertex, 2 compute), the first scene's
+    among them; raw_shaders' control-section rules paired none of them (the code area lies after the control section's assembly text, not at its own length) and the game drew black"""
+    out = []
+    for m in NXSH.finditer(d):
+        a = m.start()
+        if a & 3 or a + 0x1c > len(d): continue
+        n, _, co, cn, ko, kn = struct.unpack_from('<IIIIII', d, a + 4)
+        if co != 0x40 or not (0x40 <= ko and ko + kn <= n) or a + n > len(d) or d[a + co:a + co + 4] != CTL_MAGIC or co + cn > ko: continue
+        ctl, code = d[a + co:a + co + cn], d[a + ko:a + ko + kn]
+        st = 'cs' if code[:4] == CS_MAGIC else sph_stage(code) if code[:4] == GFX_MAGIC else None
+        if not st or check(label, st, ctl, code): continue
+        out.append((f'{label}#NXSH@{a:#x}', st, ctl, code)); skip.append((a, a + n))
+    return out
+
+def mvgl_shaders(path, rel, ents, out):
+    """A range of a 64-bit MVGL archive's 'shad' entries (mvgl_jobs), labelled /<archive>/<entry path>: an entry whose stored length is below its length is one LZ4 block; an NX?S
+    container is read by its header, anything else scanned like a loose file"""
+    with open(path, 'rb') as f:
+        for nm, off, n, cn in ents:
+            label = f'/{rel}/' + nm.replace('\\', '/')
+            f.seek(off); d = f.read(cn)
+            if len(d) != cn: red(f'{label}: {len(d)} of its {cn} stored bytes are in the archive')
+            if cn > n: red(f'{label}: {cn} bytes stored for {n}, more than an LZ4 block or a stored entry takes')
+            if cn < n:
+                import lz4.block
+                try: d = lz4.block.decompress(d, uncompressed_size=n)
+                except lz4.block.LZ4BlockError as e: red(f'{label}: invalid LZ4 block: {e}')
+                if len(d) != n: red(f'{label}: its LZ4 block holds {len(d)} of {n} bytes')
+            if d[:2] == b'NX' and d[3:4] == b'S': out.append(nxsh_shader(d, label))
+            else: scan_blob(d, label, out)
+
+# TT Games' DAT archives (ttdat.py), LEGO CITY UNDERCOVER (010085500130A000): read whole, its archives gave only main's 331 shaders; read file by file, 24,393
+TTDAT = 'TT Games DAT'   # job tag of a range of a DAT archive's files (ttdat_jobs)
+def ttdat_jobs(files, parts=64):
+    """Every file of every TT Games DAT archive (found by its index, not its name) in ranges of about equal length: LEGO CITY UNDERCOVER's five, 14.7 GB of files, 61,000 of them RFPK-
+    compressed; its shaders are BNSH files in the .nnx_shaders resources, but no file name is relied on. → ([(path, rel, (TTDAT, files)), …], the DAT paths). An archive whose index does
+    not read (another index version) is scanned as one file, as before"""
+    import ttdat
+    dats = []
+    for p, r in files:
+        if not ttdat.is_ttdat(p): continue
+        try: dats.append((p, r, ttdat.files(p)))
+        except (ValueError, struct.error) as e: print(f'[RED] /{r}: the DAT index cannot be read ({e}); scanned as one file', flush=True)
+    jobs, step = [], max(sum(e[3] for _, _, es in dats for e in es) / parts, 1)
+    for p, r, es in dats:
+        cur, size = [], 0
+        for e in es:
+            cur.append(e); size += e[3]
+            if size >= step: jobs.append((p, r, (TTDAT, tuple(cur)))); cur, size = [], 0
+        if cur: jobs.append((p, r, (TTDAT, tuple(cur))))
+    return jobs, {p for p, _, _ in dats}
+
+def ttdat_shaders(path, rel, ents, out):
+    """A range of a DAT archive's files (ttdat_jobs), each decoded (RFPK / ZIPX chunks, or stored) and scanned like a loose file; labels /<DAT>/<path in the archive>"""
+    import ttdat
+    with open(path, 'rb') as f:
+        for e in ents:
+            try: d = ttdat.read(path, e, f)
+            except ValueError as x: print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True); continue
+            scan_blob(d, f'/{rel}/{e[0]}', out)
+
 def runtime_nros(romfs, mainnso):
     """[(name, bytes)] the NROs the game runs that no RomFS file holds, read like main: DM_NRO_DIR's *.nro when it is set (the desktop packer's collection, the NSP script's
     capture), else the NROs a boot stub packs into main (dm/tools/boot_nro.py) that the RomFS's NRRs register (Mario Tennis Fever's whole game code). The phone's Prepare
@@ -1511,6 +1719,16 @@ def retro_main_forms(d, label):
         if x: out += snvn_shaders(x, f'{label}@{p - 5:#x}')
     return out
 
+def mtrl_form(r):
+    """What snvn_shaders reads of a pack's MTRL resource r. A zlib stream after the 0x20-byte header: what it inflates to, as before (Metroid Prime Remastered's starts with
+    its EXPT chunk; the SNVN chunk is found by a search). A zstd frame (Metroid Prime 4: Beyond): the MTRL form after its EXPT chunk, so that its NVN2 chunk is walked too;
+    read as it was stored, the frame's literal bytes 'SNVN' were taken for a chunk. Anything else: r as it is"""
+    body = r[0x20:]
+    if body[:1] == b'\x78': return zlib.decompress(body)
+    if body[:4] != ZSTD_MAGIC: return r
+    body = zstd_mod().decompress(body)
+    return body[rfrm_chunk(body, 0)[2]:] if body[:4] == b'EXPT' else body
+
 def rfrm_shaders(d, label):
     """A Retro Studios RFRM file: a 'PACK' archive (the .pak files) or a single form (MaterialArchive.arc, an 'MTRL' form). A pack's 'ADIR' chunk lists its resources: u32 count, then
     the entries, in the chunk's byte order. Tropical Freeze's (big-endian, the chunk right in the pack) are 36 bytes {fourcc type, 16-byte GUID, u64 offset, u64 length}; Metroid Prime
@@ -1518,8 +1736,8 @@ def rfrm_shaders(d, label):
     the stored length shorter for a compressed resource (none of its 778 MTRL resources is). Metroid Prime 4: Beyond's (little-endian, in a 'TOCC' form too) are 60 bytes: the same 52 and
     then a u64 that is 0 in 4 of 5 entries and a small number (2, 4, 5, 8, 9, 367) in the rest, which this reader does not use; its compressed resources (stored length shorter) start with a type word
     (1 = LZSS8, as retro_lzss8; 12, 13 and 14 are other streams, not decoded). Only 'MTRL' resources hold shaders (795 in Tropical Freeze's packs): an RFRM form whose data
-    after its 0x20-byte header is a zlib stream, holding an RFRM 'MTRL' form with an SNVN chunk (in Metroid Prime Remastered after an 'EXPT' chunk)"""
-    import zlib
+    after its 0x20-byte header is a zlib stream (a zstd frame in Metroid Prime 4: Beyond), holding an RFRM 'MTRL' form with an SNVN chunk (in Metroid Prime Remastered and
+    Metroid Prime 4 after an 'EXPT' chunk): mtrl_form"""
     if d[0x14:0x18] != b'PACK': return snvn_shaders(d, label)
     out, a = [], d.find(b'ADIR', 0x20)
     if a < 0: red(f'{label}: RFRM PACK without an ADIR chunk')
@@ -1535,7 +1753,7 @@ def rfrm_shaders(d, label):
         if stored != ln: red(f'{label}: MTRL resource {d[e + 4:e + 20].hex()} is stored compressed ({stored:#x} of {ln:#x} bytes), which this reader does not decode')
         r = d[off:off + ln]
         if r[:4] != RFRM: red(f'{label}: MTRL resource {d[e + 4:e + 20].hex()} is not an RFRM form')
-        out += snvn_shaders(zlib.decompress(r[0x20:]) if r[0x20:0x21] == b'\x78' else r, f'{label}/{d[e + 4:e + 20].hex()}')
+        out += snvn_shaders(mtrl_form(r), f'{label}/{d[e + 4:e + 20].hex()}')
     return out
 
 GFPAK = b'GFLXPACK'
@@ -2172,6 +2390,63 @@ def phyre_shaders(d, label):
         if st and not check(label, st, ctl, code): out.append((f'{label}#PHYRE@{k:#x}', st, ctl, code))
     return out
 
+def lz4_block(src, n):
+    """One raw LZ4 block (the block format, no frame) that decodes to exactly n bytes → those bytes; None for anything else, so the format itself and not an exception tells it from
+    another codec's bytes (vbf_read). Sequences of a token (literal count, match length - 4, each 15 and up continued in bytes until one is not 255), the literals, a 2-byte offset
+    (1 to the bytes so far) and the match; the last sequence has literals only, a match starts at least 12 bytes before the end and leaves the last 5 bytes to literals, as the
+    format's end rules say and lz4's decoder holds them. In a few lines, so it needs no lz4 package"""
+    out, i, end = bytearray(), 0, len(src)
+    while True:
+        if i >= end: return None   # a block ends with a sequence of literals only
+        token = src[i]; i += 1
+        lit = token >> 4
+        if lit == 15:
+            while True:
+                if i >= end: return None
+                lit += src[i]; i += 1
+                if src[i - 1] != 255: break
+        if i + lit > end or len(out) + lit > n: return None
+        out += src[i:i + lit]; i += lit
+        if i == end: return bytes(out) if len(out) == n else None
+        if len(out) > n - 12 or i + 2 > end: return None
+        offset = src[i] | src[i + 1] << 8; i += 2
+        if not 0 < offset <= len(out): return None
+        size = token & 15
+        if size == 15:
+            while True:
+                if i >= end: return None
+                size += src[i]; i += 1
+                if src[i - 1] != 255: break
+        size += 4
+        if len(out) + size > n - 5: return None
+        start = len(out) - offset
+        out += out[start:start + size] if offset >= size else (out[start:] * (size // offset + 1))[:size]   # an overlapping match repeats the last offset bytes
+
+def vbf_read(f, entry):
+    """A member of a Virtuos SRYK archive (an entry of vbf.entries): its 64 KB blocks, each stored as it is when its stored length is the block's length, else compressed. FINAL FANTASY X/X-2's
+    compressed blocks are zlib streams, read exactly as vbf.read reads them (a stream that ends, nothing left unread, the block's length); FINAL FANTASY XII THE ZODIAC AGE's (FFXII_TZA.vbf,
+    the same layout) are raw LZ4 blocks, on which vbf.read stopped with zlib's 'incorrect header check' and the archive's shaders were left out. A block zlib does not read whole is taken as
+    LZ4 when it is one down to its last byte and exactly the block's length (lz4_block), and is invalid otherwise (ValueError). zlib is asked first, so every block vbf.read reads comes out
+    as it did (FFX/X-2's tables stay as they are); only the blocks it refused are tried as LZ4"""
+    name, size, offset, lengths = entry
+    f.seek(offset); chunks = []
+    for length in lengths:
+        n = min(65536, size); length = length or 65536
+        data = f.read(length)
+        if len(data) != length: raise ValueError(f'{name}: truncated VBF block')
+        if length != n:
+            block = None
+            try:
+                dec = zlib.decompressobj(); block = dec.decompress(data, n + 1)
+                if not dec.eof or dec.unconsumed_tail or len(block) != n: block = None
+            except zlib.error: pass
+            if block is None: block = lz4_block(data, n)
+            if block is None: raise ValueError(f'{name}: invalid VBF compressed block (neither a zlib stream nor an LZ4 block of {n} bytes)')
+            data = block
+        if len(data) != n: raise ValueError(f'{name}: VBF block size mismatch')
+        chunks.append(data); size -= n
+    return b''.join(chunks)
+
 
 def raw_shaders(d, label, known=()):
     """Control sections in main that are in no GLSLC output and no BNSH file: a shader compiled offline whose control section and code area the code hands to nvnShaderData itself (Advance Wars 1+2:
@@ -2183,28 +2458,63 @@ def raw_shaders(d, label, known=()):
     main+0x1548014 / +0x1548034); after it lies another vertex shader's code area, whose first 0x100 bytes pass the header and length checks, and that area is the vertex shader main+0x4a2d290 takes from
     before itself (main+0x1548358 / +0x1548374, 0x324 bytes from the first). Compute code areas have no header (SDK 10), so the stage is glslc_stage's, and a headerless one is checked by its length only, never
     across a control section. known: the control sections the other readers took from this main (Celeste's MonoGame effect in main holds some outside any GLSLC output or BNSH file), left out.
-    Of 25 mains on hand only that one has such control sections, so the tables of every other game stay as they were"""
+    Of 25 mains on hand only that one has such control sections, so the tables of every other game stay as they were.
+    Where neither a data record nor a built address names a code area at all (FINAL FANTASY XII THE ZODIAC AGE, 0100EB100AB42000: 7 control sections from main+0xfc4dec to +0xfd5e08, each
+    with its code area right before it, 0x100 to 0x300 bytes, no relocation slot pointing at either and no adrp + add near them; the game asked the host for exactly those programs and drew
+    black screens), the neighbour that passes the checks is taken (adjacent_code), and only when exactly one of the two does: two that both look right stay ambiguous and are left out with
+    the [RED] line as before. That game's other offline programs sit at offsets that are not 4-byte aligned (main+0xfca50d and +0xfd1699, their code areas 0x200 and 0x100 bytes before
+    them), which the scan of aligned control sections never looks at: such a match is taken by the same neighbour rule alone (no data record points at it and no code builds its address),
+    never inside a program already taken, and left out in silence when no neighbour passes, a control magic at an odd offset being very often just bytes. On that main: 23 programs, 7 aligned
+    and 16 unaligned, two of them the runtime's captured keys 6db47b250e545e02 and 3933ce26c4dbd8eb byte for byte. A control section the old rules paired keeps its pairing (the rule is
+    asked only where they had no candidate), and the aligned [RED] lines stay as they were. NX?S containers (Media.Vision, nxsh_in) are read first by their headers and their spans skipped"""
     skip = []
     for m in re.finditer(b'\x91\x68\x86\x19', d):
         size, _, first, _ = glslc_layout(d, m.start())
         if (0 if first == 0xa8 else 0x760) < size <= len(d) - m.start(): skip.append((m.start(), m.start() + size))
     for m in re.finditer(b'BNSH\0\0\0\0', d): skip.append((m.start(), m.start() + struct.unpack_from('<I', d, m.start() + 0x1c)[0]))
+    nx = nxsh_in(d, label, skip)   # Media.Vision's NX?S containers, read by their headers (Digimon Story Time Stranger: 202 in main); their spans join skip
     ctls = [c for m in re.finditer(re.escape(CTL_MAGIC), d) if not (c := m.start()) & 3 and not any(a <= c < b for a, b in skip) and d[c:c + struct.unpack_from('<I', d, c + 0x20)[0]] not in known]
-    if not ctls: return []
-    rel, code_of, cset = rel_targets(d), {}, set(ctls)
+    # control sections at offsets that are not 4-byte aligned, with the same skip ranges and known filter: taken only by adjacent_code below (the table lookup and the built-address
+    # evidence stay with the aligned records)
+    raws = [c for m in re.finditer(re.escape(CTL_MAGIC), d) if (c := m.start()) & 3 and c + 0x708 <= len(d) and not any(a <= c < b for a, b in skip) and d[c:c + struct.unpack_from('<I', d, c + 0x20)[0]] not in known]
+    if not ctls and not raws: return nx
+    rel, code_of, cset = rel_targets(d) if ctls else {}, {}, set(ctls)   # the relocations only for aligned control sections, as before: a main with unaligned matches alone is not parsed
     for s, c in rel.items():
         if c in cset and s - 8 in rel and c not in code_of and struct.unpack_from('<I', d, s + 8)[0] == struct.unpack_from('<I', d, c + 0x704)[0]: code_of[c] = rel[s - 8]
     built = adrp_targets(d, min(ctls) - 0x100000, max(ctls) + 0x100000) if any(c not in code_of for c in ctls) else {}
-    out = []
+    out, taken = [], []   # taken: the control sections and code areas of the programs taken, so an unaligned match inside one is not taken a second time
     for c in ctls:
         nctl, n = struct.unpack_from('<I', d, c + 0x20)[0], struct.unpack_from('<I', d, c + 0x704)[0]
         ctl, why = d[c:c + nctl], 'no code area: no data record points at one, and the code builds the address of none right after or right before it'
         near = lambda k: min(abs(a - b) for a in built[k] for b in built[c])   # how close the code builds this code area's address to the control section's
-        for k in ([code_of[c]] if c in code_of else sorted((k for k in ((c + nctl + 15) & ~15, c - n) if k in built and c in built and near(k) < 0x400), key=near)):
+        cand = [code_of[c]] if c in code_of else sorted((k for k in ((c + nctl + 15) & ~15, c - n) if k in built and c in built and near(k) < 0x400), key=near)
+        for k in cand:
             code = d[k:k + n]; st = glslc_stage(ctl, code) if k >= 0 and CTL_MAGIC not in code else None
-            if st and not check(label, st, ctl, code): out.append((f'{label}#RAW@{c:#x}', st, ctl, code)); why = None; break
+            if st and not check(label, st, ctl, code): out.append((f'{label}#RAW@{c:#x}', st, ctl, code)); taken += [(c, c + nctl), (k, k + n)]; why = None; break
+        if not cand and (one := adjacent_code(d, label, c, ctl, nctl, n)):   # the code names no code area at all: the one neighbour that passes the checks, if only one does
+            st, code, k = one; out.append((f'{label}#RAW@{c:#x}', st, ctl, code)); taken += [(c, c + nctl), (k, k + n)]; why = None
         if why: print(f'[RED] {label} control section @{c:#x}: {why}; left out', flush=True)
-    return out
+    for c in raws:
+        nctl, n = struct.unpack_from('<I', d, c + 0x20)[0], struct.unpack_from('<I', d, c + 0x704)[0]
+        if any(a <= c < b for a, b in taken) or not 0x760 <= nctl <= len(d) - c or not 0x80 <= n <= len(d) - c: continue   # inside a program already taken, or lengths no control section has
+        ctl = d[c:c + nctl]
+        if one := adjacent_code(d, label, c, ctl, nctl, n):
+            st, code, k = one; out.append((f'{label}#RAW@{c:#x}', st, ctl, code)); taken += [(c, c + nctl), (k, k + n)]
+    return nx + out
+
+def adjacent_code(d, label, c, ctl, nctl, n):
+    """The code area of the control section ctl at c in d by adjacency alone (raw_shaders, where no data record and no built address names one): of its two neighbours, the n bytes right after
+    its own length nctl (at 16-byte alignment) and the n bytes right before it, the one that starts with a code area header and passes the stage and length checks, when exactly one does:
+    (stage, code, its offset), else None. A headerless compute code area (SDK 10) is checked by its length only, which any n bytes pass, so with nothing else to tell the neighbours apart it
+    is not taken this way; nor an NVN2 one (no code header: its length is at control +0x44, not +0x704)"""
+    found = []
+    for k in ((c + nctl + 15) & ~15, c - n):
+        if k < 0 or k + n > len(d): continue
+        code = d[k:k + n]
+        if code[:4] not in (GFX_MAGIC, CS_MAGIC) or CTL_MAGIC in code: continue
+        st = glslc_stage(ctl, code)
+        if st and not check(label, st, ctl, code): found.append((st, code, k))
+    return found[0] if len(found) == 1 else None
 
 ONEPACK = b'ONEPACK\0'
 def fb_field(d, t, i):
@@ -3004,6 +3314,17 @@ def zs_dict_id(d):
     n, o = (0, 1, 2, 4)[fhd & 3], 6 - (fhd >> 5 & 1)   # dictionary ID size; it follows the window descriptor, which single-segment frames omit
     return int.from_bytes(d[o:o + n], 'little')
 
+def zs_frame_ok(d):
+    """Whether d starts with a well-formed zstd frame header and first block header: the descriptor's reserved bit clear, a block type other than 3 (reserved), a block of
+    at most 128 KiB. zstd's magic turns up by chance in large compressed files (once in Metroid Prime 4's 3.85 GB DuplicateData.pak: a "frame" naming dictionary 43994
+    whose first block has type 3); about 1 in 40 chance matches pass"""
+    fhd = d[4] if len(d) > 4 else 8
+    single = fhd >> 5 & 1
+    h = 5 + (1 - single) + (0, 1, 2, 4)[fhd & 3] + (single, 2, 4, 8)[fhd >> 6]   # magic, descriptor, window descriptor, dictionary ID, content size
+    if fhd & 8 or len(d) < h + 3: return False
+    b = int.from_bytes(d[h:h + 3], 'little')
+    return b >> 1 & 3 != 3 and b >> 3 <= 128 << 10
+
 def unzs_dict(d, did, where):
     """zstd frames that name dictionary did, decompressed with it from ZDICTS"""
     zstd = zstd_mod()
@@ -3210,6 +3531,22 @@ def unity_text_glslc(x, base):
         if b'\x91\x68\x86\x19' in b: out += glslc_shaders(b, f'{base}#{name}', need=False)
     return out
 
+NNDX_STAGES = {1: 'vs', 2: 'ps', 3: 'gs', 6: 'cs'}
+def nndx_shader(d, label):
+    """Level-5's NNDXDHSC version 1 object (Inazuma Eleven: Victory Road's base CPK members under data/nx/shader/): binding tables, then one stage's code area and control section, then
+    metadata. +0x08 the version, +0x0c the stage tag (vertex 1, pixel 2, geometry 3, compute 6), +0x48 / +0x4c the code area's offset and length, +0x50 / +0x54 the control section's. Both
+    ranges are checked, and a graphics stage against its SPH header; scan_blob takes the object by its magic, not its name, and its record (#NNDX) is a program of one stage"""
+    version, tag = field(d, '<II', 8, label)
+    st = NNDX_STAGES.get(tag)
+    if version != 1 or not st: red(f'{label}: unknown NNDXDHSC version {version} or stage {tag}')
+    co, cn, so, sn = field(d, '<4I', 0x48, label)
+    if co < 0x80 or cn == 0 or co + cn > so: red(f'{label}: invalid NNDXDHSC code range')
+    code, ctl = span(d, co, cn, label), span(d, so, sn, label)
+    why = check(label, st, ctl, code)
+    if why: red(f'{label}: {why}')
+    if st != 'cs' and sph_stage(code) != st: red(f'{label}: NNDXDHSC stage differs from the graphics header')
+    return (f'{label}#NNDX', st, ctl, code)
+
 NEST = 16   # archives in archives scan_blob opens (SARC, PlatinumGames' DAT): real files nest a few. A damaged or crafted one could nest one per header's length, or have every
             # member point at the same inner archive, its work doubling with each level. Two budgets of NEST times the file bound the work: left[0], the members a file's archives open,
             # each counted by what it takes up in its archive, and left[1], what its Yaz0 members expand to. Counting a Yaz0 member by what it expands to in the first budget paid twice
@@ -3217,6 +3554,7 @@ NEST = 16   # archives in archives scan_blob opens (SARC, PlatinumGames' DAT): r
             # that expands 9 times, which then added up to 18 times the file)
 def scan_blob(d, label, out, depth=0, left=None):
     if depth > NEST: red(f'{label}: archives nested more than {NEST} deep')
+    if d[:8] == b'NNDXDHSC': out.append(nndx_shader(d, label)); return   # a Level-5 single-stage object (nndx_shader)
     if d[:4] == b'SHN!': out.extend(shn_shaders(d, label)); return
     if d[:8] == SUMO_MUX:
         members = list(sumo_members(d, label))
@@ -3420,7 +3758,7 @@ def gen_decode(mv, limit):
         zs = mv[:4] == ZSTD_MAGIC
         if zs:
             zstd, did = zstd_mod(), zs_dict_id(mv[:32])
-            if did and did not in ZDICTS: return f'a zstd frame naming dictionary {did}, which the RomFS does not hold (zs_dicts)'
+            if did and did not in ZDICTS: return f'a zstd frame naming dictionary {did}, which the RomFS does not hold (zs_dicts)' if zs_frame_ok(mv[:32]) else None
             if did and did not in _ZD: _ZD[did] = zstd.ZstdDict(ZDICTS[did])
         new = (lambda: zstd.ZstdDecompressor(zstd_dict=_ZD[did]) if did else zstd.ZstdDecompressor()) if zs else lambda: zlib.decompressobj(31 if mv[0] == 0x1f else 15)
     except Exception: return None   # an LZ4 frame that does not decode, no zstd module: no stream this finder reads here
@@ -3580,12 +3918,12 @@ def pixel_input_cover(shaders):
         k = min(ins, key=lambda k: (-len(ins[k] & left), k)); cover.append(k); left -= ins[k]
     return cover
 
-SINGLE_STAGE = ('#FOUND@', '#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#FOUND@', '#NNDX', '#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # Unreal Engine 3's shader caches (ue3_shaders, '#UE3@'); MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage
-# each (Team Sonic Racing: 2,116 vertex and 2,399 pixel programs, sumo_shaders); and the generic finder's lone control sections ('#FOUND@', gen_loose: a record of
-# several stages is '#var')
+# each (Team Sonic Racing: 2,116 vertex and 2,399 pixel programs, sumo_shaders); the generic finder's lone control sections ('#FOUND@', gen_loose: a record of
+# several stages is '#var'); and Level-5's NNDXDHSC objects, one stage each (nndx_shader)
 def separable_pairs(keys):
     """Single-stage programs (13 Sentinels: each GLSLC output becomes a program with one stage, and BindProgram's stage bits combine vertex and pixel programs per draw; Unreal combines its shaders per draw
     from the pipeline state) have their real pairs only at draw time. vs_pad uses only the union of the locations the paired pixel shaders read, so every single-stage vertex shader is paired with
@@ -3598,6 +3936,7 @@ def separable_pairs(keys):
 
 SMASH_ARC = struct.pack('<Q', 0xABCDEF9876543210)   # smash_arc.MAGIC (scan_file reads only the first bytes, without importing the reader)
 BND2 = b'bnd2'
+DRP = struct.pack('<I', 0x7F0E5359)   # drp.MAGIC, Crc32("DRPF") (scan_file reads only the first bytes, without importing the reader)
 
 def bnd2_resources(d, label):
     """The resources of a Criterion Bundle 2 ('bnd2', Burnout Paradise's format; version 3 in Need for Speed: Hot Pursuit Remastered): → [(resource ID, type, block, data)].
@@ -3971,7 +4310,7 @@ def scan_file(args, decoded=None):
         if decoded is not None:
             return PREPARE_SCAN.buffer(decoded, *args, ZSTD_MAGIC, Shaders(), {})
         return scan_file_in(args)
-    except DecoderServiceError: raise
+    except (DecoderServiceError, MemoryError): raise   # out of memory is no file format: left out as unreadable, the scan went on short of its shaders
     except (Exception, SystemExit) as e:   # red() is a SystemExit
         why = unreadable_why(e, args[1])
         if GENERIC and len(args) == 2:   # a whole file (not a range of an archive's entries): the generic finder reads it instead, and it counts as read when the finder finished it
@@ -3999,6 +4338,12 @@ def scan_file_in(args):
             return scan_buffer(d, path, rel, head, found, trees)
     if len(args) > 2 and args[2][0] == b'ARH':   # ARH1 and ARH2 share archive jobs
         arh_shaders(path, rel, args[2][1], found)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if len(args) > 2 and args[2][0] == TTDAT:   # files of a TT Games DAT archive (ttdat_jobs), told by the job's tag: the archive's first bytes are its index's place, not a magic
+        ttdat_shaders(path, rel, args[2][1], found)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if len(args) > 2 and head[:4] == MVGL and args[2][0] == MVGL:   # 'shad' entries of a 64-bit MVGL archive (mvgl_jobs)
+        mvgl_shaders(path, rel, args[2][1], found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == NLG_DICT:
         nlg_shaders(path, '/' + rel, found)
@@ -4045,6 +4390,22 @@ def scan_file_in(args):
     if len(args) > 2:   # a range of LINKDATA entries (linkdata_jobs)
         linkdata_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), trees
+    if head[:12] == VFS3:   # a Level-5 VFS3 archive (vfs3_members): its shader members, each one GLSLC output whose stage is its extension's
+        with open(path, 'rb') as f:
+            for name, data in vfs3_members(f, rel):
+                label = f'/{rel}/{name}'; shaders = glslc_shaders(data, label)
+                if len(shaders) != 1 or shaders[0][1] != VFS3_STAGES[os.path.splitext(name)[1].lower()]: red(f'{label}: VFS3 shader stage mismatch')
+                found.extend(shaders)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if head[:4] == DRP:   # a DRPF archive (New Pokémon Snap, drp.py): each entry decrypted and decoded (its Oodle payload by the game's own decoder, oodle), then scanned as a file of its own
+        from romfs import mmap
+        import drp
+        with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+            for nm, m in drp.entries(d, '/' + rel, oodle):
+                n = len(found)
+                scan_blob(m, f'/{rel}#{nm}', found)
+                if len(found) == n and b'\x91\x68\x86\x19' in m: found += glslc_shaders(m, f'/{rel}#{nm}', need=False)   # a .nushdb holds GLSLC outputs, as Smash's data.arc's do
+        return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == BND2:   # a Criterion Bundle 2 (Need for Speed: Hot Pursuit Remastered's SHADERS.BNDL): GLSLC outputs in its zlib resources (bnd2_shaders)
         found += bnd2_shaders(open(path, 'rb').read(), '/' + rel)
         return rel, uniq_keys(found), var_pairs(found), trees
@@ -4088,7 +4449,7 @@ def scan_file_in(args):
             for entry in vbf.entries(path):
                 # Compiled effects and loose GPU programs; texture and sound members carry no shader programs.
                 if '.fx' in entry[0] or '/shaders/' in entry[0] or entry[0].endswith(('.vs.bin', '.ps.bin', '.fs.bin')):
-                    found += phyre_shaders(vbf.read(f, entry), f'/{rel}/{entry[0]}')
+                    found += phyre_shaders(vbf_read(f, entry), f'/{rel}/{entry[0]}')   # zlib blocks as vbf.read reads them, and FFXII's LZ4 blocks
         return rel, uniq_keys(found), var_pairs(found), trees
     # a file read whole: one of LARGE_FILE bytes or more is read by one worker at a time (LARGE_LOCK). Orbitals Deluxe Edition has a 6.4 GB IoStore container and
     # 0.1 to 0.9 GB videos; with every worker holding one, its full scan ran a 32 GB PC out of memory. Their shader markers occur in them by chance, so they are read
@@ -4227,6 +4588,9 @@ class ScanCache:
     (d None), nothing is kept. The cache is a help, never a reason to fail: a folder that cannot be written (full, an I/O error) gives one red line, and the
     split goes on without it"""
     EVERY = 2.0   # seconds between flushes: a kill loses the results finished since the last flush (about 2 s of scanning, plus the batches in progress); an interrupt flushes first
+    CHECK_MAX = 64 << 20   # bytes: the allow-list check reads back the first flush at most this large. Metroid Prime 4's DuplicateData.pak gives a 1.3 GB result, and
+                           # pickled in memory and read back it was held three times (4.6 GB, ended by Android). A larger flush goes in unchecked; a refused type then
+                           # costs only a rescan (_open drops the file with a red line)
 
     def __init__(self, d, digest='', restore=None):
         # Shared libraries reduce saved groups as each part loads. Keep only their job numbers.
@@ -4270,11 +4634,13 @@ class ScanCache:
         print(f'[RED] the split cannot keep its results in {self.d} ({e}): it goes on, but a stop will start it over', flush=True)
         self.d, self.new = None, {}
 
-    def _write(self, name, data):
+    def _write(self, name, data):   # bytes as they are, anything else pickled straight into the file (no copy in memory) → the file's size
         tmp = os.path.join(self.d, name + '.tmp')
         with open(tmp, 'wb') as f:
-            f.write(data); f.flush(); os.fsync(f.fileno())
+            f.write(data) if isinstance(data, bytes) else pickle.dump(data, f, pickle.HIGHEST_PROTOCOL)
+            f.flush(); os.fsync(f.fileno()); n = f.tell()
         os.replace(tmp, os.path.join(self.d, name))
+        return n
 
     def add(self, first, results):   # the results of jobs first, first + 1, ...
         if not self.d: return
@@ -4285,13 +4651,14 @@ class ScanCache:
 
     def flush(self):
         if self.d and self.new:
-            data = pickle.dumps(self.new, pickle.HIGHEST_PROTOCOL)
-            if not self.checked:   # the first write: a result type the allow-list refuses would make every kept file useless on reading; say which, keep nothing
-                try: ResultUnpickler(__import__('io').BytesIO(data)).load()
-                except Refused as e: self._off(f'{e}: ResultUnpickler.ALLOWED must take it'); return
-                self.checked = True
-            try: self._write(f'{self.seq}.pkl', data)
+            name = os.path.join(self.d, f'{self.seq}.pkl')
+            try: n = self._write(f'{self.seq}.pkl', self.new)
             except OSError as e: self._off(e); return
+            if not self.checked and n <= self.CHECK_MAX:   # the first small write: a result type the allow-list refuses would make every kept file useless on reading; say which, keep nothing
+                try:
+                    with open(name, 'rb') as f: ResultUnpickler(f).load()
+                except Refused as e: _remove(name); self._off(f'{e}: ResultUnpickler.ALLOWED must take it'); return
+                self.checked = True
             self.have.update(dict.fromkeys(self.new) if self.restore else self.new)
             self.new, self.seq = {}, self.seq + 1
         self.last = time.monotonic()
@@ -4380,13 +4747,26 @@ class ArchiveProgress:
             self.shown = now
 
 
+_BYTES = {}   # share_bytes' control sections and code areas, each once for the process (the phone's runner drops this module after each run)
+
+def share_bytes(results):
+    """results (scan_file's, in place) with each control section and code area an earlier result holds replaced by that same object: bytes found in many files are
+    held once. Metroid Prime 4's packs repeat their material programs (2.0 GB held file by file over its 14 raw packs, 0.95 GB once), and the phone's split keeps
+    every result in one process until the package is written (Android ended it at 3.3 and 4.1 GB)"""
+    for r in results:
+        uniq = r[1] if isinstance(r, tuple) and len(r) > 1 else None
+        if isinstance(uniq, dict):
+            for k, v in uniq.items():
+                if len(v) > 3: uniq[k] = (v[0], v[1], _BYTES.setdefault(v[2], v[2]), _BYTES.setdefault(v[3], v[3]), *v[4:])
+    return results
+
 def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, after_archives=False):
     """scan_file over jobs in the pool, the results in job order, with a 'progress: <done>/<total>' line at most twice a second (the NSP script shows it as
     the stage's count). The count is of the jobs finished in any order: counted in order it would stall behind one slow archive range while the others finish.
     start is the index of the first job among all the split's jobs (the count's start and ScanCache's keys); batches the cache holds whole are not scanned again"""
     cache = cache or ScanCache(None)
     batches = [(start + i, jobs[i:i + chunk]) for i in range(0, len(jobs), chunk)]
-    kept = {first: r for first, b in batches if (r := cache.cached(first, len(b))) is not None}
+    kept = {first: share_bytes(r) for first, b in batches if (r := cache.cached(first, len(b))) is not None}
     done, shown = start + sum(len(r) for r in kept.values()), 0.0
     todo = [(first, b) for first, b in batches if first not in kept]
     archive = ArchiveProgress(jobs, archive_sizes, (j for first, b in batches if first in kept for j in b)) if archive_sizes else None
@@ -4403,7 +4783,7 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
                 if archive and id(b[0]) in archive.sizes:   # the archive pass uses one job per batch
                     _archive_progress = archive
                     archive.begin(b[0])
-                kept[first] = r = scan_batch(b); cache.add(first, r); done += len(b)
+                kept[first] = r = share_bytes(scan_batch(b)); cache.add(first, r); done += len(b)
                 if _archive_progress:
                     archive.advance(archive.end - archive.done)
                     _archive_progress = None
@@ -4414,7 +4794,7 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
             while pending:   # a timed wait, not as_completed: the count is shown every half second even while one slow range is all that is left
                 finished, pending = cf.wait(pending, timeout=0.5, return_when=cf.FIRST_COMPLETED)
                 for f in finished:   # each result into the cache as it comes
-                    kept[futures[f]] = r = unspill(f.result()); cache.add(futures[f], r); done += len(r)
+                    kept[futures[f]] = r = share_bytes(unspill(f.result())); cache.add(futures[f], r); done += len(r)
                 if not pending or time.monotonic() - shown >= 0.5: print(f'progress: {done}/{total}', flush=True); shown = time.monotonic()
     finally:
         AT = _archive_progress = None
@@ -4760,6 +5140,13 @@ def scan_jobs(files, want=None, mains=(), nros=(), archive_sizes=None):
     pd_jobs, pdats = pdat_jobs(by_head)
     big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs
     files = [(p, r) for p, r in files if not linkdata_jobs(p, r) and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats]
+    # Digimon Story Time Stranger's 64-bit MVGL archives and LEGO CITY UNDERCOVER's TT Games DAT archives, among the files no reader above took (so none of theirs changes hands), and
+    # only the wanted ones, as by_head: each is opened for its first bytes. Their jobs come after the others', which keep their places
+    rest = files if want is None else [f for f in files if f[1] in want]
+    mv_jobs, mvgls = mvgl_jobs(rest)
+    tt_jobs, tts = ttdat_jobs(rest)
+    big += mv_jobs + tt_jobs
+    files = [(p, r) for p, r in files if p not in mvgls and p not in tts]
     if want is not None: big, files = [j for j in big if j[1] in want], [f for f in files if f[1] in want]
     return big, files
 

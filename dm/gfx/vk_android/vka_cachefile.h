@@ -37,6 +37,21 @@ static inline const void *vka_cache_map(const char *path, size_t *size) {
     return data == MAP_FAILED ? NULL : data;
 }
 
+// A cache file's pages out of the page cache (clean ones; a synced file has no others): read once at the start (the driver copies it into its own heap) or
+// written by a save, the file is not read again this run, but its pages stayed, hundreds of MB that the kernel weighed against the game's own memory (swappiness
+// 100 on the Thor: Ocarina's 389 MB cache beside 1.2 GB of the game in zram, and 1.2 s frames of major faults in the Water Temple, 2026-11-30)
+static inline void vka_cache_drop_pages(int fd) {
+#ifdef POSIX_FADV_DONTNEED
+    if (fd >= 0) posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+#else
+    (void)fd;
+#endif
+}
+static inline void vka_cache_drop_file(const char *path) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) { vka_cache_drop_pages(fd); close(fd); }
+}
+
 static inline int vka_cache_equal(const char *path, const void *bytes, size_t size) {
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
@@ -121,6 +136,7 @@ static inline int vka_cache_snapshot_publish(vka_cache_snapshot *s, const char *
     s->data = NULL;
     if ((size != s->capacity && ftruncate(s->fd, (off_t)size)) || fsync(s->fd) || cancelled() || rename(s->tmp, path)) return 0;
     s->tmp[0] = 0;
+    vka_cache_drop_pages(s->fd);   // (synced: every page clean, dropped now instead of crowding the game out)
     return 1;
 }
 

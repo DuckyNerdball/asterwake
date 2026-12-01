@@ -50,8 +50,8 @@ public final class MainActivity extends Activity {
     private final List<Game> games = new ArrayList<>();
     private LinearLayout gameBox;   // the game cards (refresh)
     private View accessCard;
-    private BananaBackgroundView bananas;   // the drifting bananas behind the screen
-    private TextView poppedText;   // Settings › About: "Bananas Popped: n" (null when Settings is not shown)
+    private BananaBackgroundView bananas;   // the drifting starfield behind the screen
+    private TextView poppedText;   // Settings › About: "Stars popped: n" (null when Settings is not shown)
     private Ui.Setting overlayRow, resRow, capRow, upsRow, sharpRow, drsRow, lsfgRow, gpuRow, updateRow, timeRow, channelRow;
     /** The update dot on the dock's Settings button (Updater.dot) */
     private View updateDot; private View settingsButton;
@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
         FrameLayout frame = new FrameLayout(this);
         bananas = new BananaBackgroundView(this);
         frame.addView(bananas, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        bananas.setOnPop(() -> {   // a popped banana: counted, a light tick, and Settings' counter if it shows
+        bananas.setOnPop(() -> {   // a burst star: counted, a light tick, and Settings' counter if it shows
             long n = Prefs.addBananaPopped(this);
             bananas.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             if (poppedText != null) poppedText.setText(poppedLine(n));
@@ -425,7 +425,7 @@ public final class MainActivity extends Activity {
         return true;
     }
 
-    private String poppedLine(long n) { return "Bananas Popped: " + java.text.NumberFormat.getIntegerInstance().format(n); }
+    private String poppedLine(long n) { return "Stars popped: " + java.text.NumberFormat.getIntegerInstance().format(n); }
 
     /** Asterwake's own page (Home's book button, Settings › Updates): its README, releases and install notes. Not the upstream Banana Native wiki, and not the repo's
      *  wiki/ folder: that is still upstream's copy, and its wiki-style links break outside a GitHub wiki */
@@ -459,10 +459,13 @@ public final class MainActivity extends Activity {
         overlayRow = null;
         selectedTile = null;
         LinearLayout top = Ui.row(this);   // the logo at the left and the dock in the top right corner
-        ImageView logo = Ui.badge(this, 36);   // as big as the dock's buttons
+        ImageView logo = Ui.drone(this, 36);   // about as tall as the dock's buttons
         logo.setContentDescription(getString(R.string.app_name));
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         top.addView(logo);
+        LinearLayout.LayoutParams wl = Ui.wrap();
+        wl.setMarginStart(dp(8));
+        top.addView(Ui.wordmark(this, 20), wl);
         TextView kindChip = buildKindChip();   // Preview or Hotfix: this build is not a weekly release
         if (kindChip != null) { LinearLayout.LayoutParams kl = Ui.wrap(); kl.setMarginStart(dp(10)); top.addView(kindChip, kl); }
         top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -956,6 +959,14 @@ public final class MainActivity extends Activity {
         sys.addView(advRow.view);
         sys.addView(new Ui.Setting(this, "📁", Tx.s(R.string.common_folders), v -> Folders.dialog(this)).value(Tx.s(R.string.common_game_pack_and_save_folders)).chevron(this).view);
         sys.addView(new Ui.Setting(this, "🧹", Tx.s(R.string.settings_storage), v -> StorageUi.dialog(this)).value(Tx.s(R.string.settings_remove_leftovers_and_old_files)).chevron(this).view);   // (StorageUi.java)
+        String[] workerChoices = new String[Prefs.SHADER_WORKERS_MAX];
+        for (int i = 0; i < workerChoices.length; i++) workerChoices[i] = String.valueOf(i + 1);
+        Ui.Setting workersRow = new Ui.Setting(this, "⚙️", Tx.s(R.string.settings_shader_workers), null).chevron(this);   // the Prepare job's shaders step (Prefs.shaderWorkers → PackService)
+        workersRow.value(String.valueOf(Prefs.shaderWorkers(this))).note(Tx.s(R.string.settings_shader_workers_note));
+        workersRow.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_shader_workers))
+                .setSingleChoiceItems(workerChoices, Prefs.shaderWorkers(this) - 1, (d, w) -> { Prefs.shaderWorkers(this, w + 1); workersRow.value(workerChoices[w]); d.dismiss(); })
+                .setNegativeButton(Tx.s(R.string.common_cancel), null).show());
+        sys.addView(workersRow.view);
         // some phones stop or slow a background job once the screen is off (GitHub discussion 58): Home keeps the screen on while preparing (Ondevice), the service its wake lock
         sys.addView(new Ui.Setting(this, "🔆", Tx.s(R.string.settings_keep_the_screen_on_while), null).toggle(this, Prefs.keepScreenPreparing(this), (b, on) -> Prefs.keepScreenPreparing(this, on))
                 .value(Tx.s(R.string.settings_while_home_shows_a_game)).view);   // the game, pack and save folders, kept across updates (Folders.java)

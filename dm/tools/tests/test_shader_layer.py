@@ -5,7 +5,9 @@ game's manifest is left out; a run takes the requests in the order asked, progra
 version, one file per version; the last run's results (also of a run that was killed) are carried over to the new request tables' digest unless a vertex shader's pairs changed;
 the quota, which counts only this version's folder and the requests, stops a build."""
 import ast
+import collections
 import hashlib
+import heapq
 import json
 import os
 import struct
@@ -141,13 +143,16 @@ class Layer(unittest.TestCase):
         reqs = {k: None for k in ('k1', 'k2', 'k3', 'k4', 'k5', 'k6')}   # in the order asked
         pairs = [('k5', 'k2')]
         built = {'k1': ('ok', 'v1'), 'k3': ('fail', 'v1'), 'k4': ('fail', 'v0')}
-        self.assertEqual(L.pick(reqs, pairs, built, 'v1', batch=1), ['k1', 'k2', 'k5'])   # the built one, then the first new one with its program's other stage
-        self.assertEqual(L.pick(reqs, pairs, built, 'v1', batch=3), ['k1', 'k2', 'k5', 'k4'])   # k3 failed with this version: left out; k4 with an older one: tried again
-        self.assertEqual(L.pick(reqs, pairs, built, 'v1'), ['k1', 'k2', 'k5', 'k4', 'k6'])   # the default batch is at least BATCH_MIN
+        self.assertEqual(L.pick(reqs, pairs, built, 'v1', batch=1), ['k1', 'k6'])   # the built one, then the newest asked
+        self.assertEqual(L.pick(reqs, pairs, built, 'v1', batch=3), ['k1', 'k6', 'k5', 'k2'])   # then the next newest with its program's other stage
+        self.assertEqual(L.pick(reqs, pairs, built, 'v1'), ['k1', 'k6', 'k5', 'k2', 'k4'])   # k3 failed with this version: left out; k4 with an older one: tried again; the default batch is at least BATCH_MIN
         self.assertTrue(L.settled(('fail', 'v1'), 'v1')); self.assertFalse(L.settled(('fail', ''), 'v1')); self.assertTrue(L.settled(('ok', 'v0'), 'v1'))
         stages = {k: (b'', b'', st) for k, st in zip(('k1', 'k2', 'k3', 'k4', 'k5', 'k6'), ('vs', 'ps', 'ps', 'vs', 'vs', 'cs'))}
         self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=1), ['k1', 'k6'])   # a compute shader asked last still goes first
-        self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=3), ['k1', 'k6', 'k2', 'k5'])   # then the order asked, programs whole
+        self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=3), ['k1', 'k6', 'k5', 'k2'])   # then the newest asked, programs whole
+        stages['k6'] = (b'', b'', 'ps'); stages['k1'] = (b'', b'', 'cs'); built.pop('k1')
+        self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=1), ['k1'])   # a compute shader asked first still goes before newer draw shaders
+        self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=3), ['k1', 'k6', 'k5', 'k2'])
 
     def test_carry_results(self):
         res = self.d / 'res'; res.mkdir()
@@ -265,8 +270,8 @@ class LiveBuild(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         tool = L.HERE / 'vk_android_build.py'   # a build script: take the scheduling functions by name, as test_vk_android_workers does
-        body = [n for n in ast.parse(tool.read_text()).body if isinstance(n, ast.FunctionDef) and n.name in ('live_groups', 'phase_batches', 'translate_live')]
-        cls.vk = {}
+        body = [n for n in ast.parse(tool.read_text()).body if isinstance(n, ast.FunctionDef) and n.name in ('live_groups', 'phase_batches', 'translate_live', 'run_graph')]
+        cls.vk = {'collections': collections, 'heapq': heapq}
         exec(compile(ast.Module(body=body, type_ignores=[]), str(tool), 'exec'), cls.vk)
 
     def test_groups(self):
@@ -298,8 +303,14 @@ class LiveBuild(unittest.TestCase):
             self.assertTrue(in_memory)
             reads.append(list(group))
             return {k: (k, 'fail' if k == 'bad' else 'ok') for k in group}
-        with patch.dict(self.vk, os=os, threading=threading, PROCS=1, STAGE_OF=dict(zip(order, ['cs', 'ps', 'vs', 'ps', 'cs', 'cs'])), PAIRS={'v': {'p'}}, VK_BUILD_ORDER=order,
-                        translate_keys=lambda group: None, read_results=read, write_library=lambda rs: published.append([k for k, st in rs if st == 'ok']),
+        class Ex:   # one batch at a time, done at once (Threads' submit / wait)
+            n = t = 1
+            def __init__(self, nj): self.q = []
+            def submit(self, b): self.q.append(b)
+            def wait(self): return self.q.pop(0)
+            def close(self): pass
+        with patch.dict(self.vk, os=os, threading=threading, PROCS=1, NJ=1, XLATE_J=1, STAGE_OF=dict(zip(order, ['cs', 'ps', 'vs', 'ps', 'cs', 'cs'])), PAIRS={'v': {'p'}}, VK_BUILD_ORDER=order,
+                        pool_for=lambda n: None, Threads=Ex, pixel_inputs=lambda ks: None, progress=lambda *a: None, read_results=read, write_library=lambda rs: published.append([k for k, st in rs if st == 'ok']),
                         live_published=lambda *args: None), patch.dict(os.environ, DMSH_VK_LIVE_GROUP='2'):
             self.vk['translate_live'](sorted(order[1:]), available)
         self.assertEqual(reads, [['p', 'v'], ['bad', 'c'], ['last']])

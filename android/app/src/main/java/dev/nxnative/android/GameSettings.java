@@ -467,6 +467,10 @@ final class GameSettings {
         // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat), so off unless the player turns it on
         speed.add(new Ui.Setting(a, "🌡️", Tx.s(R.string.game_keep_gpu_clock_up), null).toggle(a, Prefs.keepGpuUp(a, id), (b, on) -> Prefs.keepGpuUp(a, id, on))
                 .says(Tx.s(R.string.game_keep_gpu_clock_up_on), Tx.s(R.string.game_keep_gpu_clock_up_off)));
+        // The boot hold's predicted pipelines (DM_VK_PREDICT, vka_prediction.inc), stored as the game's own Advanced value; off: the value removed (Auto, which is off)
+        speed.add(new Ui.Setting(a, "🔮", Tx.s(R.string.game_predict_pipelines), null)
+                .toggle(a, "1".equals(AdvancedSettings.effective(a, "DM_VK_PREDICT", id)), (b, on) -> AdvancedSettings.set(a, "DM_VK_PREDICT", id, on ? "1" : null))
+                .says(Tx.s(R.string.game_predict_pipelines_on), Tx.s(R.string.game_predict_pipelines_off)));
         speed.add(track(recRows, Recommend.DRIVER, new Ui.Setting(a, "🎮", Tx.s(R.string.common_gpu_driver), v -> driver(a, g, again)).value(driverShort(a, id)).chevron(a)));
 
         // ---- Game options: the profile's own switches ----

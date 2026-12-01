@@ -184,6 +184,23 @@ class GmemDirect(unittest.TestCase):
         self.assertGreater(direct, 30, 'draws whose loads all lie in their pointers\' pools')
         self.assertGreater(fallback, 30, 'draws where the copy alone is wrong and the original\'s run gives the outputs')
 
+    def test_neighbour_hint(self):
+        """a pointer in a chunk its pool holds only in part (the pool's first or last chunk) is found through the next or the previous chunk's hint, not the
+        13-step search: it reads the table about as often as a pointer in a chunk with a hint of its own (the search alone reads it 26 times)"""
+        table, pools, _ = pool_table(300)
+        class Counted(list):
+            def __getitem__(self, i):
+                self.n += 1
+                return list.__getitem__(self, i)
+        def reads(a):
+            t = Counted(table); t.n = 0
+            outputs(self.after, t, {0: a & M, 1: a >> 32, 2: a & M, 3: a >> 32, 4: 0})
+            return t.n
+        s_, e_, _ = pools[9]
+        mid = reads((s_ + e_) // 2 & ~3)
+        for a in (s_, e_ - 256):
+            self.assertLess(reads(a) - mid, 20, f'{a:#x}')
+
 
 if __name__ == '__main__':
     unittest.main()

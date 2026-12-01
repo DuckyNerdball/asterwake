@@ -58,6 +58,7 @@ public final class LayerPendingJvmTest {
             case "shown": { String l = LayerStatus.shown(Integer.parseInt(a[1]), Integer.parseInt(a[2]), a[3].equals("-") ? null : a[3], Boolean.parseBoolean(a[4]), Boolean.parseBoolean(a[5]), 0, a[6].equals("-") ? null : a[6]); System.out.println("shown " + (l == null ? "-" : l)); break; }
             case "due": System.out.println("due " + LayerStatus.buildDue(Integer.parseInt(a[1]), Boolean.parseBoolean(a[2]), Boolean.parseBoolean(a[3]), a[4].equals("-") ? null : a[4], Boolean.parseBoolean(a[5]), Long.parseLong(a[6]), Long.parseLong(a[7]), Long.parseLong(a[8]))); break;
             case "runcounts": { int[] c = LayerStatus.runCounts(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Boolean.parseBoolean(a[3]), Boolean.parseBoolean(a[4]), Integer.parseInt(a[5]), Integer.parseInt(a[6])); System.out.println("runcounts " + c[0] + " " + c[1]); break; }
+            case "retrywait": System.out.println("retrywait " + LayerStatus.retryWait(Integer.parseInt(a[1]), Integer.parseInt(a[2]), 5000, 30000)); break;
             case "label2": System.out.println("label2 " + LayerStatus.label(Integer.parseInt(a[1]), a[2].equals("-") ? null : a[2], Boolean.parseBoolean(a[3]), Boolean.parseBoolean(a[4]), Integer.parseInt(a[5]), a[6].equals("-") ? null : a[6])); break;
             case "building-own": { LayerPending.selfPackage = a[3]; LayerPending.alive = pid -> a[4].equals("alive"); System.out.println("building-own " + LayerPending.building(new File(a[1]), Long.parseLong(a[2]))); break; }
             case "clear-stale": { LayerPending.selfPackage = a[3]; LayerPending.alive = pid -> a[4].equals("alive"); System.out.println("clear-stale " + LayerPending.clearStale(new File(a[1]), Long.parseLong(a[2]))); break; }
@@ -87,6 +88,16 @@ public final class LayerPendingJvmTest {
         try { check(PackLock.awaitLayerEnd(5000), "the job goes on once the build ended"); end.join(); } catch (InterruptedException e) { throw new AssertionError(e); }
         check(!PackLock.tryLayer(), "no layer build while a job exists (between its steps too)");
         check(!PackLock.beginJob(), "nothing to wait for");
+        PackLock.yieldJob(); PackLock.yieldJob();   // both jobs wait out a game being played
+        check(PackLock.tryLayer(), "the game's layer builds while every job waits out play");
+        check(!PackLock.layerStopAsked(), "and is not asked to stop");
+        PackLock.reclaimJob();
+        check(PackLock.layerStopAsked(), "a job going on asks the build to stop");
+        PackLock.endLayer();
+        check(!PackLock.tryLayer(), "no layer build once a job goes on");
+        PackLock.reclaimJob(); PackLock.reclaimJob();   // (one too many: ignored)
+        PackLock.yieldJob(); PackLock.reclaimJob();
+        check(!PackLock.tryLayer(), "both jobs hold it again");
         PackLock.endJob();
         check(!PackLock.tryLayer(), "a job still exists");
         PackLock.endJob();

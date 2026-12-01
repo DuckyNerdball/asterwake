@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 // The layer's folder: DM_VK_LAYER_DIR (dir) when set, else $DM_TEMP/shader_layer (temp); none when the layer is off (DM_VK_LAYER=0: on = 0) or neither is set.
@@ -140,7 +141,8 @@ static inline void vka_lrq_read_pairs(vka_lrq *q, const char *path) {
     fclose(f);
 }
 // Writes r under root/req/ (made at the first request, and again when a file cannot be made in it: Storage may remove the folder while the game runs). A stage whose .ctl
-// is there already (an earlier run's request) is not written again; a pair pairs.tsv has is not appended again. Returns the stages written
+// is there already (an earlier run's request) is not written again, only given this time (the layer builds the newest asked first, shader_layer.py pick: what this run
+// misses goes before older runs' requests); a pair pairs.tsv has is not appended again. Returns the stages written
 static inline unsigned vka_lreq_write(vka_lrq *q, const vka_lreq *r) {
     char dir[1100], f[1200], fc[1200]; unsigned wrote = 0; int err = 0;
     if (snprintf(dir, sizeof dir, "%s/req", q->root) >= (int)sizeof dir) err = ENAMETOOLONG;
@@ -149,7 +151,7 @@ static inline unsigned vka_lreq_write(vka_lrq *q, const vka_lreq *r) {
         int e = err;
         if (!e) {
             snprintf(f, sizeof f, "%s/%016llx.ctl", dir, (unsigned long long)r->st[i].key);
-            if (!access(f, F_OK)) continue;
+            if (!access(f, F_OK)) { utimes(f, NULL); continue; }   // (asked again: now; once a run per stage, on the writer's thread)
             snprintf(fc, sizeof fc, "%s/%016llx.code", dir, (unsigned long long)r->st[i].key);
             for (int t = 0; t < 2; t++) {
                 e = 0;

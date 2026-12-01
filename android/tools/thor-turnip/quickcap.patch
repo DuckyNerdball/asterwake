@@ -1,0 +1,80 @@
+diff --git a/src/freedreno/ir3/ir3_nir.c b/src/freedreno/ir3/ir3_nir.c
+index c3cc879..1b41882 100644
+--- a/src/freedreno/ir3/ir3_nir.c
++++ b/src/freedreno/ir3/ir3_nir.c
+@@ -297,6 +297,15 @@ ir3_lower_bit_size(const nir_instr *instr, UNUSED void *data)
+       this_progress;                                                           \
+    })
+ 
++static __thread bool quick_compile;
++DEBUG_GET_ONCE_NUM_OPTION(ir3_opt_max_iters, "IR3_OPT_MAX_ITERS", 2)
++
++void
++ir3_set_quick_compile(bool quick)
++{
++   quick_compile = quick;
++}
++
+ bool
+ ir3_optimize_loop(struct ir3_compiler *compiler,
+                   struct ir3_optimize_options *options, nir_shader *s)
+@@ -309,8 +318,15 @@ ir3_optimize_loop(struct ir3_compiler *compiler,
+                          (s->options->lower_flrp32 ? 32 : 0) |
+                          (s->options->lower_flrp64 ? 64 : 0);
+ 
++   /* Quick compiles (ir3_set_quick_compile) stop after IR3_OPT_MAX_ITERS rounds (default 2; 0: until no pass makes progress). Capping every
++    * compile built pipelines ~15% faster and shortened first-visit stalls, but its shaders ran slower (Ocarina of Time's Hyrule Field 16.0-18.5
++    * against 19.6-20.2 fps), so the cap is only for the step a draw waits on. */
++   const int64_t max_rounds = debug_get_option_ir3_opt_max_iters();
++   int64_t rounds = 0;
++
+    do {
+       progress = false;
++      rounds++;
+ 
+       OPT(s, nir_lower_vars_to_ssa);
+       progress |= OPT(s, nir_lower_alu_to_scalar, NULL, NULL);
+@@ -405,7 +421,7 @@ ir3_optimize_loop(struct ir3_compiler *compiler,
+       progress |= OPT(s, nir_opt_remove_phis);
+       progress |= OPT(s, nir_opt_undef);
+       did_progress |= progress;
+-   } while (progress);
++   } while (progress && !(quick_compile && max_rounds > 0 && rounds >= max_rounds));
+ 
+    OPT(s, nir_lower_var_copies);
+    return did_progress;
+diff --git a/src/freedreno/ir3/ir3_nir.h b/src/freedreno/ir3/ir3_nir.h
+index 2bb0956..8e123af 100644
+--- a/src/freedreno/ir3/ir3_nir.h
++++ b/src/freedreno/ir3/ir3_nir.h
+@@ -70,6 +70,9 @@ struct ir3_optimize_options {
+ };
+ bool ir3_optimize_loop(struct ir3_compiler *compiler,
+                        struct ir3_optimize_options *options, nir_shader *s);
++/* Per thread: the compiles that follow are a quick step a draw waits on (Turnip's pipeline libraries), so ir3_optimize_loop stops after
++ * IR3_OPT_MAX_ITERS rounds; the link-time optimized pipeline that replaces them later gets every round. */
++void ir3_set_quick_compile(bool quick);
+ void ir3_nir_lower_io_vars_to_temporaries(nir_shader *s);
+ void ir3_finalize_nir(struct ir3_compiler *compiler,
+                       const struct ir3_shader_nir_options *options,
+diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipeline.cc
+index 82a6e25..28e06b5 100644
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -4627,7 +4627,16 @@ tu_pipeline_builder_build(struct tu_pipeline_builder *builder,
+    if ((*pipeline)->program.vs_state.size == 0) {
+       tu_pipeline_builder_parse_layout(builder, *pipeline);
+ 
++      /* A library with one shader half is the quick step a draw waits on; the link-time optimized pipeline made from it later gets every
++       * optimizer round. A library with both halves is left out: a link copies its program as it is, and its cache key (tu_hash_shaders'
++       * library state) can equal a whole pipeline's. */
++      const VkGraphicsPipelineLibraryFlagsEXT both = VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT |
++                                                     VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
++      ir3_set_quick_compile((builder->create_flags & VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR) &&
++                            !(builder->create_flags & VK_PIPELINE_CREATE_2_LINK_TIME_OPTIMIZATION_BIT_EXT) &&
++                            (builder->state & both) != both);
+       result = tu_pipeline_builder_compile_shaders(builder, *pipeline);
++      ir3_set_quick_compile(false);
+       if (result != VK_SUCCESS) {
+          tu_pipeline_finish(*pipeline, builder->device, builder->alloc);
+          vk_object_free(&builder->device->vk, builder->alloc, *pipeline);

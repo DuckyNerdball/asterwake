@@ -335,6 +335,8 @@
     <string name="settings_startup_log_note">إظهار سجل الإقلاع فوق الشاشة السوداء حتى ترسم اللعبة إطارها الأول. لا تزال الأعطال تظهر، ويتم حفظ السجل دائمًا على القرص.</string>
     <string name="settings_debug_logs">سجلات التصحيح</string>
     <string name="settings_debug_logs_note">يكتب كل مجموعات السجل في سجل اللعبة (DM_LOG=all) كما في الاختبارات. أثقل: للاختبار لا للعب. يسري من تشغيل اللعبة التالي.</string>
+    <string name="settings_shader_workers">عمّال المظلّلات</string>
+    <string name="settings_shader_workers_note">عدد الأنوية التي يستخدمها تحضير مظلّلات اللعبة معًا (7 افتراضيًا، حتى 8). العدد الأكبر أسرع لكنه يستهلك ذاكرة أكثر ويرفع الحرارة. يُطبَّق من البدء التالي لخطوة المظلّلات (إيقاف مؤقت ثم استئناف).</string>
     <string-array name="arr_layer_label">
         <item>إيقاف</item>
         <item>الرقم فقط</item>
@@ -732,7 +734,7 @@
         <item>داكن</item>
     </string-array>
     <string-array name="arr_background">
-        <item>موز</item>
+        <item>نجوم</item>
         <item>سادة</item>
         <item>صورتي</item>
     </string-array>
@@ -1507,6 +1509,15 @@
     <string name="pipelines_incomplete">تهيئة المسارات غير مكتملة</string>
     <string name="pipelines_unsaved">المسارات جاهزة · تعذّر حفظ ذاكرة التخزين المؤقت</string>
     <string name="boot_hold_title">جارٍ تجميع خطوط المعالجة</string>
+    <string name="boot_hold_step_recorded">خطوط المعالجة المسجّلة</string>
+    <string name="boot_hold_step_compute">خطوط معالجة الحوسبة</string>
+    <string name="boot_hold_step_predicted">خطوط المعالجة المتوقّعة</string>
+    <string name="boot_hold_step_heavy">أبطأ خطوط المعالجة المتوقّعة</string>
+    <string name="game_predict_pipelines">توقّع خطوط المعالجة غير المرئية</string>
+    <string name="game_predict_pipelines_on">يخمّن خطوط المعالجة للأماكن التي لم تُزر بعد ويبنيها مرة واحدة عند بدء اللعبة. يستخدم حتى 1 غيغابايت من التخزين وتقريبًا لا ذاكرة.</string>
+    <string name="game_predict_pipelines_off">تُبنى خطوط المعالجة المسجّلة فقط</string>
+    <string name="boot_hold_finishing">جارٍ إنهاء خطوط المعالجة قيد التجميع: %1$d</string>
+    <string name="boot_hold_start_now">ابدأ الآن</string>
     <string name="boot_hold_count">%1$s من %2$s</string>
     <string name="boot_hold_left_unknown">جارٍ حساب الوقت المتبقي</string>
     <string name="boot_hold_left_soon">على وشك الانتهاء</string>

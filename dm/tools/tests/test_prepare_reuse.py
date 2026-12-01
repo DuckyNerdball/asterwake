@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO / 'dm/gfx/tools'), str(REPO / 'scripts')]
@@ -96,6 +97,20 @@ class Prepare(unittest.TestCase):
         self.assertEqual([p.stem for p in self.root.glob('*.r')], ['compute'])
         self.assertIn(b'"inputs":"new"', files['compute'].read_bytes())
         self.assertTrue(files['compute'].read_bytes().endswith(b'abc'))
+
+    def test_a_same_output_tool_change_keeps_the_cache(self):
+        apk = self.root / 'a.apk'
+        with zipfile.ZipFile(apk, 'w') as z:
+            for n in ('assets/pack/python.zip', 'lib/arm64-v8a/libpython3.14.so', 'lib/arm64-v8a/libdmsh_xlate.so', 'lib/arm64-v8a/libSPIRV-Tools-shared.so'): z.writestr(n, n)
+        real = shaders.file_hash
+        def tool_id(**edited):   # the APK's tools with these files' contents changed
+            with patch.object(shaders, 'file_hash', lambda p: edited.get(p.name) or real(p)), \
+                 patch.dict(os.environ, XLATE='libdmsh_xlate.so', SPIRV_VAL='libSPIRV-Tools-shared.so'):
+                return shaders.tool_id(str(apk))
+        base = tool_id()
+        self.assertEqual(tool_id(**{'vk_android_build.py': 'edited', 'shader_split.py': 'edited', 'vk_android_same.tsv': 'a new row'}), base)
+        self.assertNotEqual(tool_id(**{'dmsh_chain_vk.h': 'another library version'}), base)
+        self.assertNotEqual(tool_id(**{'prepare_shaders.py': 'edited'}), base)
 
     def test_variant_promotes_only_an_equivalent_key_with_its_own_suffix(self):
         out = self.root / '43'

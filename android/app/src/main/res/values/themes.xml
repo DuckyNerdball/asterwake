@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The launcher's look (MainActivity): cream and banana, no action bar (the screen draws its own header), edge to edge. values-night has the dark parent -->
+    <!-- The launcher's look (MainActivity): the drone's violet palette, no action bar (the screen draws its own header), edge to edge. values-night has the dark parent -->
     <style name="Theme.Banana" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">@color/bn_banana</item>
         <item name="android:colorPrimaryDark">@color/bn_bg</item>
@@ -17,7 +17,7 @@
         <item name="android:alertDialogTheme">@style/Theme.Banana.Dialog</item>
     </style>
 
-    <!-- Dialogs: a rounded cream card; buttons in the deep gold accent -->
+    <!-- Dialogs: a rounded card; buttons in the deep violet accent -->
     <style name="Theme.Banana.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">@color/bn_accent</item>
         <item name="android:colorControlActivated">@color/bn_accent</item>

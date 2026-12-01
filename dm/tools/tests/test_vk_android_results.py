@@ -15,7 +15,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
-NAMES = ('ResultCut', 'Stored', 'stored_bytes', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
+NAMES = ('ResultCut', 'Stored', 'stored_bytes', 'StoredRefl', 'refl_of', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
 
 
 def vk_functions(res):
@@ -46,7 +46,9 @@ class Results(unittest.TestCase):
         self.assertEqual(self.ns['result_file'](str(p))[1], False)
         self.assertEqual(self.ns['result_head'](str(p))['ps_inputs'], ['in0'])
         key, st, _, (refl, mods) = self.ns['read_result']('00000000000000aa')
-        self.assertEqual((key, st, refl), ('00000000000000aa', 'ok', {'stage': 'ps'}))
+        self.assertIsInstance(refl, self.ns['StoredRefl'])   # left in the file until the library needs it: a large game's reflections took 4.4 GB as dicts
+        self.assertEqual((key, st, self.ns['refl_of'](refl)), ('00000000000000aa', 'ok', {'stage': 'ps'}))
+        self.assertEqual(self.ns['read_result']('00000000000000aa', in_memory=True)[3][0], {'stage': 'ps'})
         self.assertEqual([self.ns['stored_bytes'](m[2]) for m in mods], [b'\x03\x02\x23\x07' * 8, b'\x03\x02\x23\x07' * 3])
         self.assertEqual([n for n in os.listdir(self.res)], ['00000000000000aa.r'])   # no temporary file left
 

@@ -29,7 +29,7 @@ class ComputeLayout(unittest.TestCase):
         # back to guest replay yields a short layout in the headless invocation.
         def pool_calls(body):
             return '\n'.join(re.findall(r'^\s*((?:vka_)?bindless_init\(\);|vka_tex_pfb_flags\(\);)', body, re.M))
-        layout = function(pso, 'static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out) {')
+        layout = function(pso, 'static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out, int keep_fail) {')
         driver_call = layout[layout.index('VkDescriptorSetLayout sets['):layout.index('\n    }', layout.index('VkDescriptorSetLayout sets['))]
         source = r'''
 #include <assert.h>

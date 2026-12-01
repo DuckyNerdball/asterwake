@@ -154,9 +154,11 @@ static void test_requests(void) {
     // A later run (a new key set): an earlier run's request is on disk, so it is not written again, and its program adds no pairs
     static vka_keyset done2; static vka_lrq q2 = VKA_LRQ_INIT;
     snprintf(f, sizeof f, "%s/req/%016llx.ctl", lr, (unsigned long long)p3[0]); FILE *o = fopen(f, "wb"); fputs("x", o); fclose(o);   // (marked: a 1-byte .ctl)
+    struct timeval old[2] = {{1000, 0}, {1000, 0}}; utimes(f, old);   // (asked long ago)
     CHECK(ask(&q2, lr, &done2, p3, s3, 1) == 1, "queued again in a new run");
     vka_lrq_drain(&q2);
     CHECK(fsize(f) == 1 && q2.written == 0, "an earlier run's request rewritten (%ld bytes, %llu written)", fsize(f), q2.written);
+    struct stat sb; CHECK(!stat(f, &sb) && sb.st_mtime > 1000, "an earlier run's request asked again gets this time (the layer builds the newest asked first)");
     // A full queue: refused, and the keys stay unasked so the next resolution asks again
     static vka_keyset done3; static vka_lrq q3 = VKA_LRQ_INIT; q3.max_bytes = 64;
     const uint64_t p4[1] = {0x4444000000000004ull}; const char *s4[1] = {"pixel"};

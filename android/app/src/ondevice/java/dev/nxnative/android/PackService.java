@@ -1030,10 +1030,13 @@ public final class PackService extends Service {
         PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
         // a library without every shader is a failed step, never a finished one; with Try anyway (the player's choice, warned that parts may not show) it is written
         PackEngine.setenv("DMSH_VK_REQUIRE_ALL", j.tryAnyway() ? "0" : "1");
-        PackEngine.setenv("DMSH_VK_XLATE_J", "2");       // two translator calls at once: more threads of one process add little on the phone (android/ONDEVICE.md, The translator on the phone); the env file below can change it
-        // worker interpreters (sub-interpreters of this process, each with its own GIL: the Python half no longer runs on one core), one a big or mid core, at most 4
-        // (CpuCores; android/SHADERS.md#build); the library is the same for any count. J above is then the threads of all the workers together
-        PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(PackPolicy.workers(CpuCores.shaderWorkers(), thermal)));
+        // worker interpreters (sub-interpreters of this process, each with its own GIL: the Python half no longer runs on one core): Settings › Shader workers, 7 by default
+        // (Prefs.shaderWorkers; android/SHADERS.md#build); the library is the same for any count. J above is then the threads of all the workers together
+        int shaderWorkers = PackPolicy.workers(Prefs.shaderWorkers(this), thermal);
+        PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(shaderWorkers));
+        // translator calls at once, one for two workers: 2 at 4 as before aw209, 4 at 7 or 8 (Kirby on the Thor, 2026-11-19: 8 workers with 4 calls ran faster than 6 with 6);
+        // more threads of one process add little on the phone. The env file below can change it
+        PackEngine.setenv("DMSH_VK_XLATE_J", String.valueOf((shaderWorkers + 1) / 2));
         // Tests: ondevice/env.txt, KEY=VALUE lines, overrides any of the above for the tools (e.g. DMSH_VK_XLATE_J=6 to compare the translator's threads)
         File envFile = new File(od, "env.txt");
         int requestedSplitWorkers = 4;   // env.txt DM_SPLIT_WORKERS=1..4 caps the split's decode threads; DM_PREPARE_REUSE=0 builds without the Prepare cache (test comparisons)

@@ -69,6 +69,19 @@ static inline int vkpg_cap_default(int turnip) { return turnip ? 1 : VKPG_CAP; }
 // never starts with the list unfinished); stalled: the prewarm threads wait for memory maps that do not come back (vkpg_spec_stalled with no build allowed), so nothing
 // more gets made while the game waits; lost: the device is lost (vka_hung). Every way out but the limit is a state in which waiting cannot make anything more
 enum { VKPG_HOLD_ON = 0, VKPG_HOLD_OFF, VKPG_HOLD_DONE, VKPG_HOLD_LOST, VKPG_HOLD_STALLED, VKPG_HOLD_LIMIT };
+// The boot hold's time left (nxhost_pso_prepare_status): from the pace of its current step, a moving average over about VKPG_ETA_TAU_S that starts again when the step
+// changes. The steps go at very different paces (recorded keys mostly from the driver's cache, .heavy predictions one at a time at a second or more each), so the
+// pace of the whole hold so far promised far too little at its end. -1 until the step has run VKPG_ETA_MIN_S. Start with step -1
+enum { VKPG_ETA_TAU_S = 20, VKPG_ETA_MIN_S = 5 };
+typedef struct { int step; double t0, t, rate; uint32_t done; } vkpg_eta;
+static inline int vkpg_eta_left(vkpg_eta *e, int step, double s, uint32_t done, uint32_t total) {
+    if (step != e->step || done < e->done) { e->step = step; e->t0 = e->t = s; e->done = done; e->rate = 0; }
+    else if (s - e->t >= 1.0) {
+        double dt = s - e->t, r = (done - e->done) / dt, a = dt / (VKPG_ETA_TAU_S + dt);
+        e->rate = e->rate > 0 ? e->rate + a * (r - e->rate) : r; e->t = s; e->done = done;
+    }
+    return e->rate > 0 && s - e->t0 >= VKPG_ETA_MIN_S && done < total ? (int)((total - done) / e->rate + 0.5) : -1;
+}
 static inline int vkpg_hold(int on, int threads, int done, uint64_t held_ns, int limit_s, int stalled, int lost) {
     if (!on) return VKPG_HOLD_OFF;
     if (threads <= 0 || done >= threads) return VKPG_HOLD_DONE;   // (no prewarm thread running: nothing to wait for)

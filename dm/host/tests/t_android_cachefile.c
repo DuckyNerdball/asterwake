@@ -43,6 +43,15 @@ static void test_recipe_saves(void) {
     pthread_mutex_destroy(&queue.mutex);
 }
 
+// The periodic save's wait (vka_save_wait_s): a small cache keeps its schedule; a big one in play is never due unless DM_VK_PCACHE_SAVE_BIG_S is over 0
+static void test_save_schedule(void) {
+    assert(vka_save_wait_s(0, 0, 0, 20, 3, 0, 10) == 20 && vka_save_wait_s(2, 0, 0, 20, 3, 0, 10) == 3);   // small: every 20 s, 3 s after a slow pipeline
+    assert(vka_save_wait_s(0, 1, 999, 20, 3, 0, 10) == -1);   // big, default: not even after a long calm (only suspend and the hold save it)
+    assert(vka_save_wait_s(2, 1, 999, 20, 3, 0, 10) == -1);   // nor after a slow pipeline
+    assert(vka_save_wait_s(0, 1, 5, 20, 3, 300, 10) == -1 && vka_save_wait_s(0, 1, 11, 20, 3, 300, 10) == 300);   // big_s 300: after 10 quiet seconds, every 300 s
+    assert(vka_save_wait_s(2, 1, 999, 20, 3, 300, 10) == -1);
+}
+
 static void contents(const char *path, const unsigned char *want, size_t n) {
     FILE *f = fopen(path, "rb"); assert(f);
     for (size_t i = 0; i < n; i++) assert(fgetc(f) == want[i]);
@@ -77,6 +86,7 @@ static void test_snapshot_pages(const char *path) {
 }
 
 int main(void) {
+    test_save_schedule();
     test_recipe_saves();
     // A due save leaves the driver's cache alone only when its file is that cache and the driver reports the size it had then (vka_pso.c save_now)
     assert(vka_cache_same_size(1, 1296178461u, 1296178461u));    // a warm start that compiled nothing: Kirby Air Riders' 1.3 GB, not written again

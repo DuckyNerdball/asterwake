@@ -1,9 +1,5 @@
 // The binding walker (vka_bind.h): nvn_mtl.m encode_args' sources for each binding kind, written once for the Vulkan replay and its Mac test
 #include "vka_bind.h"
-#ifndef DMSH_VK_BF_SAMP_RAW
-// ponytail: the raw sampler flag (dmsh_abi_vk.h) comes with the shader translator change; until then no binding record sets flag 16 and this path stays idle
-#define DMSH_VK_BF_SAMP_RAW 16
-#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>

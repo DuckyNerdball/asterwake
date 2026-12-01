@@ -152,6 +152,12 @@ class Bounds(unittest.TestCase):
         with mock.patch.object(ss, 'ZDICTS', {}):
             self.assertIn('naming dictionary 7', ss.generic_programs(d, '/z.bin')[1])
 
+    def test_chance_frame_naming_a_dictionary_is_not_a_stream(self):
+        # zstd's magic by chance in compressed bytes (Metroid Prime 4's 3.85 GB DuplicateData.pak): its "first block" has the reserved type 3, so no frame is there
+        d = junk(40) + ss.ZSTD_MAGIC + bytes([0x01, 0x58, 7]) + bytes([0x06, 0, 0]) + junk(200, 8)
+        with mock.patch.object(ss, 'ZDICTS', {}):
+            self.assertEqual(ss.generic_programs(d, '/z.bin'), ([], None))
+
     def test_nesting(self):
         prog = [nvn2('vs', 11), nvn2('ps', 12)]
         d = record(prog)
@@ -273,6 +279,21 @@ class Retro(unittest.TestCase):
 
     def test_curated_profile_reads_as_before(self):
         with mock.patch.object(ss, 'GENERIC', False): self.assertEqual(ss.rfrm_shaders(self.FORM, '/MaterialArchive.arc'), [])
+
+    def test_pak_material_in_a_zstd_frame(self):
+        # Metroid Prime 4: Beyond's .pak MTRL resources: the 0x20-byte header, then one zstd frame of an EXPT chunk and the MTRL form. Read as it was stored, the
+        # frame's literal 'SNVN' was taken for a chunk and its last bytes for a cut stream
+        expt = b'EXPT' + struct.pack('<QIII', 0x40, 1, 0, 0) + junk(0x40, 5)
+        res = b'RFRM' + bytes(16) + b'MTRL' + struct.pack('<II', 219, 219) + zstd.compress(expt + self.FORM)
+        with mock.patch.object(ss, 'GENERIC', True), mock.patch.dict(os.environ, {'DM_SPLIT_NVN': ''}):
+            self.assertEqual(found_keys(ss.rfrm_shaders(mtrl_pak(res), '/Preload/DuplicateData.pak')), keys(self.ONE + self.TWO))
+
+
+def mtrl_pak(res):
+    """A little-endian PACK of one MTRL resource: a TOCC form, then the ADIR chunk of one 60-byte entry (Metroid Prime 4: Beyond's), then the resource"""
+    entry = b'MTRL' + bytes(range(16)) + struct.pack('<IIQQQQ', 219, 219, 0x20 + 0x20 + 0x1c + 60, len(res), len(res), 0)
+    adir = b'ADIR' + struct.pack('<QIII', 4 + 60, 1, 0, 0) + struct.pack('<I', 1) + entry
+    return b'RFRM' + bytes(16) + b'PACK' + struct.pack('<II', 1, 1) + b'RFRM' + bytes(16) + b'TOCC' + struct.pack('<II', 4, 4) + adir + res
 
 
 class ScanFile(unittest.TestCase):

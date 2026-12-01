@@ -333,6 +333,8 @@
     <string name="settings_startup_log_note">Pokazuje log uruchamiania na czarnym ekranie, dopóki gra nie narysuje pierwszej klatki. Awarie nadal są wyświetlane, a log jest zawsze zapisywany na dysku.</string>
     <string name="settings_debug_logs">Logi debugowania</string>
     <string name="settings_debug_logs_note">Zapisuje wszystkie grupy logów w logu gry (DM_LOG=all), jak w testach. Cięższe: do testów, nie do gry. Działa od następnego uruchomienia gry.</string>
+    <string name="settings_shader_workers">Wątki shaderów</string>
+    <string name="settings_shader_workers_note">Rdzenie, których przygotowanie shaderów gry używa naraz (domyślnie 7, do 8). Więcej jest szybciej, ale zużywa więcej pamięci i bardziej grzeje. Działa od następnego startu kroku shaderów (Wstrzymaj, potem Wznów).</string>
     <string-array name="arr_layer_label">
         <item>Wyłączona</item>
         <item>Tylko liczba</item>
@@ -724,7 +726,7 @@
         <item>Ciemny</item>
     </string-array>
     <string-array name="arr_background">
-        <item>Banany</item>
+        <item>Gwiazdy</item>
         <item>Jednolite</item>
         <item>Mój obraz</item>
     </string-array>
@@ -1491,6 +1493,15 @@
     <string name="pipelines_incomplete">Rozgrzewanie potoków nieukończone</string>
     <string name="pipelines_unsaved">Potoki gotowe · nie udało się zapisać pamięci podręcznej</string>
     <string name="boot_hold_title">Kompilowanie potoków</string>
+    <string name="boot_hold_step_recorded">Zapisane potoki</string>
+    <string name="boot_hold_step_compute">Potoki obliczeniowe</string>
+    <string name="boot_hold_step_predicted">Przewidziane potoki</string>
+    <string name="boot_hold_step_heavy">Najwolniejsze przewidziane potoki</string>
+    <string name="game_predict_pipelines">Przewiduj nieznane potoki</string>
+    <string name="game_predict_pipelines_on">Zgaduje potoki dla jeszcze nieodwiedzonych miejsc i tworzy je raz przy starcie gry. Używa do 1 GB miejsca na dysku i prawie wcale pamięci.</string>
+    <string name="game_predict_pipelines_off">Tworzone są tylko zapisane potoki</string>
+    <string name="boot_hold_finishing">Kończenie potoków już kompilowanych: %1$d</string>
+    <string name="boot_hold_start_now">Uruchom teraz</string>
     <string name="boot_hold_count">%1$s z %2$s</string>
     <string name="boot_hold_left_unknown">Obliczanie pozostałego czasu</string>
     <string name="boot_hold_left_soon">Prawie gotowe</string>

@@ -22,7 +22,7 @@ final class LayerWatch {
     static final long TICK_MS = 2000, RETRY_MS = 5000, RETRY_SLOW_MS = 30000, QUOTA_EVERY_MS = 60000;
     /** Runs that ended with requests still pending, one after the other, before the watcher stops starting them (a shader the tools cannot build ends in built.tsv as a failure; this is for a packer that cannot run at all) */
     static final int MAX_EMPTY_RUNS = 5;
-    /** Runs killed one after the other (each restarted after RETRY_MS) before the watcher stops starting them: a RAM saver that kills every run. A game's boot can take 2 to 4 (lmkd) */
+    /** Runs killed one after the other (each restarted after a longer wait: LayerStatus.retryWait, about 8 minutes for all) before the watcher stops starting them: a RAM saver that kills every run. A game's boot can take 2 to 5 (lmkd) */
     static final int MAX_KILLED_RUNS = 12;
     /** The intent extras: the layer's quota (LayerGuard.quota) and the packer's workers (LayerGuard.procs) */
     static final String EXTRA_MAX_BYTES = "max_bytes", EXTRA_PROCS = "procs", EXTRA_WARM_OK = "warm_ok";
@@ -222,7 +222,7 @@ final class LayerWatch {
         boolean gaveUp = emptyRuns >= MAX_EMPTY_RUNS || killedRuns >= MAX_KILLED_RUNS;   // (a watcher that gave up, e.g. the packer was killed by battery or RAM-saver limits, no longer claims shaders are being built)
         boolean busy = LayerPending.building(root, System.currentTimeMillis());   // the packer is still on the last run: no new start, and no empty run counted
         nPending = n; nBuilt = LayerPending.built(root, version); nGaveUp = gaveUp; nPaused = n == 0 ? null : full ? LayerStatus.STORAGE : paused;
-        long wait = emptyRuns > 0 ? RETRY_SLOW_MS : RETRY_MS;
+        long wait = LayerStatus.retryWait(emptyRuns, killedRuns, RETRY_MS, RETRY_SLOW_MS);
         int retryIn = busy || lastStart == 0 || emptyRuns == 0 ? 0 : (int) Math.max(1, (wait - (now - lastStart) + 999) / 1000);
         // (Off hides the label only: the build below goes on; a screen that throws while it draws the label must not take the tick, and so the build, with it)
         String label = gaveUp ? null : LayerStatus.shown(Prefs.layerLabel(ctx), n, nPaused, lastStart != 0 || busy, busy, retryIn, nNote);

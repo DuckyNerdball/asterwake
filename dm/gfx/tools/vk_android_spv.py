@@ -10,6 +10,7 @@ OP_TYPE_VOID, OP_TYPE_BOOL, OP_TYPE_INT, OP_TYPE_FLOAT, OP_TYPE_VECTOR, OP_TYPE_
 OP_TYPE_ARRAY, OP_TYPE_RUNTIME_ARRAY, OP_TYPE_STRUCT, OP_TYPE_POINTER = 28, 29, 30, 32
 OP_CONSTANT, OP_CONSTANT_COMPOSITE, OP_FUNCTION, OP_FUNCTION_END, OP_VARIABLE, OP_LOAD, OP_STORE = 43, 44, 54, 56, 59, 61, 62
 OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN, OP_DECORATE, OP_MEMBER_DECORATE = 65, 66, 71, 72
+OP_SAMPLED_IMAGE, OP_IMAGE, DEC_NON_UNIFORM = 86, 100, 5300
 OP_COMPOSITE_EXTRACT, OP_COMPOSITE_INSERT, OP_COPY_OBJECT, OP_BITCAST, OP_FADD, OP_FMUL = 81, 82, 83, 124, 129, 133
 OP_EMIT_VERTEX, OP_EMIT_STREAM_VERTEX, OP_LABEL, OP_RETURN, OP_RETURN_VALUE, OP_IMAGE_TEXEL_POINTER = 218, 220, 248, 253, 254, 60
 OP_SPEC_CONSTANT_FALSE, OP_SELECT, OP_IMAGE_READ, OP_IMAGE_WRITE = 49, 169, 98, 99
@@ -211,7 +212,7 @@ def pool_ubo_textures(m):
     """BindlessToArray lowers a dynamic guest UBO handle to min(2 * vec + (lane >> 1), 31). That table
     covers only 256 bytes. Recover the original vec4 and lane from that expression and read the handle
     at its actual address, even when it is in the high word. Leave every other descriptor form alone."""
-    OP_SAMPLED_IMAGE, GLSL_UMIN, NON_UNIFORM = 86, 38, 5300
+    GLSL_UMIN = 38
     tables = {}
     for r in m.resources():
         match = re.fullmatch(r'([a-z]+)_t\w*?_cb(\d+)_([0-9A-F]+)', r['name'])
@@ -319,7 +320,7 @@ def pool_ubo_textures(m):
         return pools[ty]
     zero, mask, shift = (m.add_const(uint, x) for x in (0, 0xfffff, 20))
     sampler = m.add_type(OP_TYPE_SAMPLER)
-    removed, replace, nonuniform = set(loads), {}, set()
+    removed, replace = set(loads), {}
     for var, accesses in loads.items():
         stage, bank, sbank, word = tables[var]
         combined, _ = m.strip_arrays(m.pointee(m.vars[var][0])[1])
@@ -341,13 +342,10 @@ def pool_ubo_textures(m):
                     h = emit(OP_BITWISE_OR, uint, h, sh)  # guest texture and sampler words are ORed before splitting
                 def fetch(ty, index):
                     ptr = emit(OP_ACCESS_CHAIN, m.add_type(OP_TYPE_POINTER, SC_UNIFORM_CONSTANT, ty), pool(stage, ty), index)
-                    value = emit(OP_LOAD, ty, ptr)
-                    nonuniform.update((index, ptr, value))
-                    return value
+                    return emit(OP_LOAD, ty, ptr)
                 tex = fetch(image, emit(OP_BITWISE_AND, uint, h, mask))
                 smp = fetch(sampler, emit(OP_SHR_LOGICAL, uint, h, shift))
                 block.append(ins(OP_SAMPLED_IMAGE, combined, reader[2], tex, smp))
-                nonuniform.add(reader[2])
                 replace[id(reader)] = block
     def keep(x):
         op = x[0] & 0xffff
@@ -358,18 +356,128 @@ def pool_ubo_textures(m):
         m.entry[pos:] = [v for v in m.entry[pos:] if v not in removed]
         m.entry[0] = len(m.entry) << 16 | OP_ENTRY_POINT
     m.ins = [y for x in m.ins if keep(x) for y in replace.get(id(x), (x,))]
-    decs += [ins(OP_DECORATE, v, NON_UNIFORM) for v in sorted(nonuniform) if NON_UNIFORM not in m.decos.get(v, {})]
     i = next(i for i, x in enumerate(m.ins) if x[0] & 0xffff in (OP_DECORATE, OP_MEMBER_DECORATE) or 19 <= x[0] & 0xffff <= 39)
     m.ins[i:i] = names
     i = next(i for i, x in enumerate(m.ins) if 19 <= x[0] & 0xffff <= 39)
     m.ins[i:i] = decs
     i = next(i for i, x in enumerate(m.ins) if x[0] & 0xffff != OP_CAPABILITY)
-    m.ins[i:i] = [ins(OP_CAPABILITY, cap) for cap in (5301, 5302, 5307) if cap not in m.caps]
+    if 5302 not in m.caps: m.ins.insert(i, ins(OP_CAPABILITY, 5302))  # RuntimeDescriptorArray
     if 'SPV_EXT_descriptor_indexing' not in m.exts:
         i = next(i for i, x in enumerate(m.ins) if x[0] & 0xffff not in (OP_CAPABILITY, OP_EXTENSION))
         m.ins.insert(i, ins(OP_EXTENSION, *lit_string('SPV_EXT_descriptor_indexing')))
     m.index()
     return len(replace)
+
+
+def nonuniform_arrays(m, readonly_buffers=()):
+    """Mark a computed descriptor selection through to the pointer or image the consuming instruction uses."""
+    cap_for = {VK_SAMPLER: 5307, VK_COMBINED: 5307, VK_SAMPLED_IMAGE: 5307, VK_STORAGE_IMAGE: 5309,
+               VK_UNIFORM_TEXEL: 5311, VK_STORAGE_TEXEL: 5312, VK_UNIFORM_BUFFER: 5306, VK_STORAGE_BUFFER: 5308}
+    array_caps, origins = {}, {}
+    stable = set(readonly_buffers)
+    for r in m.resources():
+        sc, ty = m.pointee(m.vars[r['id']][0])
+        if r['desc'] == VK_UNIFORM_BUFFER:  # storage buffers require the builder's alias check
+            stable.add(r['id'])
+        cap = cap_for[r['desc']]
+        if r['dim'] and r['dim']['dim'] == 6: cap = 5310  # InputAttachmentArrayNonUniformIndexing
+        elif r['desc'] == VK_COMBINED and r['dim']['dim'] == DIM_BUFFER: cap = 5311
+        origins[r['id']] = (cap, r['id'])
+        while m.op(ty) in (OP_TYPE_ARRAY, OP_TYPE_RUNTIME_ARRAY):
+            array_caps[sc, ty] = cap
+            ty = m.types[ty][2]
+    if not array_caps and not any(x[0] & 0xffff in (OP_SELECT, OP_PHI) and m.op(x[1]) == OP_TYPE_POINTER for x in m.ins): return 0
+
+    # A stable pointer includes its address: a varying subscript into a read-only buffer still varies.
+    stable.update(v for v, (_, sc) in m.vars.items() if sc == SC_PUSH_CONSTANT)
+    glsl = {x[1] for x in m.ins if x[0] & 0xffff == OP_EXT_INST_IMPORT and string_at(x, 2)[0] == 'GLSL.std.450'}
+    uniform = set()
+    chain_ops = (OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN, OP_PTR_ACCESS_CHAIN, 70)  # OpInBoundsPtrAccessChain
+    resources = (OP_TYPE_SAMPLER, OP_TYPE_IMAGE, OP_TYPE_SAMPLED_IMAGE)
+    ptr_types = {v: ptr for v, (ptr, _) in m.vars.items()}
+    # Phi inputs can be defined later in the module. Collect edges, then propagate to a fixed point.
+    users = collections.defaultdict(list)
+    parents, merges, varying_flow = {}, [], set()
+    function = None
+    indices, derived, caps = set(), set(), set()
+    for x in m.ins:
+        op = x[0] & 0xffff
+        if op == OP_FUNCTION: function = x[2]
+        elif op in (OP_BRANCH_CONDITIONAL, OP_SWITCH):
+            if x[1] not in uniform: varying_flow.add(function)
+        elif op in chain_ops:
+            if x[3] in stable and all(i in uniform for i in x[4:]): stable.add(x[2])
+            ptr_types[x[2]] = x[1]
+            users[x[3]].append(x[2])
+            parents[x[2]] = (x[3],)
+            ptr = ptr_types.get(x[3])
+            if ptr is None: continue
+            sc, ty = m.pointee(ptr)
+            subscripts = []
+            for i in x[5:] if op in (OP_PTR_ACCESS_CHAIN, 70) else x[4:]:
+                if (sc, ty) not in array_caps: break  # remaining indices address data inside one buffer
+                subscripts.append(i)
+                origins[x[2]] = (array_caps[sc, ty], x[3], *subscripts)
+                if i not in uniform:
+                    indices.add(i)
+                    derived.add(x[2])
+                    caps.add(array_caps[sc, ty])
+                ty = m.types[ty][2]
+        elif op in (OP_SELECT, OP_COPY_OBJECT, OP_PHI) and m.op(x[1]) == OP_TYPE_POINTER:
+            ptr_types[x[2]] = x[1]
+            parents[x[2]] = x[4:] if op == OP_SELECT else x[3::2] if op == OP_PHI else x[3:]
+            if (op == OP_PHI or (op == OP_SELECT and x[3] not in uniform)) and len(set(parents[x[2]])) > 1:
+                merges.append((x[2], function if op == OP_PHI else None))
+            for v in parents[x[2]]:
+                users[v].append(x[2])
+            if op == OP_COPY_OBJECT and x[3] in stable: stable.add(x[2])
+        elif op == OP_LOAD:
+            if m.op(x[1]) in resources: users[x[3]].append(x[2])
+            elif x[3] in stable and len(x) == 4: uniform.add(x[2])
+        elif op in (OP_IMAGE, OP_IMAGE_TEXEL_POINTER, OP_SAMPLED_IMAGE) or (op == OP_COPY_OBJECT and m.op(x[1]) in resources):
+            users[x[3]].append(x[2])
+            if op == OP_SAMPLED_IMAGE: users[x[4]].append(x[2])
+        elif 41 <= op <= 46 or 48 <= op <= 52:  # ordinary and specialization constants
+            uniform.add(x[2])
+        elif op == OP_COMPOSITE_EXTRACT:
+            if x[3] in uniform: uniform.add(x[2])  # remaining operands are literal component indices
+        elif op == OP_EXT_INST and x[3] in glsl and 37 <= x[4] <= 45:  # min, max, clamp
+            if all(i in uniform for i in x[5:]): uniform.add(x[2])
+        elif op in (77, 80, OP_COPY_OBJECT, OP_BITCAST) or 109 <= op <= 116 or 126 <= op <= 152 or 154 <= op <= 191 or 194 <= op <= 205:
+            # Vector extraction/construction, conversions, arithmetic, comparisons, select and bit operations.
+            if all(i in uniform for i in x[3:]): uniform.add(x[2])
+    # Trace the descriptor selected by each incoming pointer, ignoring offsets within a buffer.
+    # A phi can take a back edge. Stop at already visited pointers or a descriptor subscript.
+    for merge, phi_function in merges:
+        if phi_function is not None and phi_function not in varying_flow: continue
+        choices, seen, pending = set(), set(), list(parents[merge])
+        while pending:
+            v = pending.pop()
+            if v in seen: continue
+            seen.add(v)
+            if v in origins: choices.add(origins[v])
+            else: pending.extend(parents.get(v, ()))
+        if len(choices) > 1:
+            derived.add(merge)
+            caps.update(choice[0] for choice in choices)
+    if not caps: return 0
+    todo = list(derived)
+    while todo:
+        for v in users.get(todo.pop(), ()):
+            if v not in derived:
+                derived.add(v)
+                todo.append(v)
+    marked = sorted(v for v in indices | derived if DEC_NON_UNIFORM not in m.decos.get(v, {}))
+    caps = sorted((caps | {5301}) - set(m.caps))
+    i = next(i for i, x in enumerate(m.ins) if x[0] & 0xffff != OP_CAPABILITY)
+    m.ins[i:i] = [[2 << 16 | OP_CAPABILITY, c] for c in caps]
+    if m.header[1] < 0x10500 and 'SPV_EXT_descriptor_indexing' not in m.exts:
+        ext = lit_string('SPV_EXT_descriptor_indexing')
+        m.ins.insert(i + len(caps), [(1 + len(ext)) << 16 | OP_EXTENSION, *ext])
+    i = next(i for i, x in enumerate(m.ins) if 19 <= x[0] & 0xffff <= 39)
+    m.ins[i:i] = [[3 << 16 | OP_DECORATE, v, DEC_NON_UNIFORM] for v in marked]
+    m.index()
+    return len(marked)
 
 
 def defined_id(x):
@@ -1599,7 +1707,8 @@ def direct_raw_loads(m, tables, runs):
     (pointer + offset: a light-probe grid read per vertex, Ocarina of Time's models), rewritten so that the vertex path has no pool table lookup left:
 
     - For each pointer the pool table entry holding it is found from values that are the same for every vertex of a draw: an entry already found for an earlier
-      pointer when it holds this one, else the table's 2 MiB hint as the helper tests it, else, in a block that only then runs, the helper's 13-step search written
+      pointer when it holds this one, else the table's 2 MiB hint as the helper tests it, else, in a block that only then runs, the hint of the next or the previous
+      chunk when its entry holds the pointer (a pool that starts or ends inside the chunk), else, in a block inside that, the helper's 13-step search written
       straight. A driver that runs draw-constant code once a draw (Turnip's preamble) hoists all of it, the blocks included. The entry's end is taken no further
       than the next entry's start: below that the helper's search (the last entry starting at or below an address) finds this entry for any address.
     - main runs once as straight code in which every load checks its address against its pointer's entry with plain arithmetic (start <= address, the last byte
@@ -1764,13 +1873,26 @@ def direct_raw_loads(m, tables, runs):
         good = AND(AND(e(OP_INOT_EQUAL, bty, eh, U(0)), e(OP_IEQUAL_, bty, e(OP_SHR_LOGICAL, u32, hw, U(13)), chunk)), e(OP_ULESS_THAN, bty, bhi, U(256)))
         hint = sel(good, eh, U(0))
         en, have = (hint, good) if found is None else (sel(found, en, hint), OR(found, good))
-        blk, merge = m.new_id(), m.new_id()   # else the search, in a block that only then runs
+        blk, merge = m.new_id(), m.new_id()   # else, in a block that only then runs:
         new.extend([[3 << 16 | OP_SELECTION_MERGE, merge, 0], [4 << 16 | OP_BRANCH_CONDITIONAL, have, merge, blk], [2 << 16 | OP_LABEL, blk]])
+        # the hint of the next or the previous chunk when its entry holds the pointer: a pool that starts or ends inside the pointer's chunk holds that chunk only in
+        # part, so it has no hint there, but it holds its neighbour whole (Ocarina of Time's probe pointers lie in the first 2 MiB of a 38 MiB pool). The entry's
+        # bounds are checked here, since such a hint names a pool that may not hold the pointer
+        nen, ngood = U(0), None
+        for nc in (e(OP_ISUB, u32, chunk, U(1)), e(OP_IADD, u32, chunk, U(1))):   # the next chunk's wins: tried last
+            nw = tab(e(OP_BITWISE_AND, u32, nc, U(8191)), 6); ne = e(OP_BITWISE_AND, u32, nw, U(8191))
+            g = AND(AND(e(OP_INOT_EQUAL, bty, ne, U(0)), e(OP_IEQUAL_, bty, e(OP_SHR_LOGICAL, u32, nw, U(13)), nc)), e(OP_ULESS_THAN, bty, bhi, U(256)))
+            g = AND(g, AND(le64(tab(ne, 0), tab(ne, 1), blo, bhi), lt64(blo, bhi, tab(ne, 2), tab(ne, 3))))
+            nen = sel(g, ne, nen); ngood = g if ngood is None else OR(ngood, g)
+        blk2, merge2 = m.new_id(), m.new_id()   # else the search, in a block that only then runs
+        new.extend([[3 << 16 | OP_SELECTION_MERGE, merge2, 0], [4 << 16 | OP_BRANCH_CONDITIONAL, ngood, merge2, blk2], [2 << 16 | OP_LABEL, blk2]])
         es = U(0)
         for s in range(GMEM_STEPS - 1, -1, -1):
             mid = e(OP_IADD, u32, es, U(1 << s)); es = sel(le64(tab(mid, 0), tab(mid, 1), blo, bhi), mid, es)
+        new.extend([[2 << 16 | OP_BRANCH, merge2], [2 << 16 | OP_LABEL, merge2]])
+        j = m.new_id(); new.append([7 << 16 | OP_PHI, u32, j, nen, blk, es, blk2])
         new.extend([[2 << 16 | OP_BRANCH, merge], [2 << 16 | OP_LABEL, merge]])
-        i = m.new_id(); new.append([7 << 16 | OP_PHI, u32, i, en, cur[0], es, blk]); cur[0] = merge
+        i = m.new_id(); new.append([7 << 16 | OP_PHI, u32, i, en, cur[0], j, merge2]); cur[0] = merge
         index[bk] = i; rows[bk] = row(i)
     ok, sink, words, rbase = None, None, {}, {}
     for x in body:

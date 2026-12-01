@@ -355,12 +355,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * The compiling-shaders screen (PrepareScreen): the host holds the game at its first submission while it makes the pipelines of earlier runs and of the game's profile
      * (vka_pso.c, DM_VK_PREPARE), and answers Native.prepareStatus() while that hold runs past a second. Polled every 300 ms over the run's first 3 minutes until it shows,
      * then until the hold ends (this fork's hold has no time limit by default); it covers the picture (the game draws nothing meanwhile), a ring and the count, the time left,
-     * and Skip, which ends the hold. Once per run
+     * and Skip, which ends the hold; while builds run, a first Skip lets them finish and turns the button into Start now, which ends it at once. One count over the
+     * hold's steps (recorded, compute, predicted pipelines) with its total fixed from the start; the step is a small line under it. Once per run
      */
     private static boolean prepareDone;
     private FrameLayout prepareView;
     private ProgressRing prepareRing;
-    private TextView prepareCount, prepareLeft;
+    private TextView prepareCount, prepareStep, prepareLeft, prepareSkip;
     private static long prepareT0;   // (the run's: a recreated screen keeps counting from the start)
     private final Runnable prepareRun = this::prepareTick;
     private void prepareTick() {
@@ -370,7 +371,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (prepareView == null) prepareShow();
             prepareRing.set(PrepareScreen.fraction(st));
             prepareCount.setText(PrepareScreen.count(st));
+            prepareStep.setText(PrepareScreen.step(st));
             prepareLeft.setText(PrepareScreen.left(st));
+            prepareSkip.setText(PrepareScreen.skip(st));
         } else if (prepareView != null) { prepareGone(); return; }
         else if (android.os.SystemClock.elapsedRealtime() - prepareT0 > 180000) { prepareDone = true; return; }   // no hold came: nothing to make, or a host without it
         ui.postDelayed(prepareRun, 300);
@@ -417,12 +420,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         col.addView(prepareRing, rlp);
         prepareCount = prepareText("", Color.WHITE, 15);
         col.addView(prepareCount, prepareLp(0));
+        prepareStep = prepareText("", 0x99FFFFFF, 12);
+        col.addView(prepareStep, prepareLp(0));
         prepareLeft = prepareText("", 0xB3FFFFFF, 13);
         col.addView(prepareLeft, prepareLp(0));
         TextView note = prepareText(PrepareScreen.note(), 0x99FFFFFF, 12);
         note.setMaxWidth(Math.round(420 * dp));
         col.addView(note, prepareLp(Math.round(18 * dp)));
-        TextView skip = prepareText(PrepareScreen.skip(), Color.WHITE, 14);
+        TextView skip = prepareSkip = prepareText(PrepareScreen.skip(null), Color.WHITE, 14);
         int p = Math.round(10 * dp);
         skip.setPadding(3 * p, p, 3 * p, p);
         android.graphics.drawable.GradientDrawable sb = new android.graphics.drawable.GradientDrawable();
@@ -430,7 +435,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         sb.setStroke(Math.round(dp), 0x66FFFFFF);
         sb.setCornerRadius(20 * dp);
         skip.setBackground(sb);
-        skip.setOnClickListener(v -> { Native.note("compiling shaders: skipped by the player"); Native.prepareSkip(); prepareGone(); });
+        skip.setOnClickListener(v -> {
+            int[] was = PrepareScreen.parse(Native.prepareStatus());
+            Native.note("compiling shaders: " + (was != null && was[4] > 0 ? "Start now" : "skipped") + " by the player");
+            Native.prepareSkip();
+            int[] st = PrepareScreen.parse(Native.prepareStatus());
+            if (st == null || st[4] == 0) prepareGone();   // (else the builds already running finish first; the next tick shows Start now)
+        });
         col.addView(skip, prepareLp(Math.round(24 * dp)));
         TextView skipNote = prepareText(PrepareScreen.skipNote(), 0x80FFFFFF, 11);
         col.addView(skipNote, prepareLp(Math.round(6 * dp)));
@@ -701,6 +712,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (Prefs.skipLayersGame(id) && Prefs.skipLayers(this, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Speedhack: Turn off hidden layers
         if (Prefs.fp16(this, id)) { env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16"); }   // Game settings › Fast FP16 shader math
         env.add("DM_VK_PSO_ASYNC=" + (Prefs.psoAsync(this, id) ? 2 : 0));   // Game settings › Background pipelines (an env.txt line of the player's comes later and wins)
+        if ("1".equals(AdvancedSettings.effective(this, "DM_VK_PREDICT", id))) env.add("DM_VK_PREDICT=1");   // Game settings › Predict unseen pipelines (an owned row: AdvancedSettings.active leaves it out)
         int ramLevel = Prefs.ramSaverLevel(this, id);   // 0 off, 1 RAM saver, 2 Strong (the host reads DM_VK_RAM_SAVER=2 for the finest two texture levels left out, a sixth of RAM for the texture cache, one background compile at a time)
         if (ramLevel > 0) { env.add("DM_MEM_FILEBACK=1"); env.add("DM_MEM_FILEBACK_KINDS=shader,texture"); env.add("DM_VK_RAM_SAVER=" + ramLevel); }   // Game settings › RAM saver: texture pools in a file in TMPDIR, the cache folder (vka_mem.c "File-backed pools"); lines of env.txt or the game's own come later and win
         String padMap = Prefs.padMap(this, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
@@ -736,8 +748,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (images != null) env.add(images);
         File miiDatabase = MiiStore.database(getFilesDir());
         if (miiDatabase.length() > MiiStore.HEADER_SIZE) env.add("DM_MII_DB=" + miiDatabase.getAbsolutePath());
-        if (ThorProfile.tuned(this, id)) ThorProfile.addOotDefaults(env, Recommend.SYSTEM.equals(Prefs.driverChoice(this, id)));
-        else if (ThorProfile.kirbyTuned(this, id)) ThorProfile.addKirbyDefaults(this, id, env);
         return gpuNote;
     }
     private boolean installingThorDriver;
@@ -992,6 +1002,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     "DM_ROMFS=" + romfs, "DM_SAVE=" + save, "DM_TEMP=" + temp, "DM_ROOT=" + root, "DM_AOC_DIR=" + aoc,
                     "HOME=" + files, "TMPDIR=" + getCacheDir(), "DM_BUILD_COMMIT=" + BuildConfig.NX_COMMIT,
                     "DM_CTL=" + new File(files, "ctl.txt"), "NX_EXIT_RECORD=" + ExitWatch.record(this)));   // live control lines (android/TESTING.md "Live control", android/tools/nxctl.sh); DM_CTL= in env.txt turns it off
+            env.add("DM_VK_IMPORT_PROGRESS=" + ComputeProgress.file(this, temp, id));   // the import's compute record: the boot hold makes the library's compute pipelines while it is not complete (vka_pso.c hold_compute)
             // The shader layer lives in the pack (shaders/layer, kept between runs: LayerDir); a pack folder that cannot take it leaves the host's own place, DM_TEMP/shader_layer
             layerRoot = LayerDir.resolve(packDir, temp);
             runLayer = ShaderLibs.layerCovers(id, Prefs.layerEnv(this, id));   // the switch as the host gets it (DM_VK_LAYER=0 while Shaders while playing is off or in the player's lines)
@@ -1292,7 +1303,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         ExitWatch.stopped();   // once per process: the player's end, not one to tell as unexpected
         GameReturn.homeInRecents(this, true);
         // On its own handler: onDestroy clears ui's callbacks. The delay lets Android take the finish first, as end() always did
-        new Handler(Looper.getMainLooper()).postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { saveBeforeEnd(); android.os.Process.killProcess(android.os.Process.myPid()); }, 300);
+    }
+
+    private static final long END_SAVE_MS = 3000;
+    /**
+     * The host's background step before the kill, off screen: graphics drained and the pipeline cache saved (vka_pso_save(1)). onStop may not come before the kill, and a
+     * cache over 32 MiB is not saved on a schedule in play (DM_VK_PCACHE_SAVE_BIG_S: a 376 MB save stalled 4 frames), so without it Stop kept none of the pipelines made in
+     * play until the next boot hold made them again. On its own thread, waited for at most END_SAVE_MS: a save cut off by the kill leaves the old cache whole (written to a
+     * snapshot, renamed when complete). Twice (end(), then onDestroy) is harmless: the host's step does nothing when it is already in the background
+     */
+    private void saveBeforeEnd() {
+        if (!started) return;
+        Thread save = new Thread(() -> Native.lifecycle(1), "end-save");
+        save.start();
+        try { save.join(END_SAVE_MS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
     /**

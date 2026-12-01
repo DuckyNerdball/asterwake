@@ -330,6 +330,8 @@
     <string name="settings_startup_log_note">Show the boot log over the black screen until the game draws its first frame. Crashes still show, and the log is always saved to disk.</string>
     <string name="settings_debug_logs">除錯日誌</string>
     <string name="settings_debug_logs_note">將所有日誌群組寫入遊戲日誌（DM_LOG=all），與測試執行相同。負擔較重：用於測試，不用於遊戲。下次啟動遊戲時生效。</string>
+    <string name="settings_shader_workers">著色器工作執行緒</string>
+    <string name="settings_shader_workers_note">遊戲著色器準備同時使用的核心數(預設 7,最多 8)。越多越快,但佔用更多記憶體、發熱更多。從著色器步驟下次開始時生效(暫停後繼續)。</string>
     <string-array name="arr_layer_label">
         <item>關閉</item>
         <item>僅數字</item>
@@ -712,7 +714,7 @@
         <item>深色</item>
     </string-array>
     <string-array name="arr_background">
-        <item>香蕉</item>
+        <item>星星</item>
         <item>純色</item>
         <item>我的圖片</item>
     </string-array>
@@ -1471,6 +1473,15 @@
     <string name="prepare_wait_play">正在玩遊戲：關閉遊戲後將自動繼續準備</string>
     <string name="prepare_gpu_failed">選用的 GPU 準備步驟未完成。你可以現在開始遊戲，也可以重試此步驟。</string>
     <string name="boot_hold_title">正在編譯管線</string>
+    <string name="boot_hold_step_recorded">已記錄的管線</string>
+    <string name="boot_hold_step_compute">運算管線</string>
+    <string name="boot_hold_step_predicted">預測的管線</string>
+    <string name="boot_hold_step_heavy">最慢的預測管線</string>
+    <string name="game_predict_pipelines">預測未見的管線</string>
+    <string name="game_predict_pipelines_on">為尚未到過的地方推測管線，並在遊戲啟動時建構一次。最多佔用 1 GB 儲存空間，幾乎不佔記憶體。</string>
+    <string name="game_predict_pipelines_off">只建構已記錄的管線</string>
+    <string name="boot_hold_finishing">正在完成已在編譯的管線：%1$d</string>
+    <string name="boot_hold_start_now">立即開始</string>
     <string name="boot_hold_count">%1$s / %2$s</string>
     <string name="boot_hold_left_unknown">正在估算剩餘時間</string>
     <string name="boot_hold_left_soon">即將完成</string>

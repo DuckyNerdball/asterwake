@@ -580,6 +580,9 @@ vka_shader *vka_shader_remap(vka_shader *s, uint64_t map) {
     pthread_mutex_unlock(&mu);
     return v;
 }
+// A boot prediction's lookups (vka_shader_trial; vka_pso.c vka_prediction.inc): a shader refused then is undone instead of kept (a later draw makes it again and decides),
+// one made then is marked pred_only, and a module refused then marks the trial bad instead of being remembered
+static _Thread_local int g_trial, g_trial_bad;
 VkShaderModule vka_shader_module(vka_shader *s, int variant) {
     if (variant < 0 || variant > DMSH_VK_MOD_SHUFFLE_LDS) return VK_NULL_HANDLE;
     held(s, "library");
@@ -588,7 +591,7 @@ VkShaderModule vka_shader_module(vka_shader *s, int variant) {
     if (!m) return VK_NULL_HANDLE;
     const char *why = NULL; char err[256];
     VkShaderModule mod = spv_module(s->lib, s->e, m, s->key, &why, err, sizeof err);
-    if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx variant %d: %s", (unsigned long long)s->key, variant, why); return VK_NULL_HANDLE; }
+    if (!mod) { g_trial_bad |= g_trial; static _Atomic int n; if (!g_trial && atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx variant %d: %s", (unsigned long long)s->key, variant, why); return VK_NULL_HANDLE; }
     pthread_mutex_lock(&g_mu);
     if (s->mods[variant]) { pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); return s->mods[variant]; }
     s->mods[variant] = mod;
@@ -694,6 +697,7 @@ static struct vka_vinmod *vin_find(struct vka_vinmod *l, uint32_t u, uint32_t s)
 // first one in the list wins, the other's module is destroyed (no pipeline was made from it: it never left its maker)
 static VkShaderModule vin_put(struct vka_vinmod **list, uint32_t u, uint32_t s, VkShaderModule mod) {
     VkShaderModule drop = VK_NULL_HANDLE;
+    if (!mod && g_trial) { g_trial_bad = 1; return VK_NULL_HANDLE; }   // (a prediction's refusal is not remembered: the caller's base module is not used, vka_shader_trial_bad)
     pthread_mutex_lock(&g_mu);
     struct vka_vinmod *v = vin_find(*list, u, s);
     if (!v && (v = calloc(1, sizeof *v))) { v->next = *list; v->u = u; v->s = s; *list = v; }
@@ -893,23 +897,30 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key) {
     }
     if (why) {
         s->bad = 1;
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 64) VRED("shader %016llx (%s): %s; its draws are skipped", (unsigned long long)key, e ? stage_name(e->stage) : "?", why);
+        static _Atomic int n; if (!g_trial && atomic_fetch_add(&n, 1) < 64) VRED("shader %016llx (%s): %s; its draws are skipped", (unsigned long long)key, e ? stage_name(e->stage) : "?", why);
     }
     return s;
 }
 // s into the table under (key, tag, ch), unless another thread put one there meanwhile: then s is undone and that one returned. own: s's own library (a layer shader's), freed with s
+void vka_shader_trial(int on) { g_trial = on; g_trial_bad = 0; }
+int vka_shader_trial_bad(void) { return g_trial_bad; }
 static vka_shader *sh_settle(uint64_t key, const vka_shlib *tag, uint64_t ch, vka_shader *s, vka_shlib *own) {
     pthread_mutex_lock(&g_mu);
     shent *h = sh_find(key, tag, ch);
-    if (h) { if (s->mods[0]) vk.vkDestroyShaderModule(V.dev, s->mods[0], NULL); free(s); s = h->sh; if (own) { vka_shlib_close(own); free(own); } }
-    else sh_put(key, tag, ch, s);
+    if (h || (g_trial && s->bad)) {
+        if (s->mods[0]) vk.vkDestroyShaderModule(V.dev, s->mods[0], NULL);
+        free(s); s = h ? h->sh : NULL; if (own) { vka_shlib_close(own); free(own); }
+        if (!s) { g_trial_bad = 1; pthread_mutex_unlock(&g_mu); return NULL; }
+        if (!g_trial) s->pred_only = 0;
+    }
+    else { s->pred_only = g_trial != 0; sh_put(key, tag, ch, s); }
     pthread_mutex_unlock(&g_mu);
     return s->bad ? NULL : s;
 }
 vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key) {
     pthread_mutex_lock(&g_mu);
     shent *h = sh_find(key, L, 0);
-    if (h) { vka_shader *s = h->sh; pthread_mutex_unlock(&g_mu); return s->bad ? NULL : s; }
+    if (h) { vka_shader *s = h->sh; if (!g_trial) s->pred_only = 0; pthread_mutex_unlock(&g_mu); return s->bad ? NULL : s; }
     pthread_mutex_unlock(&g_mu);
     vka_shader *s = make_new(L, key);
     return s ? sh_settle(key, L, 0, s, NULL) : NULL;
@@ -922,11 +933,11 @@ static vka_shader *layer_make(const vka_shlib *LY, uint64_t key) {
     uint64_t ch = vka_shlib_entry_hash(LY, e);
     pthread_mutex_lock(&g_mu);
     shent *h = sh_find(key, &g_ly_tag, ch);
-    if (h) { vka_shader *s = h->sh; pthread_mutex_unlock(&g_mu); return s->bad ? NULL : s; }
+    if (h) { vka_shader *s = h->sh; if (!g_trial) s->pred_only = 0; pthread_mutex_unlock(&g_mu); return s->bad ? NULL : s; }
     pthread_mutex_unlock(&g_mu);
     char err[256]; vka_shlib *own = calloc(1, sizeof *own);
     if (!own || !vka_shlib_extract(own, LY, e, err, sizeof err)) {
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx of the shader layer not copied (%s): its draws are skipped", (unsigned long long)key, own ? err : "out of memory");
+        static _Atomic int n; if (!g_trial && atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx of the shader layer not copied (%s): its draws are skipped", (unsigned long long)key, own ? err : "out of memory");
         free(own); return NULL;
     }
     vka_shader *s = make_new(own, key);
@@ -968,7 +979,7 @@ uint64_t vka_shader_content(uint64_t key) {
     vka_ly_put(&g_ly, LH);
     return h;
 }
-// The shaders of the game's library this run made (refused ones and instanced variants left out), and with no library the run-time layer's (vka_shader_content), with
+// The shaders of the game's library this run made (refused ones, instanced variants and those only a prediction with no pipeline in the cache made left out), and with no library the run-time layer's (vka_shader_content), with
 // their entry hashes: malloc'd, *n of them (NULL, 0 = none). A key the layer rebuilt during the run may be listed twice, once per entry made
 vka_pck_ent *vka_shader_made(size_t *n) {
     *n = 0;
@@ -976,7 +987,7 @@ vka_pck_ent *vka_shader_made(size_t *n) {
     vka_pck_ent *out = g_lib_state > 0 && g_shn ? malloc(g_shn * sizeof *out) : NULL;
     for (size_t i = 0; out && i < g_shcap; i++) {
         const shent *h = &g_sh[i];
-        if (h->sh && (h->lib == &g_lib || (g_lib_empty && h->lib == &g_ly_tag)) && !h->sh->bad && h->sh->e && h->sh->e->key == h->key && h->sh->chash) out[(*n)++] = (vka_pck_ent){h->key, h->sh->chash};
+        if (h->sh && (h->lib == &g_lib || (g_lib_empty && h->lib == &g_ly_tag)) && !h->sh->bad && !h->sh->pred_only && h->sh->e && h->sh->e->key == h->key && h->sh->chash) out[(*n)++] = (vka_pck_ent){h->key, h->sh->chash};
     }
     pthread_mutex_unlock(&g_mu);
     return out;
@@ -1075,6 +1086,32 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(void) {
     vka_compute_report_log();
     return failed ? -2 : !saved ? -3 : partial ? 1 : 0;
 }
+// For the boot hold's compute pass (vka_pso.c hold_compute): the library's compute entries in order (malloc'd), unless no record is asked for (DM_VK_IMPORT_PROGRESS) or it
+// already says every one is made for this driver and cache; 0 = nothing to do
+unsigned vka_compute_pass_list(uint64_t **keys) {
+    const char *progress = getenv("DM_VK_IMPORT_PROGRESS");
+    if (!progress || !*progress || !lib_ready() || g_lib_empty) return 0;
+    unsigned total = 0, n = 0;
+    for (unsigned i = 0; i < g_lib.h->entry_count; i++) total += g_lib.ent[i].stage == DMSH_VK_STAGE_CS;
+    int accepted; uint64_t identity = vka_compute_cache_id(&accepted);
+    FILE *mark = accepted ? fopen(progress, "r") : NULL;
+    if (mark) {
+        unsigned long long id; unsigned done, count, unused;
+        int whole = fscanf(mark, "1 %llx %u %u %u", &id, &done, &count, &unused) == 4 && id == identity && count == total && done == total && unused <= done;
+        fclose(mark);
+        if (whole) return 0;
+    }
+    if (!total || !(*keys = malloc(total * sizeof **keys))) return 0;
+    for (unsigned i = 0; i < g_lib.h->entry_count; i++) if (g_lib.ent[i].stage == DMSH_VK_STAGE_CS) (*keys)[n++] = g_lib.ent[i].key;
+    return n;
+}
+// After the hold made every one (none failed, skipped: this renderer's unused ones): the record complete, once the cache holding them is durable; 1 = written
+int vka_compute_pass_done(unsigned total, unsigned skipped) {
+    const char *progress = getenv("DM_VK_IMPORT_PROGRESS"); int accepted;
+    if (!progress || !vka_pso_checkpoint()) return 0;
+    uint64_t identity = vka_compute_cache_id(&accepted);
+    return accepted && compute_cursor_save(progress, identity, total, total, skipped);
+}
 
 // ---------- Programs ----------
 // By serial (a new serial at every nvnProgramSetShaders; mtl_prog_release drops it): the program's stage keys resolved to shaders, each at the NVN stage its entry names
@@ -1103,7 +1140,17 @@ void mtl_prog_release(prog_t *p) {
 // Modules are made at the program's first draw (vka_prog_shaders). With DM_VK_PSO_LIBS_AHEAD the program's stage keys are queued for its two shader libraries
 // (vka_pso.c la_main): the game's thread, inside nvnProgramSetShaders, so nothing is resolved here. A stage an NVN2 control section names compute, task or mesh (+0x56,
 // as miss_stage reads it) is not queued: those pipelines have no such libraries here
+// With DM_VK_PREDICT the program's stage keys, once all are known, go to the boot predictor's table first (vka_predict_declare: a few atomics, nothing resolved). The keys
+// come from one look at the program's table (nvn_prog_keys_ready: g_pk_mu, which nvnProgramSetShaders took just before to publish it, held for a map lookup)
+static void prog_declare(const prog_t *p) {
+    uint8_t md[6][8]; uint64_t key[5] = {0};
+    unsigned n = p->nstage, ok = n && n <= 5 ? nvn_prog_keys_ready(p, md) : 0;
+    if (!n || (ok & ((1u << n) - 1)) != (1u << n) - 1) return;
+    for (unsigned i = 0; i < n; i++) key[i] = vka_shlib_key(md[i]);
+    vka_predict_declare(key);
+}
 void mtl_prog_prefetch(const prog_t *p) {
+    if (p && p->serial && vka_predict_on()) prog_declare(p);
     if (!p || !p->serial || !vka_pso_libs_ahead_on()) return;
     uint64_t key[6]; int n = 0;
     for (unsigned i = 0; i < p->nstage && i < 6; i++) {

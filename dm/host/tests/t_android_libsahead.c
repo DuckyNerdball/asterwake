@@ -1,7 +1,7 @@
 // A program's shader libraries made ahead (dm/gfx/vk_android/vka_libsahead.h; vka_pso.c la_main, DM_VK_PSO_LIBS_AHEAD): the state they are made with comes from the
 // pipeline keys met before, the pre-rasterization part last seen with the vertex shader and the fragment part last seen with the fragment shader, else the most
 // frequent of each; nothing outside the two parts reaches the key; a program a pipeline already has is known
-#include "../../gfx/vk_android/vka_libsahead.h"
+#include "../../gfx/vk_android/vka_predict.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -90,12 +90,147 @@ static void test_known_programs(void) {
     free(s.k);
 }
 
+static void test_predicted_recipe(void) {
+    vkpr_recipe rows[5] = {0}, guess;
+    for (unsigned i = 0; i < 5; i++) {
+        rows[i].r = (pwrec){.kind = VKA_PW_GFX, .klen = sizeof(vka_gkey), .key = {1 + i, 10 + i}};
+        rows[i].k = full_key(1, i < 3 ? RGBA8 : RGBA16F);
+    }
+    rows[3].k.att[2].mask = 7;
+    rows[3].k.vb[0].stride = 96;
+    rows[4].r.inst[1] = 2;   // instanced: never a donor
+    rows[4].k.att[3].mask = 5;
+    vkpr_model m = {0}; unsigned votes;
+    CHECK(vkpr_train(&m, rows, 5, 1, NULL), "learn five full keys");
+    pwrec p = {.kind = VKA_PW_GFX, .key = {90, 13}};
+    CHECK(vkpr_guess(&m, &p, &guess, &votes) && votes == 1, "shared fragment wins over global frequency");
+    CHECK(!memcmp(guess.r.key, p.key, sizeof p.key) && !guess.r.inst[0] && !guess.r.inst[1] &&
+          !memcmp(&guess.k, &rows[3].k, sizeof guess.k), "complete donor bytes with the declared stages");
+    p.key[1] = 14;
+    CHECK(vkpr_guess(&m, &p, &guess, &votes) && !votes && guess.k.cfmt[0] == RGBA8 && !guess.k.att[3].mask && !guess.r.inst[1],
+          "an instanced recipe lends no state, even to a program sharing its shader");
+    CHECK(!vkpr_guess(&m, &rows[4].r, &guess, &votes), "an instanced recipe's program is still known");
+    p.key[1] = 99;
+    CHECK(vkpr_guess(&m, &p, &guess, &votes) && !votes && guess.k.cfmt[0] == RGBA8, "unknown stages use the modal whole state");
+    CHECK(!vkpr_guess(&m, &rows[2].r, &guess, &votes), "known program skipped");
+    p.key[2] = 78;
+    CHECK(!vkpr_guess(&m, &p, &guess, &votes), "no donor with this stage shape");
+    vkpr_free(&m);
+}
+
+// <cache>.progs is read only whole: a record cut off, a byte changed, another build or a count that does not match the length is refused
+static void test_progs_file(void) {
+    struct { vkpr_progs_hdr h; uint64_t rec[3][5]; } f;
+    vkpr_progs_header(&f.h, "0400486024DEC000", "build-a");
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 5; j++) f.rec[i][j] = 100 * i + j + 1;
+    vkpr_progs_seal(&f.h, f.rec, 3);
+    vkpr_progs_hdr want; vkpr_progs_header(&want, "0400486024DEC000", "build-a");
+    CHECK(vkpr_progs_check(&f, sizeof f, &want) == 3, "a whole file is read");
+    CHECK(vkpr_progs_check(&f, sizeof f - 5 * sizeof(uint64_t), &want) < 0, "a whole record cut off is refused");
+    CHECK(vkpr_progs_check(&f, sizeof f - 1, &want) < 0, "a partial record is refused");
+    CHECK(vkpr_progs_check(&f, sizeof f.h - 1, &want) < 0, "a cut header is refused");
+    f.rec[1][2] ^= 1;
+    CHECK(vkpr_progs_check(&f, sizeof f, &want) < 0, "a changed byte is refused (checksum)");
+    f.rec[1][2] ^= 1;
+    vkpr_progs_seal(&f.h, f.rec, 2);
+    CHECK(vkpr_progs_check(&f, sizeof f, &want) < 0, "a count that does not match the length is refused");
+    vkpr_progs_seal(&f.h, f.rec, 3);
+    vkpr_progs_header(&want, "0400486024DEC000", "build-b");
+    CHECK(vkpr_progs_check(&f, sizeof f, &want) < 0, "another build's file is refused");
+}
+
+// The profile's bundled list (vk_progs.bin): the .progs format of any game build, refused for another title or a changed byte, its programs joined with the device's
+static void test_progs_bundled(void) {
+    struct { vkpr_progs_hdr h; uint64_t rec[3][5]; } dev, bun;
+    vkpr_progs_header(&dev.h, "0400486024DEC000", "build-a");
+    vkpr_progs_header(&bun.h, "0400486024DEC000", NULL);   // (dm/tools/vk_prewarm.py progs writes no build)
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 5; j++) { dev.rec[i][j] = 100 * i + j + 1; bun.rec[i][j] = 100 * (i + 2) + j + 1; }   // bun: dev's last program, then two new ones
+    vkpr_progs_seal(&dev.h, dev.rec, 3); vkpr_progs_seal(&bun.h, bun.rec, 3);
+    vkpr_progs_hdr want; vkpr_progs_header(&want, "0400486024DEC000", NULL);
+    CHECK(vkpr_progs_read(&bun, sizeof bun, &want, 1) == 3, "the bundled list is read");
+    vkpr_progs_header(&want, "0400486024DEC000", "build-b");
+    CHECK(vkpr_progs_read(&bun, sizeof bun, &want, 1) == 3 && vkpr_progs_read(&dev, sizeof dev, &want, 1) == 3, "with any game build");
+    CHECK(vkpr_progs_check(&dev, sizeof dev, &want) < 0, "the device's own file still needs its build");
+    vkpr_progs_header(&want, "040077201BE50000", NULL);
+    CHECK(vkpr_progs_read(&bun, sizeof bun, &want, 1) < 0, "another title's list is refused");
+    vkpr_progs_header(&want, "0400486024DEC000", NULL);
+    bun.rec[2][4] ^= 1;
+    CHECK(vkpr_progs_read(&bun, sizeof bun, &want, 1) < 0, "a damaged list is refused (checksum)");
+    bun.rec[2][4] ^= 1;
+    static vkpr_decls t; unsigned added = 0;
+    for (int i = 0; i < 3; i++) vkpr_declare(&t, dev.rec[i]);
+    for (int i = 0; i < 3; i++) added += vkpr_declare(&t, bun.rec[i]);
+    CHECK(vkpr_decl_count(&t) == 5 && added == 2, "the device's and the bundled programs joined, each once");
+}
+
+// <cache>.pstore: the header names the driver's cache, the library and the key layout; an entry is read only whole, with a plain graphics recipe
+static void test_store_format(void) {
+    uint8_t uuid[16] = {1, 2, 3}; vkps_hdr a, b;
+    vkps_header(&a, uuid, 77); vkps_header(&b, uuid, 77);
+    CHECK(!memcmp(&a, &b, sizeof a), "the same driver and library give the same header");
+    uuid[15] = 9; vkps_header(&b, uuid, 77);
+    CHECK(memcmp(&a, &b, sizeof a), "another driver cache UUID gives another header (the store is discarded)");
+    uuid[15] = 0; vkps_header(&b, uuid, 78);
+    CHECK(memcmp(&a, &b, sizeof a), "another library gives another header");
+    struct { pwrec r; vka_gkey k; } rec; memset(&rec, 0, sizeof rec);
+    rec.r = (pwrec){.kind = VKA_PW_GFX, .klen = sizeof(vka_gkey), .key = {1, 10}}; rec.k = full_key(0, RGBA8); rec.k.vin_static = 1;
+    uint8_t blob[64]; memset(blob, 5, sizeof blob);
+    vkps_ent e = {sizeof rec, sizeof blob, vkps_sum(&rec, sizeof rec, blob, sizeof blob)};
+    uint64_t off = sizeof a, whole = off + sizeof e + sizeof rec + sizeof blob;
+    CHECK(vkps_ent_ok(&e, (const uint8_t *)&rec, off, whole), "a whole entry is read");
+    CHECK(!vkps_ent_ok(&e, (const uint8_t *)&rec, off, whole - 1), "an entry whose blob is cut off is not");
+    blob[3]++;
+    CHECK(vkps_sum(&rec, sizeof rec, blob, sizeof blob) != e.sum, "a changed blob byte changes the sum (checked when it is loaded)");
+    rec.r.inst[1] = 2;
+    CHECK(!vkps_ent_ok(&e, (const uint8_t *)&rec, off, whole), "an instanced recipe is refused");
+    rec.r.inst[1] = 0; rec.r.klen--;
+    CHECK(!vkps_ent_ok(&e, (const uint8_t *)&rec, off, whole), "a recipe whose length disagrees with the head is refused");
+    rec.r.klen++; e.blen = 0;
+    CHECK(!vkps_ent_ok(&e, (const uint8_t *)&rec, off, whole), "an entry with no blob is refused");
+}
+
+// The declared programs' table: each once, no key no entry, a full table drops the rest
+static void test_declarations(void) {
+    static vkpr_decls t;
+    uint64_t k[5] = {5, 6, 0, 0, 0};
+    CHECK(vkpr_declare(&t, k) == 1 && vkpr_declare(&t, k) == 0 && vkpr_decl_count(&t) == 1, "a program is kept once");
+    CHECK(!memcmp(t.rec[0], k, sizeof k) && t.ok[0], "its keys are published");
+    uint64_t none[5] = {0};
+    CHECK(vkpr_declare(&t, none) == 0 && vkpr_decl_count(&t) == 1, "no first stage, no entry");
+    unsigned added = 1;
+    for (uint64_t i = 0; i < 2 * VKPR_DECLS; i++) { k[0] = 1000 + i; added += vkpr_declare(&t, k) == 1; }
+    CHECK(added == VKPR_DECLS && vkpr_decl_count(&t) == VKPR_DECLS, "a full table drops the rest");
+}
+
+static void test_predicted_compute(void) {
+    struct { pwrec r; vka_pw_images masks; } donor = {
+        .r = {.kind = VKA_PW_CS_IMAGE, .key = {25}, .klen = sizeof(vka_pw_images)},
+        .masks = {.uint_mask = 8, .sint_mask = 4}
+    };
+    vkpr_model m = {0}; vkpr_recipe guess; unsigned votes;
+    CHECK(vkpr_train(&m, &donor, 1, 0, NULL), "learn an image-retyped compute recipe");
+    pwrec program = {.kind = VKA_PW_CS, .key = {25}};
+    CHECK(!vkpr_guess(&m, &program, &guess, &votes), "a retyped compute program is known");
+    program.key[0]++;
+    CHECK(vkpr_guess(&m, &program, &guess, &votes) && guess.r.kind == VKA_PW_CS_IMAGE &&
+          !memcmp(&guess.k, &donor.masks, sizeof donor.masks), "typed compute preserves both image masks");
+    program.kind = VKA_PW_GFX;
+    CHECK(!vkpr_guess(&m, &program, &guess, &votes), "a vertex stage cannot borrow a compute recipe");
+    vkpr_free(&m);
+}
+
 int main(void) {
     test_last_seen_donor();
     test_most_frequent_fallback();
     test_merge_keeps_only_the_parts();
     test_tally_cap();
     test_known_programs();
+    test_predicted_recipe();
+    test_predicted_compute();
+    test_progs_file();
+    test_progs_bundled();
+    test_store_format();
+    test_declarations();
     if (g_fail) { printf("t_android_libsahead: %d failures\n", g_fail); return 1; }
     printf("t_android_libsahead: ok\n");
     return 0;

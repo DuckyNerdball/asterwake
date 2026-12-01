@@ -13,7 +13,7 @@
 // (vk_android_delta.py abi_digest), so an older library of the same ABI plays while its delta update runs (android/SHADERS.md#delta-updates)
 // DMSH_VK_ABI_REV: raise it with any change of what the replay expects of a library or its modules that neither header shows (a convention in vk_android_spv.py or
 // vka_*.c), so such a change moves DMSH_VK_ABI and an older library is no longer played
-#define DMSH_VK_ABI_REV 1
+#define DMSH_VK_ABI_REV 2
 #define DMSH_VK_LIB_FILE "dmsh_vk.lib"
 #define DMSH_VK_LIB_MAGIC 0x4B56534D     // "MSVK"
 #define DMSH_VK_LIB_VERSION 1
@@ -89,6 +89,7 @@
 #define DMSH_VK_BF_ATOMIC 2              // image atomics on it (R32Uint / R32Sint only)
 #define DMSH_VK_BF_FETCH1D 4             // a 1D integer fetch read as 2D rows of 16384 texels (dmsh_build.py fetch1d): bind a buffer texture there as such rows
 #define DMSH_VK_BF_NOSLOT 8              // a slot kind whose slot was not decoded (reg -1)
+#define DMSH_VK_BF_SAMP_RAW 16           // the fixed sampler UBO word holds a local ID in bits 0..11; a standalone sampler takes its texture word at c2 byte soff + 8k (0xffff: none)
 
 // Image shape of a binding (dim): SPIR-V Dim in the low 3 bits, then these
 #define DMSH_VK_DIM_MASK 7               // 0 1D, 1 2D, 2 3D, 3 cube, 5 buffer (SPIR-V Dim values)

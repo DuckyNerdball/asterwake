@@ -1162,6 +1162,8 @@ const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned st, uint32_t *size) {
     return *size ? k->ctl + k->off[st] : NULL;
 }
 // A stage's key only if nvnProgramSetShaders computed it (its code was in a pool): prog_key would hash it now, and a code area filled in later would then keep a wrong key
+// Every stage key nvnProgramSetShaders computed, from one look at the table (the boot predictor's declaration, vka_shader.c prog_declare): bit i of the result = key[i] set
+unsigned nvn_prog_keys_ready(const prog_t *p, uint8_t key[6][8]) { prog_keys_t *k = pk_get(p, 0); if (!k) return 0; memcpy(key, k->key, sizeof k->key); return k->ok; }
 int nvn_prog_key_ready(const prog_t *p, unsigned st, uint8_t key[8]) { prog_keys_t *k = st < 6 && st < p->nstage ? pk_get(p, 0) : NULL; if (!k || !(k->ok >> st & 1)) return 0; memcpy(key, k->key[st], 8); return 1; }
 // The Android frame replayer (vka_replay.c): a captured program's stage keys (its shader data is not in the capture)
 void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok) { prog_keys_t *k = calloc(1, sizeof *k); if (!k) return; memcpy(k->key, key, sizeof k->key); k->ok = ok; pk_publish(p, k); }

@@ -330,6 +330,8 @@
     <string name="settings_startup_log_note">在游戏绘制第一帧之前，在黑屏上显示启动日志。崩溃信息仍会显示，且日志始终会保存到磁盘。</string>
     <string name="settings_debug_logs">调试日志</string>
     <string name="settings_debug_logs_note">将所有日志组写入游戏日志（DM_LOG=all），与测试运行相同。开销更大：用于测试，不用于游戏。下次启动游戏时生效。</string>
+    <string name="settings_shader_workers">着色器工作线程</string>
+    <string name="settings_shader_workers_note">游戏着色器准备同时使用的核心数(默认 7,最多 8)。越多越快,但占用更多内存、发热更多。从着色器步骤下次开始时生效(暂停后继续)。</string>
     <string-array name="arr_layer_label">
         <item>关闭</item>
         <item>仅数字</item>
@@ -712,7 +714,7 @@
         <item>深色</item>
     </string-array>
     <string-array name="arr_background">
-        <item>香蕉</item>
+        <item>星星</item>
         <item>纯色</item>
         <item>我的图片</item>
     </string-array>
@@ -1467,6 +1469,15 @@
     <string name="pipelines_incomplete">管线预热未完成</string>
     <string name="pipelines_unsaved">管线已就绪 · 缓存保存失败</string>
     <string name="boot_hold_title">正在编译管线</string>
+    <string name="boot_hold_step_recorded">已记录的管线</string>
+    <string name="boot_hold_step_compute">计算管线</string>
+    <string name="boot_hold_step_predicted">预测的管线</string>
+    <string name="boot_hold_step_heavy">最慢的预测管线</string>
+    <string name="game_predict_pipelines">预测未见的管线</string>
+    <string name="game_predict_pipelines_on">为尚未到过的地方推测管线，并在游戏启动时构建一次。最多占用 1 GB 存储空间，几乎不占内存。</string>
+    <string name="game_predict_pipelines_off">只构建已记录的管线</string>
+    <string name="boot_hold_finishing">正在完成已在编译的管线：%1$d</string>
+    <string name="boot_hold_start_now">立即开始</string>
     <string name="boot_hold_count">%1$s / %2$s</string>
     <string name="boot_hold_left_unknown">正在估算剩余时间</string>
     <string name="boot_hold_left_soon">即将完成</string>

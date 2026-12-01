@@ -348,6 +348,8 @@
     <string name="settings_startup_log_note">Show the boot log over the black screen until the game draws its first frame. Crashes still show, and the log is always saved to disk.</string>
     <string name="settings_debug_logs">Debug logs</string>
     <string name="settings_debug_logs_note">Write every log group to the game\'s log (DM_LOG=all), as test runs do. Heavier: for testing, not for play. Applies from the next game start.</string>
+    <string name="settings_shader_workers">Shader workers</string>
+    <string name="settings_shader_workers_note">Cores a game\'s shader preparation uses at once (7 by default, up to 8). More is faster but uses more memory and makes more heat. Applies from the next start of the shaders step (Pause, then Resume).</string>
     <string-array name="arr_layer_label">
         <item>Off</item>
         <item>Number only</item>
@@ -763,7 +765,7 @@
         <item>Dark</item>
     </string-array>
     <string-array name="arr_background">
-        <item>Bananas</item>
+        <item>Stars</item>
         <item>Plain</item>
         <item>My picture</item>
     </string-array>
@@ -1559,6 +1561,15 @@
     <string name="prepare_gpu_failed">Optional GPU preparation did not finish. You can play now or retry it.</string>
     <!-- The compiling-shaders screen (PrepareScreen: the boot hold, DM_VK_PREPARE) -->
     <string name="boot_hold_title">Compiling pipelines</string>
+    <string name="boot_hold_step_recorded">Recorded pipelines</string>
+    <string name="boot_hold_step_compute">Compute pipelines</string>
+    <string name="boot_hold_step_predicted">Predicted pipelines</string>
+    <string name="boot_hold_step_heavy">Slowest predicted pipelines</string>
+    <string name="game_predict_pipelines">Predict unseen pipelines</string>
+    <string name="game_predict_pipelines_on">Guesses pipelines for places not visited yet and builds them once when the game starts. Uses up to 1 GB of storage and almost no memory.</string>
+    <string name="game_predict_pipelines_off">Only recorded pipelines are built</string>
+    <string name="boot_hold_finishing">Finishing the pipelines already compiling: %1$d</string>
+    <string name="boot_hold_start_now">Start now</string>
     <string name="boot_hold_count">%1$s of %2$s</string>
     <string name="boot_hold_left_unknown">Working out the time left</string>
     <string name="boot_hold_left_soon">Almost done</string>

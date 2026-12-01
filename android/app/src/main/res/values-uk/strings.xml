@@ -333,6 +333,8 @@
     <string name="settings_startup_log_note">Показувати лог завантаження на чорному екрані, доки гра не намалює перший кадр. Збої все одно показуються, а лог завжди зберігається на диск.</string>
     <string name="settings_debug_logs">Журнали налагодження</string>
     <string name="settings_debug_logs_note">Записує всі групи журналу в журнал гри (DM_LOG=all), як у тестах. Важче: для тестування, не для гри. Діє з наступного запуску гри.</string>
+    <string name="settings_shader_workers">Робочі потоки шейдерів</string>
+    <string name="settings_shader_workers_note">Ядра, які підготовка шейдерів гри використовує одночасно (типово 7, до 8). Більше — швидше, але потребує більше пам’яті й більше гріє. Діє з наступного запуску кроку шейдерів (Пауза, потім Продовжити).</string>
     <string-array name="arr_layer_label">
         <item>Вимкнено</item>
         <item>Лише число</item>
@@ -724,7 +726,7 @@
         <item>Темна</item>
     </string-array>
     <string-array name="arr_background">
-        <item>Банани</item>
+        <item>Зірки</item>
         <item>Однотонний</item>
         <item>Моє зображення</item>
     </string-array>
@@ -1490,6 +1492,15 @@
     <string name="pipelines_incomplete">Прогрівання конвеєрів не завершено</string>
     <string name="pipelines_unsaved">Конвеєри готові · не вдалося зберегти кеш</string>
     <string name="boot_hold_title">Компіляція конвеєрів</string>
+    <string name="boot_hold_step_recorded">Записані конвеєри</string>
+    <string name="boot_hold_step_compute">Обчислювальні конвеєри</string>
+    <string name="boot_hold_step_predicted">Передбачені конвеєри</string>
+    <string name="boot_hold_step_heavy">Найповільніші передбачені конвеєри</string>
+    <string name="game_predict_pipelines">Передбачати невідомі конвеєри</string>
+    <string name="game_predict_pipelines_on">Вгадує конвеєри для ще не відвіданих місць і створює їх один раз під час запуску гри. Використовує до 1 ГБ сховища й майже не використовує пам\'ять.</string>
+    <string name="game_predict_pipelines_off">Створюються лише записані конвеєри</string>
+    <string name="boot_hold_finishing">Завершення конвеєрів, що вже компілюються: %1$d</string>
+    <string name="boot_hold_start_now">Почати зараз</string>
     <string name="boot_hold_count">%1$s з %2$s</string>
     <string name="boot_hold_left_unknown">Обчислення часу, що залишився</string>
     <string name="boot_hold_left_soon">Майже готово</string>

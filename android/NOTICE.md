@@ -95,7 +95,7 @@ license in [dm/third_party/fidelityfx-fsr3](../dm/third_party/fidelityfx-fsr3/LI
 `Lossless.dll` belongs to Lossless Scaling (proprietary, sold separately). It is never in this repository or in an APK: the user supplies their own copy, which the
 launcher finds on the phone or lets the user pick, and copies into the app's private files.
 
-Asterwake Preview 7 bundles The412Banner’s [Turnip v27.0.0-20261117-r3](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261117-r3), built from [Mesa commit 01638af](https://gitlab.freedesktop.org/mesa/mesa/-/commit/01638af), under the [Mesa licensing terms](https://docs.mesa3d.org/license.html). The driver zip is an external build input, not a tracked repository binary. Upstream Banana Native does not bundle a custom driver in its APK. The launcher's **Download…** (`DriverFetch.java`) fetches a driver zip only when the user
+Asterwake bundles its own Turnip build of [Mesa commit 944ddb8](https://gitlab.freedesktop.org/mesa/mesa/-/commit/944ddb88a181fdc2b9545e17356b00854f2f2518) with `android/tools/thor-turnip/quickcap.patch`, under the [Mesa licensing terms](https://docs.mesa3d.org/license.html). Previews 7 to 9 bundled The412Banner’s [Turnip v27.0.0-20261117-r3](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261117-r3), built from [Mesa commit 01638af](https://gitlab.freedesktop.org/mesa/mesa/-/commit/01638af). The driver zip is an external build input, not a tracked repository binary. The upstream project does not bundle a custom driver in its APK. The launcher's **Download…** (`DriverFetch.java`) fetches a driver zip only when the user
 taps it, from the public GitHub release pages of [MrPurple666/purple-turnip](https://github.com/MrPurple666/purple-turnip),
 [K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers), [whitebelyash/freedreno_turnip-CI](https://github.com/whitebelyash/freedreno_turnip-CI),
 [Weab-chan/freedreno_turnip-CI](https://github.com/Weab-chan/freedreno_turnip-CI), [crueter/GameHub-8Elite-Drivers](https://github.com/crueter/GameHub-8Elite-Drivers)
@@ -139,3 +139,7 @@ The second-screen companion runtime is included in the Android host.
 | unordered_dense | [MIT](../dm/third_party/ankerl/LICENSE) |
 | BC texture decoder | [MPL-2.0](../dm/third_party/bc_decoder/LICENSE) and [Apache-2.0 portions](../dm/third_party/bc_decoder/LICENSE.Apache-2.0) |
 | ASTC texture decoder | [GPL-3.0-or-later, GPL-2.0-or-later header and Apache-2.0 portions](../dm/third_party/astc/COPYING) |
+
+The launcher's wordmark font, [`android/app/src/main/res/font/bitcount_prop_single.ttf`](app/src/main/res/font/bitcount_prop_single.ttf), is Bitcount Prop Single by
+The Bitcount Project Authors ([TYPETR-Bitcount](https://github.com/petrvanblokland/TYPETR-Bitcount)), under the
+[SIL Open Font License 1.1](../dm/third_party/bitcount/OFL.txt).

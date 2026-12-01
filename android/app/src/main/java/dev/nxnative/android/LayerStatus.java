@@ -60,6 +60,19 @@ final class LayerStatus {
         return killed ? new int[] {empty, killedInRow + 1} : new int[] {empty + 1, 0};
     }
 
+    /** The longest wait between asks while runs are killed one after the other */
+    static final long KILLED_MAX_MS = 60_000;
+
+    /**
+     * The watcher's wait since its last ask before the next: slow after an empty run; after kills in a row twice as long a kill, from retry up to {@link #KILLED_MAX_MS}
+     * (5, 10, 20, 40, 60 s), so a long memory squeeze costs a few starts, not the give-up (LayerWatch.MAX_KILLED_RUNS: twelve at a flat 5 s were spent in 70 s of Ocarina's boot on
+     * the Thor, 2026-11-28, each start killed in 0.3 s, and the shaders asked after it were not built that session); else retry
+     */
+    static long retryWait(int empty, int killedInRow, long retry, long slow) {
+        if (empty > 0) return slow;
+        return killedInRow > 0 ? Math.min(KILLED_MAX_MS, retry << Math.min(killedInRow, 4)) : retry;
+    }
+
     /** The label of a build that runs at full pace */
     static String label(int pending, String paused, boolean started) { return label(pending, paused, started, started, 0, null); }
 

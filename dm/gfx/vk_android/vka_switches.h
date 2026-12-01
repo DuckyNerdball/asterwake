@@ -176,8 +176,13 @@
     X(DM_VK_ID_LOG,              0, live, tex, "", 0, "=<first texture ID>: id log: lines for that texture ID and the DM_VK_ID_LOG_N - 1 after it: each registration...") \
     X(DM_VK_ID_LOG_N,            16, live, tex, "", 0, "=<n>: with DM_VK_ID_LOG, how many texture IDs from the first one are logged") \
     X(DM_VK_IMGMEM,              1, live, tex, "", 0, "images under 4 MiB that the driver does not want dedicated share 64 MiB blocks of their memory type...") \
+    X(DM_VK_IMG_AGE,             0, live, tex, "", 0, "=<frames>: at most every 60 frames the texture cache evicts uploadable images unused for that many frames") \
+    X(DM_VK_IMG_DEFICIT,         0, live, tex, "", 0, "1: under the reserve, half of what MemAvailable lacks comes off the texture cache's limit at each update (never under the working set)") \
     X(DM_VK_IMG_DIAG,            0.0, live, tex, "", 0, "=<s>: the image cache pressure line every s seconds: the cache's limit, its images and working set,...") \
+    X(DM_VK_IMG_GPU_AVAIL_MB,    0, live, tex, "", 0, "=<MiB>: GPU-written images unused for 120 frames may be evicted while MemAvailable is under this many MiB") \
+    X(DM_VK_IMG_HOLD,            0, live, tex, "", 0, "1: while MemAvailable is under the reserve the texture cache's limit does not rise above the last one") \
     X(DM_VK_IMG_LIMIT_MB,        0, live, tex, "", 0, "=<MiB>: the texture cache's limit instead of the measured one and of the profile's low_ram_img_cache_max_mb...") \
+    X(DM_VK_IMG_PARK,            0, live, tex, "", 0, "=<frames>: an image whose last texture object was finalized waits that many frames and a new texture object of the same storage and shape takes it again") \
     X(DM_VK_IMG_PSI,             1, live, tex, "", 0, "1 / 0: the texture cache's answer to memory pressure (/proc/pressure/memory): 1 watches it with hysteresis...") \
     X(DM_VK_IMG_PSI_EASE,        VKS_AT_USE, live, tex, "", 0, "=<percent>: the some avg10 below which the pressure policy lets go, once MemAvailable also holds the reserve...") \
     X(DM_VK_IMG_PSI_HOLD,        VKS_AT_USE, live, tex, "", 0, "=<percent>: the some avg10 at which the texture cache answers memory pressure: the reserve becomes an eighth...") \
@@ -185,10 +190,12 @@
     X(DM_VK_IMG_RESERVE_MB,      0, live, tex, "", 0, "0 / =<MiB>: the RAM the texture cache's limit keeps free: 0 a 32nd of MemTotal and at least 512 MiB, an...") \
     X(DM_VK_IMG_RETYPE,          1, live, tex, "", 0, "0: a compute shader's float storage images bound to integer textures (an R32_UINT view of an RGB9E5 target)...") \
     X(DM_VK_IMG_SPV,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>:<binding>[,…]: SPIR-V modules and the set 0 binding of a float storage image in each that...") \
+    X(DM_VK_IMG_SUPERSEDE,       0, live, tex, "", 0, "1: GPU-written images whose storage a texture of another size took are evicted like uploadable ones after 30 unused frames") \
+    X(DM_VK_IMG_UPDATE_MS,       0, live, tex, "", 0, "=<ms>: the texture cache limit is measured again once that much time went by, not only every 60 frames") \
     X(DM_VK_IMG_UPGRADE,         1, live, tex, "", 0, "0: a texture bound as a shader image without NVN's IMAGE flag is no longer remade with storage use, and an...") \
     X(DM_VK_IMG_WATCH,           VKS_AT_USE, live, tex, "", 1, "=<serial>[,...]: logs where those images are written each frame (img watch lines)") \
     X(DM_VK_IMG_WATCH_LINES,     400, live, tex, "", 1, "=<n> (default 400): with DM_VK_IMG_WATCH, the most lines") \
-    X(DM_VK_IMPORT_PROGRESS,     VKS_AT_USE, env, shader, "", 0, "Android import worker path for the saved compute cursor for this driver configuration.") \
+    X(DM_VK_IMPORT_PROGRESS,     VKS_AT_USE, env, shader, "", 0, "Android import worker and game path for the saved compute cursor for this driver configuration; while it is not complete the boot hold makes the library's compute pipelines.") \
     X(DM_VK_IND_PEEK,            0, live, draw, "1", 0, "1: logs each indirect draw's arguments as guest memory holds them while the draw is recorded (what the GPU...") \
     X(DM_VK_IND_PEEK_LINES,      200, live, draw, "", 0, "=<n>: with DM_VK_IND_PEEK, how many ordinary lines are logged (default 200)") \
     X(DM_VK_INSTANCE,            0, live, draw, "", 0, "1: runs of direct indexed draws that repeat one mesh and move only one vertex and one pixel uniform block by...") \
@@ -265,8 +272,8 @@
     X(DM_VK_PASS_KEEP,           1, live, draw, "", 0, "0: a render target change ends the open pass at once instead of only when the next draw's targets differ") \
     X(DM_VK_PCACHE,              VKS_AT_USE, restart, pso, "", 0, "=<file>: the Vulkan pipeline cache file; 0 no file; default $DM_TEMP/vk_pipelines-fp0.bin...") \
     X(DM_VK_PCACHE_KEEP,         50, restart, pso, "", 0, "=<percent>: a pipeline cache file of another shader library is read while the shaders it holds that the new...") \
-    X(DM_VK_PCACHE_SAVE_BIG_S,    300, live, pso, "", 0, "=<s>: a cache over 32 MiB outside the boot hold is saved at most every s seconds, after DM_VK_PCACHE_SAVE_CALM_S quiet ones") \
-    X(DM_VK_PCACHE_SAVE_CALM_S,   10, live, pso, "", 0, "=<s>: seconds with no new pipeline before a cache over 32 MiB is saved (DM_VK_PCACHE_SAVE_BIG_S)") \
+    X(DM_VK_PCACHE_SAVE_BIG_S,    0, live, pso, "", 0, "=<s>: a cache over 32 MiB outside the boot hold is saved at most every s seconds, after DM_VK_PCACHE_SAVE_CALM_S quiet ones (0: only at suspend and Stop)") \
+    X(DM_VK_PCACHE_SAVE_CALM_S,   10, live, pso, "", 0, "=<s>: with DM_VK_PCACHE_SAVE_BIG_S over 0, seconds with no new pipeline before a cache over 32 MiB is saved") \
     X(DM_VK_PCACHE_SAVE_S,       20, live, pso, "", 0, "=<s>: the pipeline cache file is saved at most every s seconds while new pipelines are made, checked at each...") \
     X(DM_VK_PCACHE_SAVE_SLOW_S,  3, live, pso, "", 0, "=<s>: after a pipeline that took over 1 s on the frame path, the pipeline cache file is saved when its last...") \
     X(DM_VK_PFB_LOG,             0, live, pool, "64", 0, "=<n>: the first n pool reads of a slot that held the null view, one pfb log: line each: the texture (ID,...") \
@@ -294,13 +301,17 @@
     X(DM_VK_POOL_SLOT_BIND,      0, live, pool, "", 0, "1: a direct texture or image binding writes its own view (its shape and class) into the pool table's slot, as...") \
     X(DM_VK_POOL_SWAP_LATE,      1, live, pool, "", 0, "0: a pool slot that gets a new image is written at once and an image is destroyed at its release, as before...") \
     X(DM_VK_POOL_SWAP_LATE_SAME, 1, live, pool, "", 0, "0: no late pool slot swap to the same image (default 1)") \
+    X(DM_VK_PREDICT,             0, restart, pso, "", 0, "1: in the boot hold, one recorded recipe for each declared program no recipe names, compiled into a prediction store and loaded when a draw needs it...") \
+    X(DM_VK_PREDICT_HEAVY,       2, restart, pso, "", 0, "=<n> (default 2): boot predictions with a .heavy shader compiling at once, each in an ordinary slot of the gate (1: one at a time; recorded keys' run alone)") \
+    X(DM_VK_PREDICT_MB,          1024, restart, pso, "", 0, "=<MiB> (default 1024): the most the boot predictions' store (DM_VK_PREDICT, <cache>.pstore) keeps on disk; nothing of it stays in memory") \
+    X(DM_VK_PREDICT_STOP_MS,     120000, live, pso, "", 0, "=<ms> (default 120000): the longest the boot hold waits after Skip or its end for the builds of the hold still compiling...") \
     X(DM_VK_PREFAULT,            VKS_AT_USE, restart, mem, "", 0, "0: placed maps are not faulted in after placing; a diagnostic to measure whether the driver needs it") \
     X(DM_VK_PREPARE,             1, restart, pso, "", 0, "0: no boot hold: the prewarm list (vk_pipelines-<driver>.keys and the profile's seed,...") \
     X(DM_VK_PREPARE_CLOCK,       1, live, pso, "", 0, "0: lets the guest clock run while the boot hold (DM_VK_PREPARE) keeps the game waiting, as before (default:...") \
     X(DM_VK_PREPARE_MAX_S,       0, restart, pso, "", 0, "=<s>: the longest the boot hold (DM_VK_PREPARE) keeps the game waiting; then the prewarm threads go on beside...") \
     X(DM_VK_PREPARE_SHOW_MS,     1000, live, pso, "", 0, "=<ms>: how long the boot hold must run before the host reports it to the launcher...") \
     X(DM_VK_PREPARE_SLOTS,       VKS_AT_USE, live, pso, "", 0, "=<n>: background compiles at once during the boot hold (DM_VK_PREPARE), when more than DM_VK_PSO_SLOTS's own;...") \
-    X(DM_VK_PRESENT_GATE_WAIT,   V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? 30.0 : 0.0, live, present, "", 0, "=<ms>: the longest a present waits until no gate is pending, so its copy is not held back in the driver's...") \
+    X(DM_VK_PRESENT_GATE_WAIT,   VKS_AT_USE, live, present, "", 0, "=<ms> (30 on Turnip, 150 there with DM_VK_RC_GPU=1, else 0): the longest a present waits until no gate is pending, so its copy is not held back in the driver's...") \
     X(DM_VK_PRESENT_NEAREST,     0, live, present, "", 0, "1: the picture is scaled to the window with nearest neighbor instead of smooth filtering; the launcher's...") \
     X(DM_VK_PRESENT_OWNFMT,      1, live, present, "", 0, "0: makes the present read a window texture that shares its image with another format in the image's format...") \
     X(DM_VK_PRESENT_ORDER,       1, live, present, "", 0, "0: the present copy waits for its frame's timeline value again (as before upstream #604); 1: by the queue's order and a barrier when the frame is all on the queue") \
@@ -338,7 +349,7 @@
     X(DM_VK_RANGE_WATCH_LINES,   400, live, draw, "", 0, "=<n>: with DM_VK_RANGE_WATCH, the most lines logged in a run (default 400)") \
     X(DM_VK_RAWLOAD,             0, restart, shader, "", 0, "1 or 9: the 16-byte raw global memory loads of a shader (docs/reference/shaders.md, Raw global memory loads...") \
     X(DM_VK_RAWLOAD_SPV,         VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>: a SPIR-V module with a 16-byte raw global memory load helper that t_android_spvpatch rewrites with...") \
-    X(DM_VK_RC_GPU,              0, live, sync, "", 0, "0: render conditions on occlusion reports still in flight draw as unknown on the CPU, as before 2026-11-19,...") \
+    X(DM_VK_RC_GPU,              0, live, sync, "", 0, "=1: render conditions on occlusion reports still in flight are decided on the GPU (VK_EXT_conditional_rendering) instead of drawing as unknown on the CPU") \
     X(DM_VK_RC_LOG,              0, restart, sync, "", 0, "=<lines>: logs render conditions as the replay decides them (rc lines): counter resets and query reports,...") \
     X(DM_VK_RC_LOG_FROM,         0, live, sync, "", 0, "=<frame>: with DM_VK_RC_LOG, logs only from that frame on (reports before it are still recorded for the rc...") \
     X(DM_VK_RC_QUERY_MEM,        0, live, sync, "", 0, "1: a render condition on a report the replay writes as a constant, or on a counted samples-passed report...") \

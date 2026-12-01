@@ -331,6 +331,8 @@
     <string name="settings_startup_log_note">Oyun ilk karesini çizene kadar siyah ekran üzerinde önyükleme günlüğünü gösterir. Çökmeler yine gösterilir ve günlük her zaman diske kaydedilir.</string>
     <string name="settings_debug_logs">Hata ayıklama günlükleri</string>
     <string name="settings_debug_logs_note">Tüm günlük gruplarını oyunun günlüğüne yazar (DM_LOG=all), test çalışmalarındaki gibi. Daha ağır: oynamak için değil, test için. Bir sonraki oyun başlangıcında geçerli olur.</string>
+    <string name="settings_shader_workers">Gölgelendirici işçileri</string>
+    <string name="settings_shader_workers_note">Bir oyunun gölgelendirici hazırlığının aynı anda kullandığı çekirdekler (varsayılan 7, en fazla 8). Daha fazlası daha hızlıdır ama daha çok bellek kullanır ve daha çok ısınır. Gölgelendirici adımının bir sonraki başlangıcından itibaren geçerlidir (Duraklat, sonra Sürdür).</string>
     <string-array name="arr_layer_label">
         <item>Kapalı</item>
         <item>Yalnızca sayı</item>
@@ -716,7 +718,7 @@
         <item>Koyu</item>
     </string-array>
     <string-array name="arr_background">
-        <item>Muzlar</item>
+        <item>Yıldızlar</item>
         <item>Düz</item>
         <item>Benim resmim</item>
     </string-array>
@@ -1475,6 +1477,15 @@
     <string name="pipelines_incomplete">Hatların ön hazırlığı tamamlanmadı</string>
     <string name="pipelines_unsaved">Hatlar hazır · önbellek kaydedilemedi</string>
     <string name="boot_hold_title">İşlem hatları derleniyor</string>
+    <string name="boot_hold_step_recorded">Kaydedilmiş işlem hatları</string>
+    <string name="boot_hold_step_compute">Hesaplama işlem hatları</string>
+    <string name="boot_hold_step_predicted">Tahmin edilen işlem hatları</string>
+    <string name="boot_hold_step_heavy">En yavaş tahmin edilen işlem hatları</string>
+    <string name="game_predict_pipelines">Görülmemiş işlem hatlarını tahmin et</string>
+    <string name="game_predict_pipelines_on">Henüz ziyaret edilmemiş yerler için işlem hatlarını tahmin eder ve oyun başlarken bir kez oluşturur. 1 GB\'a kadar depolama alanı kullanır, bellek neredeyse hiç kullanmaz.</string>
+    <string name="game_predict_pipelines_off">Yalnızca kaydedilmiş işlem hatları oluşturulur</string>
+    <string name="boot_hold_finishing">Derlenmekte olan işlem hatları bitiriliyor: %1$d</string>
+    <string name="boot_hold_start_now">Şimdi başlat</string>
     <string name="boot_hold_count">%1$s / %2$s</string>
     <string name="boot_hold_left_unknown">Kalan süre hesaplanıyor</string>
     <string name="boot_hold_left_soon">Neredeyse bitti</string>

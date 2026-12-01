@@ -598,18 +598,44 @@ final class Ui {
         return r;
     }
 
-    /** The banana with a face in a leaf-green circle (Home's header) */
-    static ImageView badge(Context c, int sizeDp) {
+    static final int DRONE_BLINK_EVERY_MS = 5000, DRONE_BLINK_MS = 125;
+
+    /**
+     * The drone (Home's header): its open-eye frame, and while the system's animations are on one blink frame every 5 s (drawable-nodpi/aster_drone_*.png,
+     * 33 x 29 sprite pixels). Drawn at a whole number of screen pixels per sprite pixel, about heightDp tall, with no smoothing, so it stays crisp pixel art
+     */
+    static ImageView drone(Context c, int heightDp) {
         ImageView v = new ImageView(c);
-        v.setImageDrawable(new android.graphics.drawable.InsetDrawable(c.getDrawable(R.drawable.ic_banana_happy), -0.16f));   // the banana fills more of the circle
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(0xFF1E5B3A);
-        v.setBackground(g);
-        v.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        android.graphics.drawable.BitmapDrawable open = pixelArt(c, R.drawable.aster_drone_open), blink = pixelArt(c, R.drawable.aster_drone_blink);
+        int scale = Math.max(1, Math.round(dp(c, heightDp) / (float) open.getIntrinsicHeight()));
+        android.graphics.drawable.AnimationDrawable eye = new android.graphics.drawable.AnimationDrawable();
+        eye.addFrame(open, DRONE_BLINK_EVERY_MS - DRONE_BLINK_MS);
+        eye.addFrame(blink, DRONE_BLINK_MS);
+        eye.setOneShot(false);
+        v.setImageDrawable(eye);
+        v.setScaleType(ImageView.ScaleType.FIT_XY);
+        v.setLayoutParams(new LinearLayout.LayoutParams(open.getIntrinsicWidth() * scale, open.getIntrinsicHeight() * scale));
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) v.post(eye::start);   // animations off: the open eye only
         return v;
+    }
+
+    /** A nodpi sprite bitmap that scales by repeating pixels (no filtering) */
+    private static android.graphics.drawable.BitmapDrawable pixelArt(Context c, int res) {
+        android.graphics.drawable.BitmapDrawable d = (android.graphics.drawable.BitmapDrawable) c.getDrawable(res).mutate();
+        d.setFilterBitmap(false);
+        d.setAntiAlias(false);
+        return d;
+    }
+
+    /** "asterwake" in the wordmark's pixel font (res/font/bitcount_prop_single.ttf at weight 500). A screen reader skips it: the drone beside it says the name */
+    static TextView wordmark(Context c, float sp) {
+        TextView t = text(c, "asterwake", sp, R.color.bn_text, 500);
+        t.setTypeface(c.getResources().getFont(R.font.bitcount_prop_single));
+        t.setFontVariationSettings("'wght' 500");
+        t.setIncludeFontPadding(false);
+        t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return t;
     }
 
     static ProgressBar progress(Context c) {

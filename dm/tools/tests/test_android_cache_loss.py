@@ -55,6 +55,8 @@ static void vka_device_lost(const char *why) {
     assert(!strcmp(why, "pipeline cache read"));
     reports++; lost = 1;
 }
+static int g_pred_on;   // the boot predictor (vka_prediction.inc): off here
+static void pred_files_save(void) {}
 static int pw_save(void) {
     recipe_calls++;
     assert(vka_cache_replace("cache.keys", "CPU", 3) == 1);
@@ -197,6 +199,9 @@ static vka_save_queue g_save_queue = VKA_SAVE_QUEUE_INIT;
 static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER;
 static void pw_load(void) {}
 static void pw_start(void) {}
+static int g_pred_on;   // the boot predictor (vka_prediction.inc): off here
+static void pred_conf(int fresh) { (void)fresh; }
+static void pred_poke(uint64_t t) { (void)t; }
 static void *saver_main(void *a) { return a; }
 static int save_now(void) { snapshots++; return 1; }
 static void vka_compute_report_log(void) {}

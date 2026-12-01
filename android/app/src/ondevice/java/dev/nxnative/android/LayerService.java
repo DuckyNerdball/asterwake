@@ -118,9 +118,9 @@ public final class LayerService extends Service {
                     try { verifyIdle(game, dir, keptDir, wl); } finally { if (wl != null && wl.isHeld()) wl.release(); }
                     return;
                 }
-                // A game plays: this thread, and the translator's worker threads it starts (they inherit it), at background priority (nice 10). The process is in Android's background
-                // group already, the three small cores the game pins nothing to (Native.pinThreads: its threads on the middle and top cores), but the game's unplaced threads (the
-                // driver's, audio, the pipeline threads) run there too and now win every contended slice
+                // A game plays: this thread, and the translator's worker threads it starts (they inherit it), at background priority (nice 10), which also puts the run on the three
+                // small cores the game pins nothing to (Native.pinThreads: its threads on the middle and top cores; shader_layer.py play_cores reads the nice, since dm_pack.c pins
+                // each run to the faster cores and a Prepare service in the foreground puts :pack in the every-core cpuset), but the game's unplaced threads (the driver's, audio, the pipeline threads) run there too and win every contended slice
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
                 if (seedDump != null) { try { seed(game, dir, new File(seedDump), seedVersion, procs); } catch (java.io.IOException | RuntimeException e) { Log.w(TAG, "starter set not seeded", e); } }   // (the build below goes on without it)
                 build(game, dir, maxBytes, procs, keptDir, verify, false);

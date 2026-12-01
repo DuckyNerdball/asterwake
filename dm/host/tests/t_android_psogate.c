@@ -183,6 +183,18 @@ int main(void) {
     int fifo_last = (NS + NF) * 5;   // every job before the last frame one ran first, one at a time
     CHECK(one < fifo_last / 2, "frame first beats arrival order by more than half (%d against %d)", one, fifo_last);
 
+    // The hold's time left: the current step's own pace, started again at a new step (recorded keys fast, .heavy predictions one at a time)
+    {
+        vkpg_eta e = {.step = -1}; uint32_t done = 0; double s = 0; int left = 0;
+        CHECK(vkpg_eta_left(&e, 0, s, done, 3000) == -1, "no time at the start");
+        for (; s < 30; s += 1, done += 50) left = vkpg_eta_left(&e, 0, s, done, 3000);
+        CHECK(left > 25 && left < 40, "recorded keys at 50 a second, ~1,550 left: about 31 s (%d)", left);
+        left = vkpg_eta_left(&e, 3, s, done, 3000);
+        CHECK(left == -1, "a new step: not known until it has run a while (%d)", left);
+        for (double t0 = s; s < t0 + 60; s += 1.2, done += 1) left = vkpg_eta_left(&e, 3, s, done, 3000);
+        CHECK(left > 1300 && left < 2200, "heavy ones at 1.2 s each, ~1,450 left: about 29 min, not the earlier pace's (%d)", left);
+        CHECK(vkpg_eta_left(&e, 3, s + 1, 3000, 3000) == -1, "nothing left: no time");
+    }
     if (fails) { printf("t_android_psogate: %d failed\n", fails); return 1; }
     printf("t_android_psogate: ok\n");
     return 0;

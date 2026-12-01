@@ -330,6 +330,8 @@
     <string name="settings_startup_log_note">게임이 첫 프레임을 그릴 때까지 검은 화면 위에 부팅 로그를 표시합니다. 충돌은 계속 표시되며 로그는 항상 디스크에 저장됩니다.</string>
     <string name="settings_debug_logs">디버그 로그</string>
     <string name="settings_debug_logs_note">모든 로그 그룹을 게임 로그에 기록합니다(DM_LOG=all). 테스트 실행과 같습니다. 더 무거우므로 플레이가 아닌 테스트용입니다. 다음 게임 시작부터 적용됩니다.</string>
+    <string name="settings_shader_workers">셰이더 작업자</string>
+    <string name="settings_shader_workers_note">게임의 셰이더 준비가 동시에 쓰는 코어 수(기본 7, 최대 8). 많을수록 빠르지만 메모리를 더 쓰고 발열이 늘어납니다. 셰이더 단계가 다음에 시작될 때부터 적용됩니다(일시정지 후 재개).</string>
     <string-array name="arr_layer_label">
         <item>끔</item>
         <item>숫자만</item>
@@ -712,7 +714,7 @@
         <item>다크</item>
     </string-array>
     <string-array name="arr_background">
-        <item>바나나</item>
+        <item>별</item>
         <item>단색</item>
         <item>내 그림</item>
     </string-array>
@@ -1466,6 +1468,15 @@
     <string name="pipelines_incomplete">파이프라인 예열 미완료</string>
     <string name="pipelines_unsaved">파이프라인 준비 완료 · 캐시 저장 실패</string>
     <string name="boot_hold_title">파이프라인 컴파일 중</string>
+    <string name="boot_hold_step_recorded">기록된 파이프라인</string>
+    <string name="boot_hold_step_compute">컴퓨트 파이프라인</string>
+    <string name="boot_hold_step_predicted">예측된 파이프라인</string>
+    <string name="boot_hold_step_heavy">가장 느린 예측된 파이프라인</string>
+    <string name="game_predict_pipelines">보지 못한 파이프라인 예측</string>
+    <string name="game_predict_pipelines_on">아직 방문하지 않은 장소의 파이프라인을 추측해 게임 시작 시 한 번 만듭니다. 저장 공간을 최대 1GB 쓰고 메모리는 거의 쓰지 않습니다.</string>
+    <string name="game_predict_pipelines_off">기록된 파이프라인만 만듭니다</string>
+    <string name="boot_hold_finishing">이미 컴파일 중인 파이프라인 마무리 중: %1$d</string>
+    <string name="boot_hold_start_now">지금 시작</string>
     <string name="boot_hold_count">%2$s개 중 %1$s개</string>
     <string name="boot_hold_left_unknown">남은 시간 계산 중</string>
     <string name="boot_hold_left_soon">거의 완료</string>

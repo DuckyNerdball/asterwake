@@ -332,6 +332,8 @@
     <string name="settings_startup_log_note">Muestra el registro de arranque sobre la pantalla negra hasta que el juego dibuje su primer fotograma. Los fallos se siguen mostrando y el registro siempre se guarda en disco.</string>
     <string name="settings_debug_logs">Registros de depuración</string>
     <string name="settings_debug_logs_note">Escribe todos los grupos de registro en el registro del juego (DM_LOG=all), como en las pruebas. Más pesado: para pruebas, no para jugar. Se aplica desde el próximo inicio del juego.</string>
+    <string name="settings_shader_workers">Procesos de shaders</string>
+    <string name="settings_shader_workers_note">Núcleos que usa a la vez la preparación de shaders de un juego (7 por defecto, hasta 8). Más es más rápido, pero usa más memoria y genera más calor. Se aplica desde el próximo inicio del paso de shaders (Pausa y luego Reanudar).</string>
     <string-array name="arr_layer_label">
         <item>Desactivada</item>
         <item>Solo el número</item>
@@ -720,7 +722,7 @@
         <item>Oscuro</item>
     </string-array>
     <string-array name="arr_background">
-        <item>Plátanos</item>
+        <item>Estrellas</item>
         <item>Liso</item>
         <item>Mi imagen</item>
     </string-array>
@@ -1483,6 +1485,15 @@
     <string name="pipelines_incomplete">Precalentamiento de canalizaciones incompleto</string>
     <string name="pipelines_unsaved">Canalizaciones listas · no se pudo guardar la caché</string>
     <string name="boot_hold_title">Compilando pipelines</string>
+    <string name="boot_hold_step_recorded">Pipelines registradas</string>
+    <string name="boot_hold_step_compute">Pipelines de cómputo</string>
+    <string name="boot_hold_step_predicted">Pipelines previstas</string>
+    <string name="boot_hold_step_heavy">Pipelines previstas más lentas</string>
+    <string name="game_predict_pipelines">Predecir pipelines no vistas</string>
+    <string name="game_predict_pipelines_on">Adivina pipelines para lugares aún no visitados y las crea una vez al iniciar el juego. Usa hasta 1 GB de almacenamiento y casi nada de memoria.</string>
+    <string name="game_predict_pipelines_off">Solo se crean las pipelines registradas</string>
+    <string name="boot_hold_finishing">Terminando las pipelines que ya se compilan: %1$d</string>
+    <string name="boot_hold_start_now">Empezar ya</string>
     <string name="boot_hold_count">%1$s de %2$s</string>
     <string name="boot_hold_left_unknown">Calculando el tiempo restante</string>
     <string name="boot_hold_left_soon">Casi listo</string>

@@ -327,7 +327,7 @@ static void oq_stats(char *b, size_t n, double frames) {   // every 300 frames w
     }
     r0 = g_oqs_reset; p0 = g_oqs_rep; c0 = g_oqs_const; q0 = g_oqs_q; f0 = g_oqs_full; s0 = g_oqs_skip; u0 = un; z0 = ze; g_oqs_fly = 0;
 }
-// ---------- Render conditions on the GPU (DM_VK_RC_GPU, live; default 1) ----------
+// ---------- Render conditions on the GPU (DM_VK_RC_GPU, live; default 0, on for Ocarina of Time on the Thor) ----------
 // Games cull with NVN render conditions on their own occlusion reports: Ocarina of Time draws each object under a condition on the count its draw reported a frame
 // earlier (record addr against addr + 16, which no report writes: "draw if not equal" = draw if it was seen), then resets, draws and reports again. A report reaches
 // memory only when its submission completes, and the GPU finishes about two frames after the replay records, so at record time every such condition was unknown and

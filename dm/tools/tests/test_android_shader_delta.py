@@ -306,7 +306,7 @@ class Abi(unittest.TestCase):
             self.assertEqual(base, delta.abi_digest(), 'the digest of a copy is the digest')
             a.write_text(a.read_text().replace('// The Vulkan shader library ABI', '/* a note */\n//   The   Vulkan shader library ABI, reflowed'))
             self.assertEqual(delta.abi_digest((str(a), str(b))), base)
-            a.write_text(a.read_text().replace('#define DMSH_VK_ABI_REV 1', '#define DMSH_VK_ABI_REV 2'))
+            a.write_text(re.sub(r'(#define DMSH_VK_ABI_REV )(\d+)', lambda m: m[1] + str(int(m[2]) + 1), a.read_text()))
             self.assertNotEqual(delta.abi_digest((str(a), str(b))), base, 'DMSH_VK_ABI_REV moves it')
             shutil.copy(delta.ABI_VK, a); b.write_text(b.read_text() + '\n#define DMSH_SOMETHING_NEW 4\n')
             self.assertNotEqual(delta.abi_digest((str(a), str(b))), base, 'dmsh_abi.h is part of it')

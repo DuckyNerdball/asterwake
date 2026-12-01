@@ -32,7 +32,7 @@ Every game waits for a pipeline needed by a draw by default. An explicit change 
 
 Use the upstream launcher’s [Android build prerequisites](android/README.md). Build the native preparation stage with `android/ondevice/build.sh /path/to/work all`. The stage contains Python for Android, the shader translator, validator, and packer. The release build checks that the translator matches the source tree.
 
-Set `NX_PACK_STAGE` to the stage directory and `NX_THOR_DRIVER` to the [tested Turnip release zip](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261117-r3). Gradle checks the driver’s SHA-256 before packaging it. The zip is The412Banner’s build of Mesa Turnip at Mesa commit `01638af`. See the [Mesa licensing information](https://docs.mesa3d.org/license.html).
+Set `NX_PACK_STAGE` to the stage directory and `NX_THOR_DRIVER` to the Turnip zip that `android/tools/thor-turnip/build.sh` makes: Mesa commit `944ddb8` with `quickcap.patch`, which stops the shader optimizer after two rounds for the pipeline libraries a draw waits on. Gradle checks the driver’s SHA-256 before packaging it; a rebuild needs its new SHA-256 in `build.gradle`. See the [Mesa licensing information](https://docs.mesa3d.org/license.html).
 
 Set `NX_SIGN_STORE`, `NX_SIGN_ALIAS`, and `NX_SIGN_PASS` in the build environment. Keep the release keystore and password outside the repository and maintain a protected backup. Official builds verify that the signing certificate matches the first published APK. Its public SHA-256 fingerprint is `86c2e8eda842acc227dd09b954921f5f6fdd52f66935470636e8d0b2d280f6b0`. Keep the package ID and signer across releases so Android can update the app in place.
 

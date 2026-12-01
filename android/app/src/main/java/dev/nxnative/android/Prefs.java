@@ -49,6 +49,12 @@ final class Prefs {
     static boolean debugLogs(Context c) { return of(c).getBoolean("debug_logs", false); }
     static void debugLogs(Context c, boolean on) { of(c).edit().putBoolean("debug_logs", on).commit(); }
 
+    /** Shader workers (Settings, every game): the Prepare job's shaders step runs this many worker interpreters (PackService DMSH_VK_PROCS), 1 to 8, 7 by default. Until
+     *  0.3.51-aw209 it was one per big and mid core, at most 4: the Thor's fifth fast core and its 3 little cores sat idle (Kirby, 256 shaders a minute at 4) */
+    static final int SHADER_WORKERS_MAX = 8;
+    static int shaderWorkers(Context c) { return Math.max(1, Math.min(SHADER_WORKERS_MAX, of(c).getInt("shader_workers", 7))); }
+    static void shaderWorkers(Context c, int n) { of(c).edit().putInt("shader_workers", n).commit(); }
+
     /** Home's tile order the player chose (GameOrder: game ids, one per line); empty: the order the games were added in */
     static java.util.List<String> gameOrder(Context c) { return GameOrder.decode(of(c).getString("game_order", "")); }
     static void gameOrder(Context c, java.util.List<String> ids) { of(c).edit().putString("game_order", GameOrder.encode(ids)).commit(); }

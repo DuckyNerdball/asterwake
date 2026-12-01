@@ -198,6 +198,7 @@ def main(argv=None):
     ap.add_argument('--jobs', type=int, default=int(os.environ.get('J', '2')), help='scan workers (default J, else 2; 1 scans in this process)')
     try: a = ap.parse_args(argv)
     except SystemExit as e: return 2 if e.code else 0
+    L.play_cores()
     try:
         if a.limit is not None and a.limit < 1: raise Bad('--limit must be at least 1')
         if a.jobs < 1: raise Bad('--jobs must be at least 1')

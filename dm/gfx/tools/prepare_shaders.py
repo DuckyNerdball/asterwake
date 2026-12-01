@@ -34,9 +34,11 @@ def file_hash(path):
 
 
 def tool_id(apk):
-    files = [HERE.parent / f for f in dmsh_chain.FILES]
-    files.extend([BUILD, Path(__file__), HERE / 'shader_split.py', HERE / 'vk_android_delta.py',
-                  HERE / 'vk_android_spv.py', HERE / 'vk_android_same.tsv', HERE.parent / 'nvn/dmsh_abi_vk.h'])
+    # The library version in dmsh_chain_vk.h stands for DMSH_CHAIN's files and the vk tools: vk_android_build.py stops unless the header holds the version they make,
+    # and a change vk_android_same.tsv shows byte-identical keeps that version, so it keeps these results too (until 2026-11-29 the files' bytes: a memory fix to
+    # vk_android_build.py threw away Metroid Prime 4's 259,989 translations, ~4 h on the Thor). shader_split.py reaches a translation only through the package
+    # records and their keys, which dependencies() hashes per record
+    files = [HERE.parent / 'nvn/dmsh_chain_vk.h', Path(__file__)]
     binaries = []
     if apk:
         if (os.environ.get('XLATE'), os.environ.get('SPIRV_VAL')) != ('libdmsh_xlate.so', 'libSPIRV-Tools-shared.so'):

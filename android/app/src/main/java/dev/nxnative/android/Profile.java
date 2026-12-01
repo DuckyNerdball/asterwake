@@ -92,12 +92,18 @@ final class Profile {
         public final boolean settingsOnly;   // "settings": a restart option listed only in the launcher's Game options, not in the in-game panel's Next start
         public final String implies; // env var of option implied by this option, or ""
         public final String needs;   // fixup marker required by this option (e.g. "OOT_PATCHES"), or ""
+        public final String value;   // what the option sets when on (game.tsv value=; "1" without one)
 
         public Option(String env, String label, String description, boolean live, String implies, String needs) {
             this(env, label, description, live, implies, needs, false);
         }
 
         public Option(String env, String label, String description, boolean live, String implies, String needs, boolean settingsOnly) {
+            this(env, label, description, live, implies, needs, settingsOnly, "");
+        }
+
+        public Option(String env, String label, String description, boolean live, String implies, String needs, boolean settingsOnly, String value) {
+            this.value = value != null && !value.isEmpty() ? value : "1";
             this.env = env != null ? env : "";
             this.label = label != null ? label : "";
             this.description = description != null ? description : "";
@@ -114,7 +120,7 @@ final class Profile {
         public boolean hasImplies() { return !implies.isEmpty(); }
         public boolean hasNeeds() { return !needs.isEmpty(); }
 
-        public String envLine() { return env + "=1"; }
+        public String envLine() { return env + "=" + value; }
 
         /** Whether this option's required fixup marker (if any) is present in the pack */
         public boolean isSupported(File packDir) {
@@ -127,20 +133,20 @@ final class Profile {
             Option that = (Option) o;
             return live == that.live && settingsOnly == that.settingsOnly && env.equals(that.env) && label.equals(that.label)
                     && description.equals(that.description) && implies.equals(that.implies)
-                    && needs.equals(that.needs);
+                    && needs.equals(that.needs) && value.equals(that.value);
         }
 
         @Override public int hashCode() {
-            return java.util.Objects.hash(env, label, description, live, settingsOnly, implies, needs);
+            return java.util.Objects.hash(env, label, description, live, settingsOnly, implies, needs, value);
         }
 
         @Override public String toString() {
             return env + "|" + label + "|" + description + "|" + (live ? "live" : settingsOnly ? "settings" : "restart")
-                    + (hasImplies() ? "|implies=" + implies : "") + (hasNeeds() ? "|needs=" + needs : "");
+                    + (hasImplies() ? "|implies=" + implies : "") + (hasNeeds() ? "|needs=" + needs : "") + ("1".equals(value) ? "" : "|value=" + value);
         }
     }
 
-    /** Parse option rows encoded as "<env>|<label>|<description>|<restart|live|settings>[|<implies>[|<needs>]]", ';' between them */
+    /** Parse option rows encoded as "<env>|<label>|<description>|<restart|live|settings>[|<implies>[|<needs>[|<value>]]]", ';' between them */
     static List<Option> parseOptions(String text) {
         if (text == null || text.trim().isEmpty()) return Collections.emptyList();
         List<Option> out = new ArrayList<>();
@@ -153,7 +159,8 @@ final class Profile {
                 boolean settingsOnly = f.length > 3 && "settings".equalsIgnoreCase(f[3].trim());
                 String implies = f.length > 4 ? f[4].trim() : "";
                 String needs = f.length > 5 ? f[5].trim() : "";
-                out.add(new Option(f[0].trim(), f[1].trim(), f[2].trim(), live, implies, needs, settingsOnly));
+                String value = f.length > 6 ? f[6].trim() : "";
+                out.add(new Option(f[0].trim(), f[1].trim(), f[2].trim(), live, implies, needs, settingsOnly, value));
             }
         }
         return Collections.unmodifiableList(out);
