@@ -7,7 +7,7 @@
 #   linux/tools/linux-pack.sh <game.nup or dump folder> [pack_android.py options]
 #                                                       the pack goes to <title ID>-work/android-pack beside the game file (the launcher's
 #                                                       picker finds it under ~/Games); shaders take minutes (Mario Kart World: 11,603)
-# NX_PACK_ENV: the environment folder (default ~/.local/share/banananative/packer). Needs python3 (3.12+; 3.14 builds the shader library without
+# NX_PACK_ENV: the environment folder (default ~/.local/share/asterwake/packer). Needs python3 (3.12+; 3.14 builds the shader library without
 # backports.zstd), curl, spirv-val on PATH (Ubuntu/Debian: spirv-tools) and a checkout of this repository (this script's own).
 # The pins setup downloads, each checked against its hash before use (bump: the version and the hash from pypi.org/pypi/pip/<version>/json, the same tag
 # of github.com/pypa/get-pip, and the runtime's linux tar.gz in builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json). The Python
@@ -27,7 +27,7 @@ DOTNET_SDK_ARM64_SHA512=3533a3869da219cac45c567aadac3d8e96cdf1c6a04fe1c1d5fdeefe
 DOTNET_SDK_X64_SHA512=577d0eb17fec33d029104c5c63a1ab0accc3e28776274abef2218dbac5af18d2109b5406d26b31d76f5c245215e3ba0926a94c20246c672c41847c9e1eb1dc50
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-ENV=${NX_PACK_ENV:-${XDG_DATA_HOME:-$HOME/.local/share}/banananative/packer}
+ENV=${NX_PACK_ENV:-${XDG_DATA_HOME:-$HOME/.local/share}/asterwake/packer}
 XBIN="$ROOT/dm/gfx/tools/dmsh_xlate_bin"
 WRAP="$XBIN/dmsh_xlate-linux"   # (beside the dlls: vk_android_build.py checks the dlls next to the translator it is given)
 

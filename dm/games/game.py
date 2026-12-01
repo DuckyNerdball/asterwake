@@ -380,6 +380,12 @@ def header(g, runtime=False):
         vegetation.extend(row)
     if len(vegetation) > 128 or len(vegetation) != len(set(vegetation)):
         sys.exit(f'{g.id}: mesh_vegetation_cut: at most 64 pairs, with unique keys')
+    # Task shaders drawn through compute whose converted module tests its cells against a depth pyramid (vka_memu_draw.inc, DM_VK_MESH_OCCLUSION): one key a row
+    occlusion = []
+    for row in g.values('mesh_occlusion'):
+        if len(row) != 1 or not re.fullmatch(r'[0-9a-f]{16}', row[0]) or row[0] in occlusion:
+            sys.exit(f'{g.id}: mesh_occlusion takes one task shader key of 16 lowercase hex digits, each key once: {row}')
+        occlusion.append(row[0])
     for r in g.values('option'):
         if len(r) < 3 or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', r[0]) or not r[1].strip() or not r[2].strip():
             sys.exit(f'{g.id}: option takes <ENV name> <label> <one-line description> [restart|live|settings] [implies=<ENV>] [needs=<marker>] [value=<v>]: {r}')
@@ -482,6 +488,7 @@ def header(g, runtime=False):
          '#define DM_GAME_FS_NAN_ZERO {' + (', '.join(fnz) or '0') + '}', f'#define DM_GAME_NFS_NAN_ZERO {len(fnz)}',
          '#define DM_GAME_MESH_VEGETATION_CUT {' + (', '.join(f'0x{k}ull' for k in vegetation) or '0') + '}',
          f'#define DM_GAME_NMESH_VEGETATION_CUT {len(vegetation)}',
+         '#define DM_GAME_MESH_OCCLUSION {' + (', '.join(f'0x{k}ull' for k in occlusion) or '0') + '}', f'#define DM_GAME_NMESH_OCCLUSION {len(occlusion)}',
          '#define DM_GAME_MESH_PREPASS_CUT {' + (', '.join(mpc) or '{0, 0, 0, 0}') + '}', f'#define DM_GAME_NMESH_PREPASS_CUT {len(mpc)}',
 
          '#define DM_GAME_FPS_STEPS {' + (', '.join(fst) or '{"", 0, 0, 0, 0, {0}}') + '}', f'#define DM_GAME_NFPS_STEPS {len(fst)}',

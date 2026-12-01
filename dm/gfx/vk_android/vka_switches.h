@@ -239,11 +239,12 @@
     X(DM_VK_MESH_EMU_VCUT,       0, live, shader, "", 0, "1: a mesh draw that Lower vegetation detail omits (DM_VK_VEGETATION=0, the profile's mesh_vegetation_cut...") \
     X(DM_VK_MESH_IND,            1, live, shader, "", 0, "0: draws an indirect mesh draw from its NVN2 record itself (x = count, y = first workgroup: nothing drawn)...") \
     X(DM_VK_MESH_LOG,            0, live, shader, "1", 0, "1: logs each task / mesh / pixel shader triple of a mesh draw once, with its first draw's workgroup count and...") \
+    X(DM_VK_MESH_OCCLUSION,      0, live, shader, "", 0, "1: a batch of mesh draws through compute with a task shader the profile's mesh_occlusion lists builds a depth...") \
     X(DM_VK_MESH_PAYLOAD_DIRECT, VKS_AT_USE, env, shader, "", 0, "1: enables direct mesh payload reads for shader accesses the compute translator can resolve.") \
     X(DM_VK_MESH_PREPASS_DEPTH,  1, live, shader, "", 0, "0: the mesh_prepass_cut workaround without its depth draw: the colour pass tests LEQUAL instead of EQUAL and...") \
     X(DM_VK_MESH_PREPASS_SIDE,   1, live, shader, "", 0, "0: with the mesh_prepass_cut workaround, a cut prepass draw whose task or mesh shader writes guest memory is...") \
     X(DM_VK_MESH_PREPASS_SKIP,   -1, live, shader, "", 0, "0 / 1: the profile's mesh_prepass_cut workaround: 0 draws the listed depth-only mesh prepass draws as the...") \
-    X(DM_VK_MESH_SKIP,           VKS_AT_USE, env, shader, "", 0, "=<mesh key>,...: skips the mesh draws of those mesh shaders, to find a wrong mesh draw by taking draws away...") \
+    X(DM_VK_MESH_SKIP,           VKS_AT_USE, env, shader, "", 0, "=<mesh key>,...: skips the mesh draws of those mesh shaders (through compute their task and mesh work too), to find a wrong mesh draw or see what one costs...") \
     X(DM_VK_MOD_RELEASE,         1, restart, shader, "", 0, "0: every shader module is kept for the process, as before 2026-11-21, instead of being given back to the...") \
     X(DM_VK_NANSCAN,             VKS_AT_USE, restart, nan, "", 0, "1 / 2: after every render pass scans the float colour attachments (and the float storage images each dispatch...") \
     X(DM_VK_NANSCAN_BIG,         VKS_AT_USE, restart, nan, "", 0, "=<value>: with DM_VK_NANSCAN, finite texels with a channel above that value (absolute) count as infinite: to...") \
@@ -329,6 +330,7 @@
     X(DM_VK_PREWARM_WHY,         64, live, pso, "", 0, "=<n>: for the first n pipelines the frame path makes, a log line saying why the prewarm list did not have...") \
     X(DM_VK_PROF,                0, live, perf, "", 0, "1: times the draw recording path's steps (resolve, layout, pipeline, sets, vertex buffers, draw; set writes...") \
     X(DM_VK_PROFILE_EDITS,       VKS_AT_USE, env, shader, "", 0, "1: applies this game profile’s shader edits after validating the module digests.") \
+    X(DM_VK_PROFILE_EDITS_OPTIONAL, 1, env, shader, "", 0, "0: leaves out the profile's optional shader edits (shader_edits_optional.bin), which apply only with DM_VK_PROFILE_EDITS=1.") \
     X(DM_VK_PRUNE_MS,            0, live, tex, "", 0, "=<ms>: the most replay-thread time one frame gives to texture cache evictions; a prune (from the limit down a...") \
     X(DM_VK_PSO_ASYNC,           0, restart, pso, "", 0, "=<n>: threads that make the graphics pipelines the frame path misses (a cache-only try still runs on the...") \
     X(DM_VK_PSO_ASYNC_BLEND,     1, restart, pso, "", 0, "0: every draw waits for a new graphics pipeline on the frame path; 1 a draw that can come late (it blends...") \

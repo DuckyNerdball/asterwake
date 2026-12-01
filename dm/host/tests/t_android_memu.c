@@ -196,6 +196,20 @@ int main(void) {
     convert(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, 0, "mesh_tri", &L);
     convert(MEMU_MESH_PTS, sizeof MEMU_MESH_PTS / 4, 0, "mesh_pts", &L);
     convert(MEMU_TASK, sizeof MEMU_TASK / 4, 0, "task", &L);
+    {   // the task module's own storage buffer at set 0 binding VKA_MEMU_OCC_BINDING (an occlusion edit's pyramid) is kept as it is: decorated, a StorageBuffer variable, in
+        // the entry point's interface (SPIR-V 1.4)
+        size_t n; uint32_t *o = vka_memu_cs(MEMU_TASK, sizeof MEMU_TASK / 4, 0, &n, err, sizeof err);
+        uint32_t var = 0; int set0 = 0, sb = 0, ifc = 0;
+        for (size_t i = 5; o && i < n; i += o[i] >> 16) if ((o[i] & 0xffff) == 71 && o[i + 2] == 33 && o[i + 3] == VKA_MEMU_OCC_BINDING) var = o[i + 1];
+        for (size_t i = 5; o && var && i < n; i += o[i] >> 16) {
+            uint32_t op = o[i] & 0xffff, len = o[i] >> 16;
+            if (op == 71 && o[i + 1] == var && o[i + 2] == 34 && o[i + 3] == 0) set0 = 1;
+            if (op == 59 && o[i + 2] == var && o[i + 3] == 12) sb = 1;
+            if (op == 15) for (uint32_t k = 3 + (uint32_t)strlen((const char *)(o + i + 3)) / 4 + 1; k < len; k++) ifc |= o[i + k] == var;
+        }
+        CHECK(var && set0 && sb && ifc, "converted task module: its set 0 binding %d storage buffer kept, in the interface (var %u set %d storage %d interface %d)", VKA_MEMU_OCC_BINDING, var, set0, sb, ifc);
+        free(o);
+    }
     {   // the converted triangle mesh stores every word of its outputs into the arena: 4 (position) + 1 (z again) + 4 (location 0) + 1 (location 2's component) + 3 (indices)
         size_t n; uint32_t *o = vka_memu_cs(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, 0, &n, err, sizeof err);
         CHECK(o && count_op(o, n, 62) >= 13, "13 word stores into the arena at least (%d stores)", o ? count_op(o, n, 62) : -1);
