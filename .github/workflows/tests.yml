@@ -105,7 +105,7 @@ jobs:
   tool-tests:
     name: Tool tests
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 30   # the test files take 11 to 16 minutes on these runners (2026-12-01: 650 s, 734 s, ~950 s); 15 cut a slow runner off before the end
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
