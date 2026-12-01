@@ -183,7 +183,8 @@ building and maintaining Asterwake. Report problems and send pull requests on
 ## Licence and credits
 
 The Android app is **GPL-3.0-or-later** as a whole; the full notices are in [android/NOTICE.md](../android/NOTICE.md) and
-[dm/third_party](../dm/third_party/README.md). nxnative's own files keep their MIT licence ([LICENSE](../LICENSE)), and other
+[dm/third_party](../dm/third_party/README.md), and the GPL text in [LICENSE](../LICENSE). nxnative's own files keep their MIT
+licence ([LICENSE-MIT](../LICENSE-MIT)), and other
 third-party code keeps its own. Each release's source is tagged with its version.
 
 **Built on** [nxnative](https://github.com/seedds/nxnative) by seedds (MIT), through
