@@ -3,14 +3,17 @@
 // per-primitive input) converted (the task / mesh module to GLCompute, the vertex shader of each mesh layout, the pixel shader made flat), checked by structure and,
 // when spirv-val is on the PATH, by validation (--target-env vulkan1.3). DM_VK_MEMU_LIB=<dmsh_vk.lib> converts and validates every task and mesh module of a real
 // library and every pixel shader of per-primitive inputs, as the replay makes them (the specialization constants folded first, GL depth 0 and 1); with DM_VK_MEMU_OUT=<folder>
-// each module (GL depth 0) is written there as <key>.in.spv (folded) and <key>.cs.spv / .vs.spv / .flat.spv, for a look with spirv-dis or an interpreter
+// each module (GL depth 0) is written there as <key>.in.spv (folded) and <key>.cs.spv / .vs.spv / .flat.spv, for a look with spirv-dis or an interpreter.
+// DM_VK_MEMU_MODS=<folder> takes such a folder's ms_ / ts_ <key>.in.spv instead and checks the guest loads moved down to their first use (vka_memu_sink.h) on each
 #include "../../gfx/vk_android/vka_memu_spv.h"
 #include "../../gfx/vk_android/vka_memu_abi.h"
 #include "../../gfx/vk_android/vka_memu_order.h"
 #include "../../gfx/vk_android/vka_memu_size.h"
+#include "../../gfx/vk_android/vka_memu_sink.h"
 #include "../../gfx/vk_android/vka_spvpatch.h"
 #include "../../gfx/vk_android/vka_shlib.h"
 #include "memu/memu_fixtures.h"
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -171,11 +174,120 @@ static void t_feeds(void) {
     CHECK(vka_memu_fs_input_locs(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &in) && in == 0, "a mesh module has no user inputs");
 }
 
+// b is a within-block reordering of a (vka_memu_sink): the words before the first function the same, every OpFunction, parameter, OpLabel and OpFunctionEnd at the
+// same place, and between two of them the same instructions (as a multiset) ending with the same one
+static int ins_cmp(const void *x, const void *y) {
+    const uint32_t *a = *(const uint32_t *const *)x, *b = *(const uint32_t *const *)y;
+    return (a[0] >> 16) != (b[0] >> 16) ? (a[0] >> 16) < (b[0] >> 16) ? -1 : 1 : memcmp(a, b, (a[0] >> 16) * 4);
+}
+static int edge_op(uint32_t op) { return op == 54 || op == 55 || op == 56 || op == 248; }
+static size_t segment(const uint32_t *w, size_t n, size_t i, const uint32_t **p, size_t *np) {   // the instructions from i to the next edge: → where it is
+    for (*np = 0; i < n && (w[i] >> 16) && !edge_op(w[i] & 0xffff); i += w[i] >> 16) p[(*np)++] = w + i;
+    return i;
+}
+static int reorder_only(const uint32_t *a, const uint32_t *b, size_t n) {
+    size_t i = 5, na, nb; int ok = 1;
+    while (i < n && (a[i] >> 16) && (a[i] & 0xffff) != 54) i += a[i] >> 16;
+    const uint32_t **pa = malloc(n * sizeof *pa), **pb = malloc(n * sizeof *pb);
+    if (!pa || !pb || memcmp(a, b, i * 4)) ok = 0;
+    while (ok && i < n) {
+        if (!(a[i] >> 16) || !edge_op(a[i] & 0xffff) || memcmp(a + i, b + i, (a[i] >> 16) * 4)) { ok = 0; break; }
+        i += a[i] >> 16;
+        size_t ea = segment(a, n, i, pa, &na), eb = segment(b, n, i, pb, &nb);
+        if (ea != eb || na != nb || (na && ins_cmp(&pa[na - 1], &pb[nb - 1]))) { ok = 0; break; }
+        qsort(pa, na, sizeof *pa, ins_cmp); qsort(pb, nb, sizeof *pb, ins_cmp);
+        for (size_t k = 0; k < na && ok; k++) ok = !ins_cmp(&pa[k], &pb[k]);
+        i = ea;
+    }
+    free(pa); free(pb);
+    return ok;
+}
+// The offsets of the instructions of the first block of function fn (0 the first), up to the next label
+static int first_block(const uint32_t *w, size_t n, int fn, size_t *at, int max) {
+    int f = -1, k = 0;
+    for (size_t i = 5; i < n && (w[i] >> 16); i += w[i] >> 16) {
+        uint32_t op = w[i] & 0xffff;
+        f += op == 54;
+        if (f == fn && op == 248 && k) break;
+        if (f == fn && (op == 248 || k) && k < max) at[k++] = i;
+    }
+    return k;
+}
+
+// Guest loads moved down to their first use (vka_memu_sink.h), on the hand-written sink.spvasm: its body's first block calls the lookup helper four times (units A to D)
+static void t_sink(void) {
+    const uint32_t *w = MEMU_SINK; size_t n = sizeof MEMU_SINK / 4; vka_memu_sink_stats st;
+    uint32_t *o = vka_memu_sink(w, n, &st);
+    CHECK(o && st.helpers == 1 && st.units == 4 && st.moved == 4, "sink fixture: 1 helper, 4 units, all 4 moved (%d, %d, %d; %s)", st.helpers, st.units, st.moved, st.refused ? st.refused : "-");
+    if (!o) return;
+    CHECK(reorder_only(w, o, n), "sink fixture: reordered inside blocks only, the same words");
+    // the body's first block, as the input's instruction indexes (sink.spvasm: 5 ra, 8 rb, 14 ub, 15 ua, 16 rc, 19 t2, 20 the barrier, 22 rd, 25 t3, 26 the branch):
+    // B goes past the workgroup store to just before ub, A past B to just before ua, C stops at the barrier, D at the block's end
+    static const int want[27] = {0, 1, 2, 3, 4, 11, 12, 13, 8, 9, 10, 14, 5, 6, 7, 15, 19, 16, 17, 18, 20, 21, 25, 22, 23, 24, 26};
+    size_t ia[32], io[32]; int got[27] = {0}, na = first_block(w, n, 1, ia, 32), no = first_block(o, n, 1, io, 32), same = na == 27 && no == 27;
+    for (int k = 0; same && k < 27; k++) { got[k] = -1; for (int j = 0; j < 27; j++) if ((w[ia[j]] >> 16) == (o[io[k]] >> 16) && !memcmp(w + ia[j], o + io[k], (w[ia[j]] >> 16) * 4)) got[k] = j; }
+    char s[200] = ""; for (int k = 0; k < no && k < 27; k++) snprintf(s + strlen(s), sizeof s - strlen(s), " %d", got[k]);
+    CHECK(same && !memcmp(got, want, sizeof want), "sink fixture: each unit just before its first use, none past the barrier or the block's end (order%s)", s);
+    free(o);
+    // the read of A's return slot no longer right after its call (t, the instruction after B, put between them): a helper's Private word read outside a unit, so
+    // nothing moves
+    uint32_t *m = malloc(n * 4); if (!m || na != 27) { free(m); return; }
+    memcpy(m, w, n * 4);
+    size_t p = ia[5], lt = w[ia[11]] >> 16, la = w[ia[5]] >> 16;
+    memcpy(m + p, w + ia[5], la * 4); memcpy(m + p + la, w + ia[11], lt * 4); memcpy(m + p + la + lt, w + ia[6], (ia[11] - ia[6]) * 4);
+    o = vka_memu_sink(m, n, &st);
+    CHECK(!o && st.refused && !st.moved, "sink fixture with a slot read apart from its call: refused (%s)", st.refused ? st.refused : "not refused");
+    free(o); free(m);
+}
+
+// DM_VK_MEMU_MODS=<folder>: every ms_ / ts_ <key>.in.spv there (DM_VK_MEMU_OUT's folded modules, what vka_memu_cs receives): the pass only reorders inside blocks,
+// the module converts with it on and off (DM_VK_MEMU_SINK), the same words when no unit moved, and where one did the converted module is valid whenever the one without
+// the pass is. With DM_VK_MEMU_OUT each moved module is written there as <key>.sunk.spv
+static uint32_t *read_spv(const char *path, size_t *n) {
+    FILE *f = fopen(path, "rb"); if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    uint32_t *w = sz > 20 && !(sz & 3) ? malloc((size_t)sz) : NULL;
+    if (w && fread(w, 1, (size_t)sz, f) != (size_t)sz) { free(w); w = NULL; }
+    fclose(f); *n = (size_t)sz / 4;
+    return w;
+}
+static void t_sink_mods(const char *dir) {
+    DIR *d = opendir(dir); CHECK(d, "%s: no such folder", dir); if (!d) return;
+    int nmod = 0, nhelp = 0, nunits = 0, nmovmod = 0, nmoved = 0, nrefused = 0, nval = 0, bad = 0; char err[256];
+    for (struct dirent *e; (e = readdir(d));) {
+        size_t len = strlen(e->d_name), n, on, offn;
+        if (len < 8 || (strncmp(e->d_name, "ms_", 3) && strncmp(e->d_name, "ts_", 3)) || strcmp(e->d_name + len - 7, ".in.spv")) continue;
+        char path[1024], tag[256]; snprintf(path, sizeof path, "%s/%s", dir, e->d_name); snprintf(tag, sizeof tag, "%.*s", (int)(len - 7), e->d_name);
+        uint32_t *w = read_spv(path, &n); if (!w) { bad++; printf("  %s: unreadable\n", tag); continue; }
+        vka_memu_sink_stats st; uint32_t *s = vka_memu_sink(w, n, &st);
+        nmod++; nhelp += st.helpers > 0; nunits += st.units; nmovmod += st.moved > 0; nmoved += st.moved;
+        if (st.refused && st.units) { nrefused++; printf("  %s: %d units, refused: %s\n", tag, st.units, st.refused); }
+        if (s && !reorder_only(w, s, n)) { bad++; printf("  %s: not a reordering inside blocks\n", tag); }
+        setenv("DM_VK_MEMU_SINK", "0", 1); uint32_t *off = vka_memu_cs(w, n, 0, &offn, err, sizeof err);
+        setenv("DM_VK_MEMU_SINK", "1", 1); uint32_t *cs = vka_memu_cs(w, n, 0, &on, err, sizeof err);
+        if (!off || !cs) { bad++; printf("  %s: converted %s / %s (%s)\n", tag, off ? "off" : "-", cs ? "on" : "-", err); }
+        else if (!s && (on != offn || memcmp(cs, off, on * 4))) { bad++; printf("  %s: nothing moved, yet the converted words differ\n", tag); }
+        else if (s) {
+            char t2[300]; snprintf(t2, sizeof t2, "%s_off", tag);
+            int vo = validate(off, offn, t2), vn = validate(cs, on, tag); nval += vo && vn;
+            if (vo && !vn) { bad++; printf("  %s: valid without the pass, not with it\n", tag); }
+            if (!vo) printf("  %s: not valid without the pass either\n", tag);
+            dump(tag, "sunk", s, n);
+        }
+        free(off); free(cs); free(s); free(w);
+    }
+    closedir(d); unsetenv("DM_VK_MEMU_SINK");
+    printf("t_android_memu: %s: %d task and mesh modules, %d with lookup helpers, %d helper calls; %d units moved in %d modules (%d validated with and without), %d refused, %d failed\n",
+           dir, nmod, nhelp, nunits, nmoved, nmovmod, nval, nrefused, bad);
+    CHECK(nmod && !bad, "every module of %s reordered inside blocks, converted with and without the pass, and valid with it where valid without", dir);
+}
+
 int main(void) {
     g_val = system("spirv-val --version >/dev/null 2>&1") == 0;
     t_order();
     t_size();
     t_feeds();
+    t_sink();
     char err[256]; vka_memu_layout L; size_t on;
     if (vka_memu_layout_of(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_tri");
     if (vka_memu_layout_of(MEMU_MESH_PTS, sizeof MEMU_MESH_PTS / 4, &L, err, sizeof err)) t_vaddr(&L, "mesh_pts");
@@ -269,6 +381,8 @@ int main(void) {
         CHECK(!bad, "every module of the library converts and validates");
         vka_shlib_close(&S);
     }
+    const char *md = getenv("DM_VK_MEMU_MODS");   // (after DM_VK_MEMU_LIB, which also reads DM_VK_MEMU_OUT)
+    if (md) t_sink_mods(md);
     printf("t_android_memu: %s%s\n", g_fail ? "FAILED" : "ok", g_val ? "" : " (no spirv-val: structure only)");
     return g_fail ? 1 : 0;
 }
