@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * **bold** / __bold__, *italic* / _italic_, `code`, links [text](url) (their text), backslash escapes; HTML comments and rules (---) are left out.
  * <p>
  * Images, Markdown ![alt](https://...) and the HTML &lt;img src="https://..." alt="..."&gt; some bodies use, become IMAGE blocks (url, alt in text) placed after the
- * block that held them, so a picture shows below its surrounding text. Only https URLs are kept; a relative or other link is dropped. Whether a host may be
+ * block that held them, so a picture shows below its surrounding text. Other HTML tags (a centring &lt;p&gt;, &lt;div&gt;, &lt;b&gt;) are dropped and their text kept. Only https URLs are kept; a relative or other link is dropped. Whether a host may be
  * fetched is not decided here (UpdateCheck.allowedImage, ReleaseImages).
  */
 final class ReleaseNotes {
@@ -42,6 +42,8 @@ final class ReleaseNotes {
     private static final Pattern BULLET = Pattern.compile("(\\s*)[-*+]\\s+(.*)");
     private static final Pattern NUMBER = Pattern.compile("(\\s*)(\\d{1,9})([.)])\\s+(.*)");
     private static final Pattern IMG_TAG = Pattern.compile("(?is)<img\\b[^>]*>");
+    private static final Pattern BR_TAG = Pattern.compile("(?i)<br\\s*/?>");
+    private static final Pattern HTML_TAG = Pattern.compile("</?[A-Za-z][A-Za-z0-9-]*(?:\\s[^<>]*)?/?>");   // <https://...> autolinks do not match
     private static final Pattern RULE = Pattern.compile("\\s*([-*_])(\\s*\\1){2,}\\s*");
 
     static List<Block> parse(String md) {
@@ -49,7 +51,7 @@ final class ReleaseNotes {
         if (md == null) return out;
         String s = md.length() > MAX ? md.substring(0, MAX) : md;
         s = s.replace("\r\n", "\n").replace('\r', '\n').replaceAll("(?s)<!--.*?(-->|$)", "");
-        s = htmlImages(s);
+        s = htmlTags(htmlImages(s));
         Kind kind = null; int level = 0; String label = null; StringBuilder text = null;
         for (String line : s.split("\n", -1)) {
             Matcher m;
@@ -85,6 +87,13 @@ final class ReleaseNotes {
         }
         m.appendTail(b);
         return b.toString();
+    }
+
+    /** Other HTML tags (<p align="center">, <div>, <b>, <br> as a space) dropped and their text kept, outside `code` spans */
+    private static String htmlTags(String s) {
+        String[] parts = s.split("`", -1);   // even parts are outside code spans (ponytail: ``double`` spans count as outside)
+        for (int i = 0; i < parts.length; i += 2) parts[i] = HTML_TAG.matcher(BR_TAG.matcher(parts[i]).replaceAll(" ")).replaceAll("");
+        return String.join("`", parts);
     }
 
     private static String attr(String tag, String name) {
