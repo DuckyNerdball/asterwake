@@ -446,6 +446,39 @@ public final class BuildConfig {
                 if kind == 'game':
                     subprocess.run(java + ['metadata', str(output), str(tree / 'control/icon_AmericanEnglish.dat')], check=True)
 
+    @unittest.skipUnless(shutil.which('openssl'), 'no OpenSSL for independent ciphertext fixtures')
+    def test_decrypt_sections_out_of_disk_order(self):
+        self.compile_launcher()
+        fixture = Fixture()
+        keys = self.write('synthetic.keys', fixture.keys().encode())
+        java = ['java', '-cp', str(self.dir / 'classes'), 'dev.nxnative.android.NspJvmTest']
+
+        def encode(blob):
+            if blob[0x205] == 0:  # Program: leave ExeFS in slot 0 and RomFS in slot 1.
+                start, middle = struct.unpack_from('<II', blob, 0x240)
+                end, = struct.unpack_from('<I', blob, 0x254)
+                new_middle = start + end - middle
+                reordered = bytearray(blob[:start * 512] + blob[middle * 512:end * 512] + blob[start * 512:middle * 512])
+                struct.pack_into('<II', reordered, 0x240, new_middle - int(overlap), end)
+                struct.pack_into('<II', reordered, 0x250, start, new_middle)
+                blob = reordered
+            return fixture.encrypt(blob)
+
+        for overlap in (False, True):
+            with self.subTest(overlap=overlap):
+                source = self.write('reordered.nsp', build('game', TID, 0, GAME0, encode=encode))
+                output = self.dir / ('overlap.nup' if overlap else 'reordered.nup')
+                result = subprocess.run(java + ['decrypt', str(source), str(keys), str(output), 'run'], capture_output=True, text=True)
+                if overlap:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('overlapping NCA sections', result.stderr)
+                    self.assertFalse(output.exists())
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    package = nup.open_nup(output)
+                    self.assertEqual(package.read(package.node('base/exefs/main')), b'NSO0' + bytes(60))
+                    self.assertEqual(package.read(package.node('base/romfs/a.bin')), GAME0['a.bin'])
+
     def test_packages(self):
         self.compile_launcher()
         out = self.dir / 'dump'
