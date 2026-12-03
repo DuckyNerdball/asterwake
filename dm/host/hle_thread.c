@@ -776,7 +776,7 @@ int svc_thread_stall_dump(void) {
     struct row *rows = calloc(n, sizeof *rows);
     if (rows) {
         size_t i = 0;
-        for (thr_t *t = g_all; t; t = t->all) {
+        for (thr_t *t = g_all; t && i < n; t = t->all) {   // (G keeps the list as counted; the bound states it)
             struct row *r = &rows[i++];
             r->id = t->id; r->handle = t->handle;
             r->state = t->exited ? "exited" : !t->entered ? "not entered" : t->wkind ? g_wkname[t->wkind] :

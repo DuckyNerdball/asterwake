@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 OOZ = Path(__file__).resolve().parents[2] / 'third_party/ooz'
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'gfx/tools'))   # shader_split, for the desktop host command
 LOAD = 'import ctypes, sys; sys.exit(ctypes.CDLL(sys.argv[1]).unoodle_main())'
 
 

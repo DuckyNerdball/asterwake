@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # the sibling test fixtures, also when run as a path from the repository root
 from test_split_shared import archive, packed, pak_file, pixel, shader_table, split, split_android
 from test_unoodle import build, LOAD
 

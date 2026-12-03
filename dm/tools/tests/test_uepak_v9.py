@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'gfx/tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # the sibling test fixtures, also when run as a path from the repository root
 import uepak
 
 MAGIC, BLOCK = 0x5A6F12E1, 0x10000

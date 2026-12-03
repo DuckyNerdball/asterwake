@@ -3,11 +3,13 @@ import contextlib
 import io
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import zlib
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # the sibling test fixtures, also when run as a path from the repository root
 from test_split_shared import pixel, split
 from test_uepak_v7 import fstr
 import uepak
