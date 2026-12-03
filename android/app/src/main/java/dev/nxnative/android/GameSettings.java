@@ -406,7 +406,7 @@ final class GameSettings {
 
         // ---- Picture ----
         List<ResPresets.Preset> rps = ResPresets.presets(prof);
-        boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced or Dynamic resolution (the Upscaler is there for every game)
+        boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced, and Dynamic resolution only where the profile recommends it (the Upscaler is there for every game)
         if (!rps.isEmpty()) {   // a profile with res_preset rows: one Resolution (window and 3D scene together, ResPresets); Advanced shows the two settings apart
             String rc = Prefs.resolutionChoice(a, id);
             picture.add(track(recRows, Recommend.RES_PRESET, prepared(new Ui.Setting(a, "🖼️", Tx.s(R.string.common_resolution), v -> presets(a, g, again)), presetValue(a, g, rps, rc, simple)).note(ResPresets.NOTE).chevron(a)));
@@ -446,7 +446,10 @@ final class GameSettings {
         // ---- Speed ----
         {   // a game the host found no limiter for (Prefs.ownRateCaps) gets the host's own frame limit, experimental, as a present-only limit
             Ui.Setting cap = speed.add(track(recRows, Recommend.FPS_CAP, new Ui.Setting(a, "⏱️", Tx.s(R.string.common_frame_rate_cap), v -> cap(a, g, again)).value(capLabel(a, id)).chevron(a)));
-            if (Prefs.limited(id) && Prefs.presentOnly(id) || Prefs.ownRateCaps(a, id)) { cap.badge(Tx.s(R.string.game_experimental)); speed.info += " " + Prefs.PRESENT_ONLY_NOTE(); }   // fps_limit_present: the limit paces the presents only
+            if (Prefs.limited(id) && Prefs.presentOnly(id) || Prefs.ownRateCaps(a, id)) {
+                if (Prefs.rec(a, id, Recommend.FPS_CAP) == null) cap.badge(Tx.s(R.string.game_experimental));
+                speed.info += " " + Prefs.PRESENT_ONLY_NOTE();
+            }
         }
         if (Prefs.hasFpsLocker(id))
             speed.add(new Ui.Setting(a, "⏱️", Tx.s(R.string.game_fps_locker), null)
@@ -461,7 +464,7 @@ final class GameSettings {
             full.says(Tx.s(R.string.game_normal_speed_when_the_frame), Tx.s(R.string.game_slows_down_with_the_frame));
             speed.add(full);
         }
-        if (Prefs.drsGame(id) && !simple)   // the host's dynamic resolution slider: testers only for a game with Resolution presets (Quality is the game's own dynamic resolution)
+        if (Prefs.drsGame(id) && (!simple || Prefs.rec(a, id, Recommend.DRS) != null))   // the host's dynamic resolution slider: testers only for a game with Resolution presets (Quality is the game's own dynamic resolution), unless the profile recommends a value on this phone
             speed.add(track(recRows, Recommend.DRS, new Ui.Setting(a, "📏", Tx.s(R.string.common_dynamic_resolution), v -> drs(a, g, again)).value(drsValue(Prefs.drs(a, id))).chevron(a)));
         // The ADPF reports against the game's shortest period with any GPU clock floor (DM_VK_ADPF_SPAN_ANY): fixes a game stuck at a low frame rate after a menu on a phone whose
         // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat), so off unless the player turns it on
@@ -482,7 +485,8 @@ final class GameSettings {
         }
         if (Prefs.skipLayersGame(id)) {   // a game whose profile names layers the picture covers anyway (game.tsv skip_layers)
             Ui.Setting hid = new Ui.Setting(a, "🚀", Tx.s(R.string.game_hidden_layers_off), null).toggle(a, Prefs.skipLayers(a, id), (b, on) -> { Prefs.skipLayers(a, id, on); refresh[0].run(); });
-            hid.badge(Tx.s(R.string.game_experimental)).says(Tx.s(R.string.game_skips_layers_drawn_over_later), Tx.s(R.string.game_draws_every_layer));
+            if (Prefs.rec(a, id, Recommend.SKIP_LAYERS) == null) hid.badge(Tx.s(R.string.game_experimental));
+            hid.says(Tx.s(R.string.game_skips_layers_drawn_over_later), Tx.s(R.string.game_draws_every_layer));
             options.add(track(recRows, Recommend.SKIP_LAYERS, hid));
         }
         if (prof != null && !prof.options.isEmpty()) {

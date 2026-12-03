@@ -1225,6 +1225,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" 你的傾印中的著色器與此應用程式對該遊戲版本所期望的不一致。如果你已重新傾印遊戲，請點按“重試”。"</string>
     <string name="prepare_some_shaders_could_not_be">" 部分著色器無法轉換，因此沒有生成著色器庫。“仍然嘗試”會在沒有它們的情況下生成（這些部分可能不顯示）。"</string>
     <string name="prepare_the_storage_is_full_free">" 儲存空間已滿。請釋放一些空間，然後點按“重試”。"</string>
+    <string name="prepare_your_game_file_is_damaged">" 遊戲檔案已損毀：有一部分遺失，很可能是複製沒有完成。請重新複製到此裝置並點按“重試”，或點按“仍然嘗試”在沒有損毀部分的情況下準備（遊戲在需要這些部分的地方可能會當機）。"</string>
+    <string name="prepare_some_files_of_your_game">" 遊戲的部分檔案無法讀取。“仍然嘗試”會在沒有其著色器的情況下準備（這些部分可能無法顯示）。"</string>
+    <string name="prepare_the_game_s_decoder_stopped">" 遊戲自帶的解碼器在遊戲的某一部分停止了。請點按“重試”，或點按“仍然嘗試”在沒有該部分的情況下準備（該部分可能無法顯示）。"</string>
     <string name="prepare_the_phone_ran_out_of">" 手機記憶體不足。請關閉其他應用程式，然後點按“重試”。"</string>
     <string name="prepare_and_the_game_may_not">遊戲可能無法啟動或會當機。針對此情況的錯誤報告無法修復。你的傾印和存檔不會被更改。</string>
     <string name="prepare_it_has_not_been_tested">尚未以這種方式測試。你的傾印和存檔不會被更改。</string>

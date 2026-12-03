@@ -1310,6 +1310,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Your dump's shaders are not the ones this app expects for this game version. If you dumped the game again, tap Retry."</string>
     <string name="prepare_some_shaders_could_not_be">" Some shaders could not be translated, so no shader library was made. Try anyway makes it without them (those parts may not show)."</string>
     <string name="prepare_the_storage_is_full_free">" The storage is full. Free some space, then tap Retry."</string>
+    <string name="prepare_your_game_file_is_damaged">" Your game file is damaged: part of it is missing, most likely from a copy that did not finish. Copy it to this device again and tap Retry, or Try anyway to prepare without the damaged parts (the game may crash where it needs them)."</string>
+    <string name="prepare_some_files_of_your_game">" Some files of your game could not be read. Try anyway prepares without their shaders (those parts may not show)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" The game's own decoder stopped on part of your game. Tap Retry, or Try anyway to prepare without that part (it may not show)."</string>
     <string name="prepare_the_phone_ran_out_of">" The phone ran out of memory. Close other apps, then tap Retry."</string>
     <string name="prepare_and_the_game_may_not">and the game may not start or may crash. Bug reports for it can\'t be fixed. Your dump and saves are not changed.</string>
     <string name="prepare_it_has_not_been_tested">It has not been tested this way. Your dump and saves are not changed.</string>

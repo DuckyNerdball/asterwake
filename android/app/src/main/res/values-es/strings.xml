@@ -1243,6 +1243,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Los shaders de tu volcado no son los que esta app espera para esta versión del juego. Si volviste a volcar el juego, toca Reintentar."</string>
     <string name="prepare_some_shaders_could_not_be">" No se pudieron traducir algunos shaders, así que no se creó biblioteca de shaders. Probar de todos modos la crea sin ellos (esas partes pueden no verse)."</string>
     <string name="prepare_the_storage_is_full_free">" El almacenamiento está lleno. Libera espacio y toca Reintentar."</string>
+    <string name="prepare_your_game_file_is_damaged">" El archivo del juego está dañado: le falta una parte, probablemente por una copia que no terminó. Cópialo de nuevo a este dispositivo y toca Reintentar, o toca Probar de todos modos para prepararlo sin las partes dañadas (el juego puede cerrarse donde las necesite)."</string>
+    <string name="prepare_some_files_of_your_game">" No se pudieron leer algunos archivos del juego. Probar de todos modos lo prepara sin sus sombreadores (esas partes pueden no verse)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" El descompresor propio del juego se detuvo en una parte del juego. Toca Reintentar, o Probar de todos modos para prepararlo sin esa parte (puede no verse)."</string>
     <string name="prepare_the_phone_ran_out_of">" El móvil se quedó sin memoria. Cierra otras apps y toca Reintentar."</string>
     <string name="prepare_and_the_game_may_not">y puede que el juego no inicie o se bloquee. No se pueden arreglar los informes de errores sobre él. Tu volcado y tus partidas no se modifican.</string>
     <string name="prepare_it_has_not_been_tested">No se ha probado así. Tu volcado y tus partidas no se modifican.</string>

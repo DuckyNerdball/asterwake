@@ -1044,6 +1044,23 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 
 - **Found on:** [Xenoblade Chronicles 3](../../dm/games/010074F013262000/README.md#files-and-shaders): effect vertex and geometry programs use interleaved outputs, including eleven outputs in a 172-byte stream, and draw from saved feedback counts.
 
+### Indexed transform feedback on Android
+
+- **Symptom:** (Android) characters or skinned models are black with the correct shape and their emissive parts still draw. The log says `transform feedback capture unavailable … (an indexed draw …)`.
+- **Cause:** an indexed rasterizer-discard draw skins vertices for a later draw. Skipping it leaves the feedback streams at their previous contents. A vertex index can occur several times and each occurrence needs its own output record.
+- **Fix:** the indexed draw and a compute gather share a fence-retired snapshot of the indices. The vertex shader writes one scratch slot per vertex and instance with its original vertex inputs. The gather copies complete point, line or triangle primitives in index order, bounded by the remaining space in every stream. A suppressed draw leaves the streams and live control words alone. `DM_VK_TF_INDEXED=0` skips indexed captures after restart.
+- **Check:** `transform feedback: first indexed capture recorded` marks the first recorded gather. An unreadable index buffer, a pending GPU write to its range, an index above the device limit, or a reservation over 64 MiB gives a reason in the capture skip line. `make -C dm/host/tests t_android_tf_index` checks the index and capacity arithmetic.
+- **Found on:** Metroid Prime 4: Beyond (Switch 2 Edition, `010019A01E2F2000`). The AYN Thor log reports the skip for vertex shader `cd4abc9c9702362d`. The soldiers and arm cannon still need a visual check with indexed capture enabled.
+
+### Geometry transform feedback on Android
+
+- **Symptom:** (Android) skinned or culled models are black with the correct shape. The capture skip line says `geometry shader … bound (flags …, not a passthrough)`.
+- **Cause:** the geometry shader owns the feedback layout and can return before emitting anything. A following draw reads its compacted vertex streams and saved count. Skipping the producer leaves both at their previous values.
+- **Fix:** the capture module reads the geometry outputs at each stream-zero emit. One execution claims each input primitive and writes its raw records, strip positions and count to fence-retired scratch. After the pass, one compute workgroup per stream scans input primitives in order, expands point, line and triangle strips with their winding, and appends complete primitives up to the smallest remaining stream capacity. Byte offsets and indirect vertex count stay in the queue control block across pause and resume. A suppressed draw leaves that block alone.
+- **Limits:** direct, single-instance point, line and triangle lists, line and triangle strips and triangle fans. Indexed lists support restart. Indexed input strips and fans with restart, tessellation, multiple geometry invocations, additional output streams, layer or viewport routing, subgroup operations, guest memory writes and unreadable layouts are skipped with a reason. Scratch is limited to 64 MiB and the device storage-buffer range.
+- **Check:** `transform feedback: first geometry capture recorded` marks the first recorded compaction. `DM_VK_TF_GS=0` restores the non-passthrough skip after restart. The arithmetic for strip assembly and truncation runs in `make -C dm/host/tests t_android_tf_index`.
+- **Found on:** Metroid Prime 4: Beyond (`010019A01E2F2000`). Geometry shader `85c94cb923e6b4cf`, fed by vertex shader `cd4abc9c9702362d`, tests triangle facing and frustum planes before its three emits. The soldiers, NPCs and arm cannon need visual confirmation on the Thor with Turnip.
+
 ### Geometry-shader draws encoded a run at a time
 
 - **Symptom:** a scene drawn with a geometry shader per mesh runs at 5 to 15 fps on the Mac, with the submitting thread or the GPU taking most of the frame.
@@ -2003,3 +2020,27 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** Before drawing (at the first draw after a submission or buffer write, splitting an open render pass only if an unprepared draw arrives), `vka_exec.c` (`qdx_before_draw`, `qdx_scan`, `qdx_convert`) dispatches the compute shader in `vka_quad_indirect_spv.h` on each distinct indirect parameter buffer in the look-ahead span (`TRANSFER` -> `COMPUTE` -> `DRAW_INDIRECT` barriers). The shader writes `{min(vertexCount >> 2, maxQuads) * 6, instanceCount, 0, firstVertex, firstInstance}` into a scratch `VkDrawIndexedIndirectCommand`, and `vka_draw.c` binds the shared 6-indices-per-quad buffer (`vka_qdx_ib`, up to `262,144` quads via `QDX_MAX_QUADS` / `vka_qdx_fill_indices`) and calls `vkCmdDrawIndexedIndirect` (`DM_VK_QUAD_IND=0` disables conversion and restores skipping).
 - **Check:** host C11 ASan/UBSan test `t_android_quad_ind` passes (`no spirv-val: structure only` on this host: checks `quad_indirect_spv` header/execution mode, `vka_qdx_fill_indices`, and `vka_qdx_convert_host`). Compiled into the Android host and run through the opening movie, cutscenes, and first 3D forest field of [Hyrule Warriors: Age of Imprisonment](../../dm/games/04003F40232DE000/README.md#found-on-this-game) on a 16 GB AYN Thor (Adreno 740, Turnip 27.0.0-devel) with zero regressions (`[vk] indirect quad draws` did not fire during the opening walk; combat encounters remain untested on AoI), while post-boot non-indexed `nvnCommandBufferDrawArraysIndirect` (`NVN_DRAW_PRIMITIVE_QUADS`) draws were observed in Koei Tecmo's KTGL engine on *Hyrule Warriors: Age of Calamity* (`01002B00111A2000`) and ported forward here.
 - **Found on:** [Hyrule Warriors: Age of Imprisonment](../../dm/games/04003F40232DE000/README.md#found-on-this-game) (Koei Tecmo KTGL engine; non-indexed indirect `QUADS` triggers observed post-boot on *Hyrule Warriors: Age of Calamity*, `01002B00111A2000`).
+
+### Releasing one texture invalidates unrelated descriptors
+
+- **Symptom:** replay CPU time per frame rises in scenes that create and drop many textures; the texture memo misses on views that did not change.
+- **Cause:** removing one texture mapping advances the whole texture memo generation, so every view and sampler lookup in the frame resolves again.
+- **Fix:** general, behind `DM_VK_TEX_SCOPED` (off by default; `vka_tex.c` `map_del`, `vka_smap.h`): a removal expires only the memo bucket of its own serial. A sparse rebase, a minimum-mip change, a pool finalize and image retirement still expire every view, also with the switch off.
+
+### Primitive restart on list draws
+
+- **Symptom:** a validation message about primitive restart on an indexed list draw.
+- **Cause:** primitive restart was enabled from the game's restart state alone; Vulkan allows it only for strip and fan topologies.
+- **Fix:** general (`vka_draw.c` `draw_body`): restart is enabled only for indexed strip and fan draws, adjacency strips included.
+
+### Black bands in generated frames
+
+- **Symptom:** with frame generation on, black bands flash in some presented frames.
+- **Cause:** a generated image could reach the present before its source game frame had finished on the GPU.
+- **Fix:** general, `DM_LSFG_GEN_PREWAIT` (on by default; `vka_present.c` `present_main`, `present_one`): each generated present carries its source frame's timeline fence.
+
+### Pipeline prepare and low memory
+
+- **Symptom:** pipeline prepare is killed under memory pressure, or the same program ends the prepare run after run.
+- **Cause:** prepare started compiles whatever memory was left, and it retried the program that was compiling when the last run ended.
+- **Fix:** general, `DM_VK_PSO_PREP_GUARD` (on by default) and `DM_VK_PSO_PREP_MIN_AVAIL_MB` (1024; `vka_pso.c`, `vka_psoguard.h`): the program that was compiling when a run ended is skipped next time, and prepare and prediction workers start no new compile below the floor.

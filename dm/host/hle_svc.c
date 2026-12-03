@@ -44,7 +44,7 @@ int dm_guest_as_contains(uintptr_t a) { uintptr_t b = (uintptr_t)g_as; return g_
 // Guest RAM the graphics layer may back with GPU memory (dm/gfx/vk_android, placed Vulkan memory at the guest addresses): the regions whose pages are opened and given back here,
 // each page range before it is opened, and the give-back. The replay runs the host's page replacement while it excludes overlapping placements.
 __attribute__((weak)) void dm_gfx_guest_region(void *base, size_t size, const char *name) { (void)base; (void)size; (void)name; }
-__attribute__((weak)) void dm_gfx_guest_open(void *lo, size_t n) { (void)lo; (void)n; }
+__attribute__((weak)) int dm_gfx_guest_open(void *lo, size_t n) { return mprotect(lo, n, PROT_READ | PROT_WRITE); }
 __attribute__((weak)) int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi, int (*replace)(uintptr_t, uintptr_t)) { return replace(lo, hi); }
 static void *alias_windows_thread(void *arg);
 static void *regions_thread(void *arg);
@@ -710,7 +710,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
             pthread_mutex_unlock(&g_map_lock); regs[0] = 0x10801; return 0;
         }
         int rc = 0;
-        if (size > g_heap_cur) { dm_gfx_guest_open(g_heap + g_heap_cur, size - g_heap_cur); rc = mprotect(g_heap + g_heap_cur, size - g_heap_cur, PROT_READ | PROT_WRITE); }
+        if (size > g_heap_cur) rc = dm_gfx_guest_open(g_heap + g_heap_cur, size - g_heap_cur);
         else if (size < g_heap_cur) (void)guest_release((uintptr_t)g_heap + size, (uintptr_t)g_heap + g_heap_cur);
         if (rc) { int err = errno; maps_red("SetHeapSize mprotect", (uintptr_t)g_heap + g_heap_cur, size - g_heap_cur, err); die("SetHeapSize mprotect failed: req=%#zx errno=%d", size, err); }
         if (g_flag.svc) LOG("SetHeapSize %#zx -> base %p mprotect=%d errno=%d", size, g_heap, rc, errno);
@@ -884,8 +884,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
             unsigned history = alias_history_begin(mlo, mhi, commit);
 #endif
             if (commit) {
-                dm_gfx_guest_open((void *)mlo, mhi - mlo);
-                if (mprotect((void *)mlo, mhi - mlo, PROT_READ | PROT_WRITE)) {
+                if (dm_gfx_guest_open((void *)mlo, mhi - mlo)) {
                     int err = errno; maps_red("MapPhysicalMemory mprotect", mlo, mhi - mlo, err);
                     die("SVC %#x mprotect %p+%#zx errno=%d", num, (void *)a, size, err);
                 }

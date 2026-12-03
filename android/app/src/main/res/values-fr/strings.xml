@@ -1243,6 +1243,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Les shaders de votre dump ne sont pas ceux que cette app attend pour cette version du jeu. Si vous avez refait le dump du jeu, touchez Réessayer."</string>
     <string name="prepare_some_shaders_could_not_be">" Certains shaders n'ont pas pu être traduits, aucune bibliothèque de shaders n'a donc été créée. Essayer quand même la crée sans eux (ces parties peuvent ne pas s'afficher)."</string>
     <string name="prepare_the_storage_is_full_free">" Le stockage est plein. Libérez de l'espace, puis touchez Réessayer."</string>
+    <string name="prepare_your_game_file_is_damaged">" Le fichier du jeu est endommagé : une partie manque, sans doute à cause d'une copie inachevée. Copiez-le à nouveau sur cet appareil et touchez Réessayer, ou touchez Essayer quand même pour préparer sans les parties endommagées (le jeu peut planter là où il en a besoin)."</string>
+    <string name="prepare_some_files_of_your_game">" Certains fichiers du jeu n'ont pas pu être lus. Essayer quand même prépare sans leurs shaders (ces parties peuvent ne pas s'afficher)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" Le décodeur du jeu s'est arrêté sur une partie du jeu. Touchez Réessayer, ou Essayer quand même pour préparer sans cette partie (elle peut ne pas s'afficher)."</string>
     <string name="prepare_the_phone_ran_out_of">" Le téléphone a manqué de mémoire. Fermez d'autres apps, puis touchez Réessayer."</string>
     <string name="prepare_and_the_game_may_not">et le jeu peut ne pas démarrer ou planter. Les rapports de bugs à son sujet ne peuvent pas être corrigés. Votre dump et vos sauvegardes de jeu ne sont pas modifiés.</string>
     <string name="prepare_it_has_not_been_tested">Il n\'a pas été testé ainsi. Votre dump et vos sauvegardes de jeu ne sont pas modifiés.</string>

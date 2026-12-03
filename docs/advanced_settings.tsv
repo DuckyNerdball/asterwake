@@ -133,6 +133,7 @@ DM_LANG	advanced	Game	Game language		toggle			game		Game settings > Game languag
 DM_LAUNCHER	internal	Game			text			both						Mac or iOS only	
 DM_LINK_VTICK	internal	Game			text			both						Mac or iOS only	
 DM_LOADHASH	developer	Diagnostics			text			both							
+DM_LOCK_SPIN	developer	Performance			text			both							
 DM_LOG	developer	Diagnostics			text			both							
 DM_LONGFRAME	developer	Diagnostics			text			both							
 DM_LONGFRAME_THREADS	developer	Diagnostics			text			both							
@@ -143,6 +144,7 @@ DM_LSFG_DLL	developer	Diagnostics			text			both
 DM_LSFG_DUMP	developer	Performance			text			both							
 DM_LSFG_FIT	developer	Performance			text			both							
 DM_LSFG_FLOW	developer	Performance			text			both							
+DM_LSFG_GEN_PREWAIT	developer	Performance			text			both							
 DM_LSFG_GPUTIME	developer	Diagnostics			text			both							
 DM_LSFG_MIN_FPS	advanced	Performance	Frame generation floor	generated frames look bad when the game runs slowly (raise it); 0 always generates	number	0..120 fps|0,30,45,60	30 fps	game							
 DM_LSFG_MULT	developer	Performance			text			both							
@@ -159,6 +161,8 @@ DM_MEASURE_LOCK	developer	Diagnostics			text			both
 DM_MEMSTAT	internal	Diagnostics			text			both						Mac or iOS only	
 DM_MEMSTAT_DUMP	developer	Diagnostics			text			both							
 DM_MEM_CAP_GB	internal	Memory			text			both						Mac or iOS only	
+DM_MEM_COOL_BELOW_MB	developer	Memory			text			both							
+DM_MEM_COOL_MB	developer	Memory			text			both							
 DM_MEM_FILEBACK	advanced	Memory	RAM saver		toggle			game		Game settings > RAM saver					
 DM_MEM_FILEBACK_KEEP_MB	developer	Memory			text			both							
 DM_MEM_FILEBACK_KINDS	advanced	Memory	Textures in storage	the game is killed for memory or slows from swapping (keeps texture detail, unlike RAM saver)	choice	On=shader,texture	Shader code only; textures too with RAM saver, or where a game's profile recommends it (Ocarina of Time, Kirby Air Riders on the Adreno 740)	both	Each area load writes the textures it streams to storage.				lmk-kill;killed;out of memory		
@@ -317,6 +321,7 @@ DM_OODLE_ADB_TRACE	developer	Packing			text			both
 DM_OODLE_HOST	internal	Diagnostics			text			both						Mac or iOS only	
 DM_OODLE_JOB	developer	Diagnostics			text			both							
 DM_OODLE_MODULES	internal	Diagnostics			text			both						Mac or iOS only	
+DM_OODLE_OOZ_LIB	developer	Packing			text			both							
 DM_OODLE_SERVE	developer	Game			text			both							
 DM_OODLE_SOCKET	internal	Packing			text			both						set by the launcher during Prepare	
 DM_OOT_DRAW_DISTANCE	friendly	Graphics	Draw distance	the game is slow in a field or town (a shorter distance draws less)	choice	Long (300)=300;Medium (150)=150;Short (80)=80;Very short (40)=40	Full (the game's own)	game	Far scenery is cut off and appears as you walk; fields show a plain horizon.			0400486024DEC000	slow;fps;lag		live
@@ -448,12 +453,14 @@ DM_SPIN_POLL	developer	Performance			text			both
 DM_SPLIT_DUMP	developer	Diagnostics			text			both							
 DM_SPLIT_FILES	developer	Diagnostics			text			both							
 DM_SPLIT_GENERIC	developer	Diagnostics			text			both							
+DM_SPLIT_INCOMPLETE	internal	Packing			text			both						set by the launcher during Prepare	
 DM_SPLIT_LARGE	developer	Diagnostics			text			both							
 DM_SPLIT_NVN	developer	Diagnostics			text			both							
 DM_SPLIT_RESUME	internal	Diagnostics			text			both						Mac or iOS only	
 DM_SPLIT_SELECTED	developer	Packing			text			both							
 DM_SPLIT_SPILL	developer	Diagnostics			text			both							
 DM_SPLIT_TARGETED	developer	Packing			text			both							
+DM_STALL_DUMP	developer	Diagnostics			text			both							
 DM_STEADY_LEGACY	developer	Game			text			both							
 DM_SVC	developer	Diagnostics			text			both							
 DM_SYMCHECK	developer	Diagnostics			text			both							
@@ -635,6 +642,7 @@ DM_VK_IMG_PSI_HOLD	developer	Diagnostics			text			both
 DM_VK_IMG_PSI_SHRINK	developer	Diagnostics			text			both							
 DM_VK_IMG_RESERVE_MB	developer	Memory			text			both							
 DM_VK_IMG_RETYPE	developer	Memory			text			both							
+DM_VK_IMG_SAMP_MEMO	developer	Graphics			text			both							
 DM_VK_IMG_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_IMG_SUPERSEDE	developer	Memory			text			both							
 DM_VK_IMG_UPDATE_MS	developer	Memory			text			both							
@@ -787,6 +795,8 @@ DM_VK_PSO_FAIR_MS	developer	Performance			text			both
 DM_VK_PSO_LIBS_AHEAD	developer	Performance			text			both							
 DM_VK_PSO_LIBS_AHEAD_MB	developer	Performance			text			both							
 DM_VK_PSO_ORDER	developer	Performance			text			both							
+DM_VK_PSO_PREP_GUARD	developer	Memory			text			both							
+DM_VK_PSO_PREP_MIN_AVAIL_MB	developer	Memory			text			both							
 DM_VK_PSO_SLOTS	developer	Performance			text		1 with Turnip, 4 with other drivers	both							
 DM_VK_PUSH_DEDUP	developer	Graphics			text			both							
 DM_VK_PUSH_DELTA	developer	Diagnostics			text			both							
@@ -807,6 +817,7 @@ DM_VK_RD_SPLIT	developer	Graphics			text			both
 DM_VK_RD_TOUCH	developer	Graphics			text			both							
 DM_VK_READTEXELS	developer	Graphics			text			both							
 DM_VK_REMAP_SPV	internal	Diagnostics			text			both						test harness	
+DM_VK_REPLAY_HOT	developer	Performance			text			both							
 DM_VK_REPLAY_NICE	developer	Graphics			text			both							
 DM_VK_RESOLVE_FIT	advanced	Graphics	Fit MSAA resolves	Menus or scenes appear garbled when resolving into a smaller image.	choice	Off=0;On=1	On	both							live
 DM_VK_REUP_LOG	developer	Diagnostics			text			both							
@@ -860,6 +871,7 @@ DM_VK_TEX_PEEK_FROM	developer	Diagnostics			text			both
 DM_VK_TEX_PEEK_LINES	developer	Diagnostics			text			both							
 DM_VK_TEX_RELOAD	developer	Diagnostics			text			both							
 DM_VK_TEX_RETYPE	developer	Graphics			text			both							
+DM_VK_TEX_SCOPED	developer	Graphics			text			both							
 DM_VK_TEX_SOFT	advanced	Memory	Soft textures	the game runs out of memory; large textures lose their finest level and look a little softer	toggle	Off=0;On=1	The game's profile decides	game	Textures look slightly softer. Not measured on every game.				lmk-kill;killed;out of memory		
 DM_VK_TEX_SOFT_LEVELS	advanced	Memory	Soft texture levels	the game still runs out of memory with Soft textures on (more levels save more, textures get softer)	choice	1 level=1;2 levels=2;3 levels=3	1 level	game	Textures look softer with more levels.						
 DM_VK_TEX_SPV	internal	Diagnostics			text			both						test harness	
@@ -871,6 +883,10 @@ DM_VK_TEX_STATS_LINES	developer	Diagnostics			text			both
 DM_VK_TEX_STATS_TABLE	developer	Diagnostics			text			both							
 DM_VK_TEX_TRACK	developer	Diagnostics			text			both							
 DM_VK_TF	developer	Graphics			text			both							
+DM_VK_TF_BARRIER	developer	Graphics			text			both							
+DM_VK_TF_GS	developer	Graphics			text			both							
+DM_VK_TF_INDEXED	developer	Graphics			text			both							
+DM_VK_TINT_FS	developer	Diagnostics			text			both							
 DM_VK_TL_HOST	developer	Graphics			text			both							
 DM_VK_TL_POLL	developer	Diagnostics			text			both							
 DM_VK_TSCAL	developer	Diagnostics			text			both							
@@ -879,9 +895,12 @@ DM_VK_TS_TICK	developer	Graphics			text			both
 DM_VK_TU_UBWC_HINT	developer	Graphics			text			both							
 DM_VK_UBWC	developer	Graphics			text			both							
 DM_VK_UB_DEFER	developer	Graphics			text			both							
+DM_VK_UB_JOIN	developer	Graphics			text			both							
 DM_VK_UB_PEEK	developer	Diagnostics			text			both							
 DM_VK_UB_PEEK_AT	developer	Diagnostics			text			both							
+DM_VK_UB_SHADOWS	developer	Graphics			text			both							
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both							
+DM_VK_UNPLACE_SPARSE	developer	Memory			text			both							
 DM_VK_UPLOAD_BATCH	developer	Graphics			text			both							
 DM_VK_UPLOAD_BATCH_MB	developer	Graphics			text			both							
 DM_VK_UPLOAD_INFLIGHT_MB	developer	Graphics			text			both							

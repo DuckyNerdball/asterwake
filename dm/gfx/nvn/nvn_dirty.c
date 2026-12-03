@@ -58,6 +58,10 @@ static _Atomic int g_live, g_live_peak;   // number of registered pools and peak
 void nvn_dirty_stat(int *live, int *peak, int *cap) { *live = atomic_load(&g_live); *peak = atomic_load(&g_live_peak); *cap = MAX_RANGE; }
 static _Atomic int g_overflow_logged;
 static pthread_mutex_t g_slot_mu = PTHREAD_MUTEX_INITIALIZER;   // Pool creation, retirement and protection serialize descriptor lifetime; the page-fault path does not touch this mutex
+#if defined(__ANDROID__)
+static uintptr_t g_untracked_lo, g_untracked_hi;   // a give-back of an untracked range, under g_slot_mu
+static pthread_cond_t g_untracked_cv = PTHREAD_COND_INITIALIZER;
+#endif
 static _Atomic uint64_t g_mp_calls, g_mp_pages, g_mp_ticks;   // This module's mprotect: call count, pages covered, time spent (mach timebase, safe in the page-fault path too)
 // Failed mprotect calls: counted, with the last one's errno, address, length and protection (nvn_dirty_mp_fail, nvn_dirty_debug). A page's state follows what mprotect did, not
 // what was asked: a protection that failed leaves the page NONE (writable) and GEN_UNPROT, an unprotection that failed leaves it PROT. Until 2026-11-09 a failure was only counted
@@ -264,6 +268,11 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
     pthread_once(&env_once, dirty_env);   // before the range is published (the release store of live), so a fault in it sees the block settings
     atomic_fetch_add(&g_adds_total, 1);
     pthread_mutex_lock(&g_slot_mu);
+    uintptr_t base = (uintptr_t)mem & ~(g_pg - 1), end = ((uintptr_t)mem + size + g_pg - 1) & ~(g_pg - 1);
+#if defined(__ANDROID__)
+    while (g_untracked_hi && base < g_untracked_hi && g_untracked_lo < end)
+        pthread_cond_wait(&g_untracked_cv, &g_slot_mu);
+#endif
     int n = atomic_load(&g_nr);
     int slot = -1;
     for (int i = 0; i < n; i++) if (!live_at(i)) { slot = i; break; }
@@ -282,7 +291,6 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
     atomic_fetch_add(&g_range_epoch, 1);   // odd while the registry changes: find_span's cached selections are dropped
     { int lv = atomic_fetch_add(&g_live, 1) + 1, pk = atomic_load(&g_live_peak); while (lv > pk && !atomic_compare_exchange_weak(&g_live_peak, &pk, lv)) {} }
     range_t *r = rg(slot);
-    uintptr_t base = (uintptr_t)mem & ~(g_pg - 1), end = ((uintptr_t)mem + size + g_pg - 1) & ~(g_pg - 1);
     size_t np = (end - base) >> g_shift;
     _Atomic uint8_t *state = r->state;
     _Atomic uint64_t *gen = r->gen;
@@ -394,6 +402,34 @@ size_t nvn_dirty_block_at_least(size_t bytes) {
 size_t nvn_dirty_block_bytes(void) { uintptr_t m = atomic_load(&g_bmask); return m ? (size_t)m + 1 : 0; }
 void nvn_dirty_hold(const void *addr, size_t len) { pthread_mutex_lock(&g_slot_mu); if (g_pg) prep_write((void *)addr, len); }
 void nvn_dirty_unhold(void) { pthread_mutex_unlock(&g_slot_mu); }
+#if defined(__ANDROID__)
+// Detached segments normally have no live tracked range. Pin that fact for the one give-back
+// worker, allowing unrelated textures to track writes while it copies. For a shared fringe
+// use the same full tracker hold as a placement.
+int nvn_dirty_give_hold(const void *addr, size_t len) {
+    uintptr_t lo = (uintptr_t)addr, hi = lo + len;
+    pthread_mutex_lock(&g_slot_mu);
+    int n = atomic_load(&g_nr);
+    for (int i = 0; i < n; i++) {
+        const range_t *r = rg(i);
+        if (live_at(i) && r->base < hi && lo < r->end) {
+            prep_write((void *)addr, len);
+            return 0;
+        }
+    }
+    g_untracked_lo = lo; g_untracked_hi = hi;
+    pthread_mutex_unlock(&g_slot_mu);
+    return 1;
+}
+void nvn_dirty_give_unhold(int untracked) {
+    if (untracked) {
+        pthread_mutex_lock(&g_slot_mu);
+        g_untracked_hi = 0;
+        pthread_cond_broadcast(&g_untracked_cv);
+    }
+    pthread_mutex_unlock(&g_slot_mu);
+}
+#endif
 void nvn_dirty_release_all(void) {
     pthread_mutex_lock(&g_slot_mu);
     int n = atomic_load(&g_nr);

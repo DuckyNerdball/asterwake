@@ -725,6 +725,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** the profile's `shader_facts_manual.tsv` declares such inputs float (the bits Maxwell would see), which changes only that profile's chain version. The guess is not wrong in general, so overrides are added only for shaders seen failing with float formats. The general replay-side answers are the CPU conversion and the shadow vertex inputs ([CPU conversion of vertex attributes the input type cannot take](rendering.md#cpu-conversion-of-vertex-attributes-the-input-type-cannot-take), [Shadow vertex inputs](rendering.md#shadow-vertex-inputs)).
 - **Found on:** [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md): missing palm tree and flowers (the pipeline `147c829e79fb322f` + `0ebba5ff6a44aa52`, `shadowmap_pbr.bfsha` variant 641, vertex inputs 1–5): the foliage's shadow-map and depth pre-pass draws; the main pass shades with depth test EQUAL, so without the pre-pass the plants never appeared. Four outdoor shaders with the same loop (`03c43da3e3f46da8`, `079700f3577e311f`, `15c02683a10f8e9d`, `2344874045b1e758`) failed the same way on the iPhone in Mabe Village (Half2, RG8 / RG16 normalized) and are listed too. 1,437 of the game's vertex shaders have integer-typed inputs, many of them bone indices the shader multiplies as integers.
 
+### Indexed vertex input arrays lose attribute bindings
+
+- **Symptom:** refractive glass takes on a blue wash that spreads into the scene over successive frames. The blue channel can reach infinity before bloom.
+- **Cause:** Vulkan shader library reflection recorded only the base location for a vertex input array. The window's opaque pass missed the attributes used for instance transforms. Refraction then sampled stale scene color and fed it back into the following frames.
+- **Fix:** expand a vertex input array into one binding location per element when writing the shader library metadata. The SPIR-V instructions stay the same.
+- **Found on:** Metroid Prime 4: Beyond, Facility windows on Android.
+
 ### Depth mode near = 0 needs the per-mode entry points
 
 - **Symptom:** outdoors the whole screen blurred (depth of field out of focus everywhere).
@@ -1938,3 +1945,27 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** general (`vka_shader.c`, `hle_nvn.c`, `shader_layer.py`, `LayerWatch`, `LayerService`). `DM_VK_LAYER` (default on): the host copies each stage's control section at `nvnProgramSetShaders` (+1.3 KB a program) and, for a program with a missing shader, writes the stages as requests under `$DM_TEMP/shader_layer/req/`; the packer's process builds them with the same chain into a layer library the host maps when it appears and resolves the skipped programs again. The prepared library is never changed and its entries win; no chain version, profile input or player cache changes, so old libraries stay usable. `DM_VK_LAYER=0` returns to skipped draws. Details: [Shaders the library lacks](../../android/SHADERS.md#shaders-the-library-lacks).
 - **Open:** the watcher stops asking after 5 runs that settle nothing (a packer killed under battery or RAM-saver limits) and clears its label; build time on the phone while a game runs, frame pacing and heat during it; a Maxwell control section is not copied (list only).
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md) (faked misses with `DM_VK_LAYER_DROP`).
+
+### Patch paks that delete files
+
+- **Symptom:** the split of an Unreal game with an update stops on the update's pak with `incomplete full directory index (…)` or an entry at `-0x80000000`, and none of the update's shaders are read.
+- **Cause:** a version 11 patch pak lists the files the update removes in its full directory index with the location `INT32_MIN`. Read as an entry offset, one such record discards the whole pak.
+- **Fix:** general (`uepak.py` `Pak`, `pak_libraries`, `ue_legacy_jobs`). Deletion records go into `Pak.deleted`; a later pak's deletion hides the older mounted file, and the patch's other files are read as usual.
+
+### Unreal pak versions 6, 7 and 9
+
+- **Symptom:** the split stops with `pak version 6, only 4, 8 and 11 are read` (or 7, or 9).
+- **Cause:** those versions were not read. Version 6 has compact entries (no hash, fixed 64 KiB blocks, an 18-byte header in front of the data); 7 keeps version 4's index; 9 adds a frozen-index flag before the method names and may store its index frozen (a memory image of the index).
+- **Fix:** general (`uepak.py` `footer`, `Pak`, `frozen_index`). Version 6 also gets the inline shaders of Unreal Engine 4.20 games (standalone Oodle records in the cooked packages); compressed members of version 9 paks are decoded before their shader tables are read.
+
+### Prepare decodes Oodle with a native decoder first
+
+- **Symptom:** the split of an Oodle-compressed game spends most of its time waiting on the archive decoder service (the game's own decoder, run as guest code in `:oodle`).
+- **Cause:** every stream went through the guest decoder.
+- **Fix:** general (`ooz_split.py`, `android_oodle.py`, `shader_split.py`, `OodleService.serveNative`, `dm/third_party/ooz`). The phone's split first decodes with `libunoodle.so` (`DM_OODLE_OOZ_LIB`), a native decoder built from ooz. Its result is published only when the split's tables match the profile's; a refused stream, a decoder that stops, or a table mismatch runs the split once more with the game's own decoder (so a late mismatch can add a whole split). A damaged stream therefore still reaches the game's decoder.
+
+### Leviathan backward matches on arm64
+
+- **Symptom:** after a native Leviathan decode, `shader 0 is neither an LSLG record nor an NVN2 one`; the decoded bytes have the right length but their control bytes repeat every eight bytes.
+- **Cause:** Leviathan keeps backward match distances in `size_t` and adds them to a pointer; clang's optimizer assumes that addition does not wrap.
+- **Fix:** general (`dm/third_party/ooz/CMakeLists.txt`). The decoder is compiled with `-fwrapv -fno-strict-overflow`.

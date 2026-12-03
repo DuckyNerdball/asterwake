@@ -29,6 +29,17 @@ public final class PrepareTextJvmTest {
         plain(f.text, "shaders that did not build");
         check(f.fix.equals(PrepareText.FIX_ANYWAY) && f.detail.contains(log) && f.detail.contains("12 of 8157") && f.detail.contains("exit code 1"), "Try anyway, the tool's line in Details: " + f.detail);
 
+        // a dump copied with zeros in it (scripts/split_android.py's checksum check), and files no reader could read in an intact one: Try anyway splits without them
+        f = PrepareText.toolStopped("Finding the shaders", 1, "[RED] The .nup is damaged: Game [0100F43008C44000].nup:update/393216/romfs/arc/data.trpfs does not match its SHA-256", log);
+        plain(f.text, "damaged dump");
+        check(f.fix.equals(PrepareText.FIX_ANYWAY) && f.text.contains("damaged") && f.text.contains("Retry") && f.text.contains("Try anyway") && f.detail.contains("data.trpfs"), "damaged dump: copy again or Try anyway: " + f.text);
+        f = PrepareText.toolStopped("Finding the shaders", 1, "[RED] cannot publish a complete shader survey: 2 unreadable file(s), first: a.pak: bad", log);
+        plain(f.text, "unreadable files");
+        check(f.fix.equals(PrepareText.FIX_ANYWAY) && f.text.contains("could not be read") && f.text.contains("Try anyway"), "unreadable files: Try anyway: " + f.text);
+        f = PrepareText.toolStopped("Finding the shaders", 1, "[RED] archive decoder service exited or sent an incomplete reply on a 256 → 259 byte stream", log);
+        plain(f.text, "decoder exit");
+        check(f.fix.equals(PrepareText.FIX_ANYWAY) && f.text.contains("decoder") && f.text.contains("Try anyway") && f.detail.contains("256 → 259"), "decoder exit: Retry or Try anyway: " + f.text);
+
         f = PrepareText.toolStopped("Finding the shaders", 1, "[RED] MemoryError in 0x38f972af.fdata", log);
         plain(f.text, "memory");
         check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.contains("ran out of memory") && f.text.contains("Retry"), "memory: close apps, Retry: " + f.text);

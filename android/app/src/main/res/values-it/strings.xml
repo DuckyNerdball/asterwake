@@ -1243,6 +1243,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Gli shader del tuo dump non sono quelli che questa app si aspetta per questa versione del gioco. Se hai rifatto il dump del gioco, tocca «Riprova»."</string>
     <string name="prepare_some_shaders_could_not_be">" Alcuni shader non sono stati tradotti, quindi non è stata creata nessuna libreria di shader. «Prova comunque» la crea senza di essi (quelle parti potrebbero non comparire)."</string>
     <string name="prepare_the_storage_is_full_free">" L'archiviazione è piena. Libera dello spazio, poi tocca «Riprova»."</string>
+    <string name="prepare_your_game_file_is_damaged">" Il file del gioco è danneggiato: ne manca una parte, probabilmente per una copia non terminata. Copialo di nuovo su questo dispositivo e tocca «Riprova», oppure «Prova comunque» per preparare senza le parti danneggiate (il gioco può bloccarsi dove ne ha bisogno)."</string>
+    <string name="prepare_some_files_of_your_game">" Alcuni file del gioco non sono stati letti. «Prova comunque» lo prepara senza i loro shader (quelle parti potrebbero non vedersi)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" Il decodificatore del gioco si è fermato su una parte del gioco. Tocca «Riprova», oppure «Prova comunque» per preparare senza quella parte (potrebbe non vedersi)."</string>
     <string name="prepare_the_phone_ran_out_of">" Al telefono è finita la memoria. Chiudi le altre app, poi tocca «Riprova»."</string>
     <string name="prepare_and_the_game_may_not">e il gioco potrebbe non avviarsi o andare in crash. Le segnalazioni di bug a riguardo non possono essere risolte. Il tuo dump e i tuoi salvataggi non vengono modificati.</string>
     <string name="prepare_it_has_not_been_tested">Non è stato testato in questo modo. Il tuo dump e i tuoi salvataggi non vengono modificati.</string>

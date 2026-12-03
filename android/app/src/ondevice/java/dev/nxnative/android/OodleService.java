@@ -26,7 +26,6 @@ import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -80,6 +79,8 @@ public final class OodleService extends Service {
         Process.killProcess(Process.myPid());
     }
 
+    private static native int serveNative();
+
     private static void serve(Bundle r, Messenger reply) {
         ParcelFileDescriptor log = r.getParcelable("log");
         try {
@@ -99,6 +100,17 @@ public final class OodleService extends Service {
                 }
             }
             String dir = r.getString("directory"), title = r.getString("title"), modules = r.getString("modules");
+            // A native decode needs only the stream. The module list belongs to the game decoder.
+            if (modules.isEmpty()) {
+                String lib = r.getString("library");
+                String stats = r.getString("stats");
+                if (stats != null && !stats.isEmpty()) Os.setenv("DM_OODLE_STATS", stats, true);
+                if (lib.equals("libunoodle.so")) System.loadLibrary("unoodle");
+                else System.load(lib);
+                if (serveNative() != 0) throw new IOException("native archive decoder stopped");
+                Process.killProcess(Process.myPid());
+                return;
+            }
             Os.setenv("DM_OODLE_SERVE", "1", true);
             Os.setenv("DM_OODLE_MODULES", dir, true);
             if (r.getString("dmLog") != null) Os.setenv("DM_LOG", r.getString("dmLog"), true);
@@ -123,7 +135,6 @@ public final class OodleService extends Service {
 
     /** Owned by one serial split in :pack. Binder messages run on the main looper. */
     static final class Session {
-        final String socket = "nxoodle." + UUID.randomUUID();
         private final Context context;
         private final Intent intent;
         private final Bundle request = new Bundle();
@@ -134,7 +145,7 @@ public final class OodleService extends Service {
         private int logFd;
         private String failure;
 
-        Session(Context context, String title, File directory, File profile) {
+        Session(Context context, String title, File directory, File profile, String socket) {
             this.context = context;
             intent = new Intent(context, OodleService.class).putExtra("owner", reply);
             request.putString("socket", socket);
@@ -149,7 +160,10 @@ public final class OodleService extends Service {
                 if (closed || requested) return failure != null ? failure : "decoder session has ended";
                 logFd = fd;   // borrowed from Python until open returns
                 request.putString("modules", modules);
-                request.putString("build", build);
+                if (modules.isEmpty()) {
+                    request.putString("library", build);
+                    request.putString("stats", Os.getenv("DM_OODLE_STATS"));
+                } else request.putString("build", build);
                 request.putString("dmLog", Os.getenv("DM_LOG"));
                 start();
             }

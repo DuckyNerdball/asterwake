@@ -13,13 +13,15 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Settings > Advanced and a game's Advanced page: a full page (MainActivity.openAdvanced puts it in place of the page it was opened from; Back returns). Every row is the
  * same shape: its name, one line "Try this if ...", one line "Auto: ...", and a row of chips (Auto, then its values), one tap to set. A toggle, a short choice and a number with
- * presets are chips; any other number, and the developer rows' text, open a small dialog. The list shows the rows a player may set that are measured; "Experimental" adds the
- * rest, "Dev" the rows a launcher control owns and the developer rows by area. A search shows at most AdvancedTable.SEARCH_MAX rows.
+ * presets are chips; any other number, and the developer rows' text, open a small dialog. The player list includes editable switches recommended for the current game and phone.
+ * "Experimental" adds other warned rows. "Developer" shows rows by area, including rows a launcher control owns. A search shows at most AdvancedTable.SEARCH_MAX rows.
  */
 final class AdvancedPage {
     private AdvancedPage() {}
@@ -33,6 +35,9 @@ final class AdvancedPage {
     /** The page's content (MainActivity.build): header with Back, search, the two switches, the list */
     static void build(MainActivity a, LinearLayout content, String titleId, String name, Runnable back) {
         List<AdvancedTable.Row> rows = AdvancedSettings.table(a, titleId);
+        Set<String> recommended = new HashSet<>();
+        for (String key : Prefs.recommended(a, titleId).keySet())
+            if (key.startsWith(Recommend.OPTION)) recommended.add(key.substring(Recommend.OPTION.length()));
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         Runnable[] fill = new Runnable[1];
@@ -62,11 +67,11 @@ final class AdvancedPage {
             list.removeAllViews();
             String query = q.getText().toString().trim();
             if (!query.isEmpty()) {
-                List<AdvancedTable.Row> hits = AdvancedTable.visible(rows, titleId, dev, query);
+                List<AdvancedTable.Row> hits = AdvancedTable.visible(rows, titleId, dev, true, recommended, query);
                 if (hits.isEmpty()) list.addView(note(a, "Nothing matches" + (dev ? "." : ". Turn on Developer to search every switch.")));
-                for (AdvancedTable.Row r : hits) list.addView(row(a, r, titleId));
-            } else if (dev) areas(a, list, rows, titleId, fill[0]);
-            else common(a, list, rows, titleId);
+                for (AdvancedTable.Row r : hits) list.addView(row(a, r, titleId, recommended));
+            } else if (dev) areas(a, list, rows, titleId, recommended, fill[0]);
+            else common(a, list, rows, titleId, recommended);
         };
         q.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
@@ -93,21 +98,21 @@ final class AdvancedPage {
         return t;
     }
 
-    /** The rows a player may set: friendly then advanced, the measured ones; "Experimental" adds the others; no area headers, no developer rows, no row a launcher control owns */
-    private static void common(MainActivity a, LinearLayout list, List<AdvancedTable.Row> rows, String titleId) {
-        int n = 0;
-        for (String tier : new String[] {"friendly", "advanced"})
-            for (AdvancedTable.Row r : AdvancedTable.visible(rows, titleId, false, ""))
-                if (r.editable() && r.tier.equals(tier) && (experimental || !r.experimental())) { list.addView(row(a, r, titleId)); n++; }
-        if (n == 0) list.addView(note(a, "Nothing to set here" + (experimental ? "." : ". Experimental shows the rest.")));
+    /** Player rows in tier order, including recommended developer rows */
+    private static void common(MainActivity a, LinearLayout list, List<AdvancedTable.Row> rows, String titleId, Set<String> recommended) {
+        List<AdvancedTable.Row> shown = AdvancedTable.visible(rows, titleId, false, experimental, recommended, "");
+        for (String tier : new String[] {"friendly", "advanced", "developer"})
+            for (AdvancedTable.Row r : shown)
+                if (r.tier.equals(tier)) list.addView(row(a, r, titleId, recommended));
+        if (list.getChildCount() == 0) list.addView(note(a, "Nothing to set here" + (experimental ? "." : ". Experimental shows the rest.")));
         list.addView(note(a, "Search finds more switches."));
     }
 
     /** Developer on: every shown row by area, an area built when opened */
-    private static void areas(MainActivity a, LinearLayout list, List<AdvancedTable.Row> rows, String titleId, Runnable refresh) {
+    private static void areas(MainActivity a, LinearLayout list, List<AdvancedTable.Row> rows, String titleId, Set<String> recommended, Runnable refresh) {
         for (String area : AdvancedTable.AREAS) {
             List<AdvancedTable.Row> mine = new ArrayList<>();
-            for (AdvancedTable.Row r : AdvancedTable.visible(rows, titleId, true, "")) if (r.area.equals(area)) mine.add(r);
+            for (AdvancedTable.Row r : AdvancedTable.visible(rows, titleId, true, true, recommended, "")) if (r.area.equals(area)) mine.add(r);
             if (mine.isEmpty()) continue;
             boolean isOpen = open.contains(area);
             TextView h = Ui.section(a, (isOpen ? "▾ " : "▸ ") + area + " (" + mine.size() + ")");
@@ -115,7 +120,7 @@ final class AdvancedPage {
             list.addView(h);
             if (!isOpen) continue;
             for (String tier : new String[] {"friendly", "advanced", "developer"})
-                for (AdvancedTable.Row r : mine) if (r.tier.equals(tier)) list.addView(row(a, r, titleId));
+                for (AdvancedTable.Row r : mine) if (r.tier.equals(tier)) list.addView(row(a, r, titleId, recommended));
         }
     }
 
@@ -129,9 +134,10 @@ final class AdvancedPage {
         return out.size() > 1 && out.size() <= 6 ? out : null;
     }
 
-    private static View row(MainActivity a, AdvancedTable.Row r, String titleId) {
+    private static View row(MainActivity a, AdvancedTable.Row r, String titleId, Set<String> recommended) {
+        boolean warn = r.experimental() && !recommended.contains(r.name);
         List<String[]> chips = chipsOf(r);
-        if (chips == null) return tapRow(a, r, titleId);
+        if (chips == null) return tapRow(a, r, titleId, warn);
         String glob = titleId == null ? null : AdvancedSettings.own(a, r.name, null);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -140,7 +146,7 @@ final class AdvancedPage {
         t.setOrientation(LinearLayout.HORIZONTAL);
         t.setGravity(android.view.Gravity.CENTER_VERTICAL);
         t.addView(Ui.text(a, r.title(), 16, R.color.bn_text, 700), Ui.wrap());
-        if (r.experimental()) {
+        if (warn) {
             LinearLayout.LayoutParams bp = Ui.wrap();
             bp.setMarginStart(Ui.dp(a, 8));
             t.addView(Ui.tag(a, "Experimental", true), bp);
@@ -148,7 +154,7 @@ final class AdvancedPage {
         box.addView(t, Ui.fill());
         if (!r.tryIf.isEmpty()) box.addView(Ui.small(a, "Try this if " + r.tryIf + "."), Ui.fill());
         box.addView(Ui.small(a, "Auto: " + r.deflt + (glob != null ? ". Settings: " + r.optionLabel(glob) + "." : ".")), Ui.fill());
-        if (r.experimental() && !r.warn.isEmpty()) {
+        if (warn) {
             TextView w = Ui.small(a, r.warn);
             w.setTextColor(Ui.col(a, R.color.bn_danger));
             box.addView(w, Ui.fill());
@@ -215,7 +221,7 @@ final class AdvancedPage {
     }
 
     /** A row that opens a dialog (a number without presets, a developer row's text), or says where a launcher control is (an owned row; shown to developers) */
-    private static View tapRow(MainActivity a, AdvancedTable.Row r, String titleId) {
+    private static View tapRow(MainActivity a, AdvancedTable.Row r, String titleId, boolean warn) {
         String own = AdvancedSettings.own(a, r.name, titleId), glob = titleId == null ? null : AdvancedSettings.own(a, r.name, null);
         Ui.Setting s = new Ui.Setting(a, r.developer() ? "🛠" : "⚙", r.developer() ? r.name : r.title(), null);
         String shown = own != null ? r.optionLabel(own) : glob != null ? r.optionLabel(glob) + " (from Settings)" : "Auto" + (r.deflt.isEmpty() ? "" : ": " + r.deflt);
@@ -224,17 +230,17 @@ final class AdvancedPage {
             s.view.setOnClickListener(v -> new PadFocus.Builder(a).setTitle(r.title()).setMessage("This one has its own control: " + r.owner + ".").setPositiveButton(android.R.string.ok, null).show());
         } else {
             s.value(shown).chevron(a);
-            s.view.setOnClickListener(v -> edit(a, r, titleId, s));
+            s.view.setOnClickListener(v -> edit(a, r, titleId, s, warn));
         }
         s.note(r.developer() ? AdvancedSettings.meaning(a, r.name) : r.tryIf.isEmpty() || r.owned() ? null : "Try this if " + r.tryIf + ".");
         s.note.setMaxLines(8);
         s.value.setMaxLines(6);
-        if (r.experimental()) s.badge("Experimental");
+        if (warn) s.badge("Experimental");
         if (own != null) s.tag(a, "Changed", false);
         return s.view;
     }
 
-    private static void edit(MainActivity a, AdvancedTable.Row r, String titleId, Ui.Setting s) {
+    private static void edit(MainActivity a, AdvancedTable.Row r, String titleId, Ui.Setting s, boolean warn) {
         String cur = AdvancedSettings.own(a, r.name, titleId);
         EditText t = new EditText(a);
         t.setSingleLine(true);
@@ -244,7 +250,7 @@ final class AdvancedPage {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         String hint = (r.type.equals("number") && range != null ? "A number from " + trim(range[0]) + " to " + trim(range[1]) + (r.unit().isEmpty() ? "" : " " + r.unit()) + ". " : "The value after " + r.name + "=. ")
-                + "Empty or Auto writes nothing." + (r.experimental() ? "\n" + r.warn : "");
+                + "Empty or Auto writes nothing." + (warn ? "\n" + r.warn : "");
         Ui.add(box, Ui.small(a, hint), 4);
         Ui.add(box, t, 8);
         Runnable after = () -> {

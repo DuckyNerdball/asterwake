@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Set;
 
 /** AdvancedTable on the JVM, driven by dm/tools/tests/test_android_advanced.py: args are docs/advanced_settings.tsv and docs/env_switches.tsv; prints "ok" or the failures, one a line */
 public final class AdvancedTableJvmTest {
@@ -39,12 +40,22 @@ public final class AdvancedTableJvmTest {
         check(d != null && d.developer() && d.shown() && d.accepts("all"), "a developer row takes text");
         check(!q.accepts("a=b") && d.accepts("a=b"), "= only in text rows");
 
-        check(AdvancedTable.visible(rows, null, false, "").stream().noneMatch(AdvancedTable.Row::developer), "no developer rows without the toggle");
-        check(AdvancedTable.visible(rows, null, true, "").stream().anyMatch(AdvancedTable.Row::developer), "developer rows with it");
-        check(AdvancedTable.visible(rows, null, false, "DM_VK_TEX_STATS").size() == 1, "an exact name finds a developer row");
-        check(AdvancedTable.visible(rows, null, false, "memory kills").isEmpty() || !AdvancedTable.visible(rows, null, false, "memory").isEmpty(), "search words");
-        check(AdvancedTable.visible(rows, null, true, "dm_vk").size() == AdvancedTable.SEARCH_MAX, "a search is capped at " + AdvancedTable.SEARCH_MAX);
-        check(AdvancedTable.visible(rows, null, false, "").stream().noneMatch(r -> r.tier.equals("internal")), "internal rows never show");
+        Set<String> none = Set.of();
+        check(AdvancedTable.visible(rows, null, false, true, none, "").stream().noneMatch(AdvancedTable.Row::developer), "no developer rows without the toggle");
+        check(AdvancedTable.visible(rows, null, true, true, none, "").stream().anyMatch(AdvancedTable.Row::developer), "developer rows with it");
+        check(AdvancedTable.visible(rows, null, false, true, none, "DM_VK_TEX_STATS").size() == 1, "an exact name finds a developer row");
+        check(AdvancedTable.visible(rows, null, false, true, none, "memory kills").isEmpty() || !AdvancedTable.visible(rows, null, false, true, none, "memory").isEmpty(), "search words");
+        check(AdvancedTable.visible(rows, null, true, true, none, "dm_vk").size() == AdvancedTable.SEARCH_MAX, "a search is capped at " + AdvancedTable.SEARCH_MAX);
+        check(AdvancedTable.visible(rows, null, false, true, none, "").stream().noneMatch(r -> r.tier.equals("internal")), "internal rows never show");
+
+        String game = "0400486024DEC000";
+        AdvancedTable.Row fps = AdvancedTable.find(rows, "DM_OOT_FPS_UNLOCK");
+        AdvancedTable.Row rc = AdvancedTable.find(rows, "DM_VK_RC_GPU");
+        Set<String> recommended = Set.of(fps.name, rc.name, o.name);
+        List<AdvancedTable.Row> tested = AdvancedTable.visible(rows, game, false, false, recommended, "");
+        check(tested.contains(fps) && tested.contains(rc) && !tested.contains(o), "recommended rows pass both gates, owned rows still require Developer");
+        List<AdvancedTable.Row> untested = AdvancedTable.visible(rows, game, false, false, none, "");
+        check(!untested.contains(fps) && !untested.contains(rc), "untested rows require their toggles");
 
         check(AdvancedTable.redact("DM_ROMFS", "/data/x").equals("<path>") && AdvancedTable.redact("DM_TEMP_DIR", "x").equals("<path>") && AdvancedTable.redact("DM_A", "3").equals("3"), "redact");
         try { AdvancedTable.parse("a\tb\n"); check(false, "a header without name and tier is refused"); } catch (IllegalArgumentException e) { /* expected */ }

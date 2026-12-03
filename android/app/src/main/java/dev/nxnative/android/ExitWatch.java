@@ -90,6 +90,7 @@ final class ExitWatch {
         if (stoppedOnce) return;
         stoppedOnce = true;
         if (owned && recordFile != null) append(recordFile, "state=stopped\n");
+        Native.stopping();
     }
 
     /** An end the game's screen told the player about itself (a screen restored into a new process): the launcher does not tell it again */

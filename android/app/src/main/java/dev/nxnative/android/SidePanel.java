@@ -775,7 +775,7 @@ final class SidePanel extends FrameLayout {
             int at = 0;
             for (int i = 0; i < opts.size(); i++) if (opts.get(i)[1].equals(cur)) at = i + 1;
             TextView h = head(row.title());
-            if (row.experimental()) note(row.warn);
+            if (row.experimental() && Prefs.rec(act, game(), Recommend.OPTION + row.name) == null) note(row.warn);
             box.addView(StepSlider.view(act, row.title(), names, at, Tx.s(R.string.game_auto_colon, row.deflt.isEmpty() ? Tx.s(R.string.game_the_game_s_own_2) : row.deflt), opts.get(opts.size() - 1)[0], h::setText, i -> {
                 String v = i == 0 ? null : opts.get(i - 1)[1];
                 AdvancedSettings.set(act, row.name, game(), v);

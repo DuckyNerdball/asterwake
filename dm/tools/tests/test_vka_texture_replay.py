@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
 #include "vka_bind.h"
 typedef struct { uint64_t key; const vka_shlib *lib; const dmsh_vk_entry *e; } vka_shader;
 typedef int vka_dstate, c0_at;
-static struct { int null_desc, minmax; } V;
+static struct { int null_desc, minmax, descriptor_join, replay_hot; } V;
 static struct { int n; uint64_t ad[512]; uint8_t dim[512]; VkWriteDescriptorSet w[512];
                 VkDescriptorBufferInfo bi[512]; VkDescriptorImageInfo ii[512]; } g_w;
 static int g_prof, g_ps[6], g_skip_dev[1];
@@ -156,6 +156,7 @@ uint32_t *vka_shlib_spirv(const vka_shlib *l, const dmsh_vk_module *m, size_t *b
 #define VLOGQ(...) ((void)0)
 #define VKS_FEATURE 0
 #define cntvct() 0
+#define vka_img_samp_rec(...) 0
 #define vka_tex_id_is_buffer(t) 0
 #define vka_tbuf_image_view_format(...) VK_NULL_HANDLE
 #define vka_tbuf_image_view(...) VK_NULL_HANDLE

@@ -1235,6 +1235,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Dökümünüzün gölgelendiricileri, bu uygulamanın bu oyun sürümü için beklediği değil. Oyunu yeniden dökümlediyseniz Yeniden dene'ye dokunun."</string>
     <string name="prepare_some_shaders_could_not_be">" Bazı gölgelendiriciler çevrilemedi, bu yüzden gölgelendirici kitaplığı yapılmadı. Yine de dene, onlarsız yapar (bu kısımlar görünmeyebilir)."</string>
     <string name="prepare_the_storage_is_full_free">" Depolama dolu. Biraz yer açın, sonra Yeniden dene'ye dokunun."</string>
+    <string name="prepare_your_game_file_is_damaged">" Oyun dosyası hasarlı: bir kısmı eksik, büyük olasılıkla kopyalama tamamlanmadı. Bu cihaza yeniden kopyalayıp Yeniden dene'ye dokunun ya da hasarlı kısımlar olmadan hazırlamak için Yine de dene'ye dokunun (oyun bu kısımlara ihtiyaç duyduğu yerde çökebilir)."</string>
+    <string name="prepare_some_files_of_your_game">" Oyunun bazı dosyaları okunamadı. Yine de dene, onların gölgelendiricileri olmadan hazırlar (o kısımlar görünmeyebilir)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" Oyunun kendi kod çözücüsü oyunun bir kısmında durdu. Yeniden dene'ye ya da o kısım olmadan hazırlamak için Yine de dene'ye dokunun (o kısım görünmeyebilir)."</string>
     <string name="prepare_the_phone_ran_out_of">" Telefonun belleği doldu. Diğer uygulamaları kapatın, sonra Yeniden dene'ye dokunun."</string>
     <string name="prepare_and_the_game_may_not">ve oyun başlamayabilir veya çökebilir. Bunun için hata raporları düzeltilemez. Dökümünüze ve kayıtlarınıza dokunulmaz.</string>
     <string name="prepare_it_has_not_been_tested">Bu şekilde test edilmedi. Dökümünüze ve kayıtlarınıza dokunulmaz.</string>

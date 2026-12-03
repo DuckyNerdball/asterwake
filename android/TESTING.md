@@ -171,6 +171,10 @@ The `chmod` is needed: a file `adb shell` writes there belongs to the shell user
 
 `DM_SVC=1` logs the memory SVCs, `DM_THR=1` the thread SVCs, `DM_FS=1` file opens, `DM_NVN_LOG=1` NVN objects, `DM_WATCH_STALL=<s>` dumps every thread when the game stops making progress for that long ([03-bringup.md](../docs/agents/03-bringup.md)).
 
+Run `make -C dm/host/tests GAME=010015100B514000 lockspin` for the ArbitrateLock tests on an Apple Silicon Mac or x86-64 Linux. To compare two game runs, set `DM_LOCK_SPIN=0` for the baseline and `DM_LOCK_SPIN=50` for a spin of up to 50 µs. Compare the calls, sleeps, spin outcomes and time spent spinning in the `[lockspin]` lines every 10 seconds.
+
+On an Apple Silicon Mac, `make -C dm/host/tests GAME=010015100B514000 stall-dump` checks the frame stall timer, its three-dump limit and rearming after resume.
+
 **Stalls after standing still** (long frames with thousands of major page faults in `[longframe]`): the resident keeper is on by default and logs `[vk] resident keeper: … MiB of texture pools, … MiB of shader pools and … MiB of swapped guest memory were found not in memory …` every 5 s when it found any; `DM_MEM_KEEP=0` turns it off for an A/B run, `DM_MEM_KEEP_MB=<MiB>` (32 a second) and `DM_MEM_KEEP_FLOOR_MB=<MiB>` (4096 of MemAvailable) tune it ([memory.md](../docs/reference/memory.md#evicted-pool-and-guest-pages-read-back-on-the-games-threads-android)).
 
 **A test crash** (test app only): `DM_TEST_CRASH=java` throws an exception on the game's main thread 10 s after the start, `DM_TEST_CRASH=native` faults on a thread of its own; the game's screen goes and the launcher shows "The game stopped unexpectedly" with the cause and Share log ([README, When the game stops unexpectedly](README.md#the-launcher)). The log has `[RED] crash:` lines (java) or `CRASH sig=11` (native); `adb shell run-as dev.nxnative.android cat files/last-exit.txt` shows the record. Remove the line afterwards.

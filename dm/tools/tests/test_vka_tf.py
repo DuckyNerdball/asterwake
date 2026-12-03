@@ -1,4 +1,4 @@
-"""Validate the capture rewrite against the layouts used by Legends Z-A."""
+"""Validate the Android vertex and geometry capture modules."""
 from pathlib import Path
 import re
 import shutil
@@ -45,6 +45,52 @@ OpReturn
 OpReturn
 OpFunctionEnd
 '''
+GEOMETRY = """
+OpCapability Geometry
+OpCapability GeometryStreams
+OpMemoryModel Logical GLSL450
+OpEntryPoint Geometry %main "main" %value %pid
+OpExecutionMode %main Triangles
+OpExecutionMode %main Invocations 1
+OpExecutionMode %main OutputTriangleStrip
+OpExecutionMode %main OutputVertices 4
+OpDecorate %value Location 0
+OpDecorate %value Stream 0
+OpDecorate %pid BuiltIn PrimitiveId
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%int = OpTypeInt 32 1
+%uint = OpTypeInt 32 0
+%bool = OpTypeBool
+%zero = OpConstant %int 0
+%one = OpConstant %int 1
+%out = OpTypePointer Output %int
+%in = OpTypePointer Input %int
+%value = OpVariable %out Output
+%pid = OpVariable %in Input
+%emit = OpFunction %void None %fn
+%block = OpLabel
+OpStore %value %one
+OpEmitStreamVertex %zero
+OpReturn
+OpFunctionEnd
+%main = OpFunction %void None %fn
+%start = OpLabel
+%p = OpLoad %int %pid
+%cull = OpIEqual %bool %p %zero
+OpSelectionMerge %end None
+OpBranchConditional %cull %early %end
+%early = OpLabel
+OpReturn
+%end = OpLabel
+%x = OpFunctionCall %void %emit
+OpEndStreamPrimitive %zero
+OpStore %value %one
+OpEmitVertex
+OpEndPrimitive
+OpReturn
+OpFunctionEnd
+"""
 DRIVER = '''
 #include "vka_tf.h"
 #include "../nvn/nvn_capture.h"
@@ -58,7 +104,8 @@ int main(int argc, char **argv) {
     uint8_t key[8] = {1, 3, 5, 7, 2, 4, 6, 8};
     vka_tf_record record;
     vka_tf_layout layout;
-    if (argc == 2) {
+    int gs = argc == 3 && !strcmp(argv[2], "geometry");
+    if (argc == 2 || gs) {
         if (fread(ctl, 1, sizeof ctl, stdin) != sizeof ctl) return 1;
         if (!vka_tf_stage_layout(key, ctl, sizeof ctl, &layout)) return 2;
         memcpy(record.key, key, sizeof key);
@@ -83,7 +130,10 @@ int main(int argc, char **argv) {
     } else return 1;
     size_t n = fread(words, sizeof *words, 1024, stdin), out_n;
     char err[160];
-    uint32_t *out = vka_tf_spv(words, n, &layout, &out_n, err, sizeof err);
+    vka_tf_geometry g;
+    uint32_t *out = gs ? vka_tf_gs_spv(words, n, &layout, &g, &out_n, err, sizeof err)
+                       : vka_tf_spv(words, n, &layout, &out_n, err, sizeof err);
+    if (gs && out && (g.input != 3 || g.primitive != 3 || g.max_vertices != 4)) return 6;
     if (!out) { fprintf(stderr, "%s", err); return 3; }
     FILE *f = fopen(argv[1], "wb");
     if (!f) return 4;
@@ -107,14 +157,59 @@ def capture(key, *layouts):
 @unittest.skipUnless(all(shutil.which(t) for t in ('cc', 'spirv-as', 'spirv-val', 'spirv-dis')),
                      'needs a C compiler and SPIRV-Tools')
 class TransformFeedback(unittest.TestCase):
+    @staticmethod
+    def build_driver(d):
+        (d / 'driver.c').write_text(DRIVER)
+        nvn = VKA.parent / 'nvn'
+        subprocess.run(['cc', '-std=gnu11', '-I', VKA, '-I', nvn / 'include', nvn / 'nvn_capture.c',
+                        VKA / 'vka_tf_spv.c', VKA / 'vka_tf.c', d / 'driver.c',
+                        '-o', d / 'rewrite'], check=True)
+
+    def test_geometry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self.build_driver(d)
+            ctl = bytearray(0x760)
+            struct.pack_into('<II', ctl, 0, 0x98761234, 1)
+            struct.pack_into('<H', ctl, 0x6dc, 4)
+            ctl[0x6e8], ctl[0xdc], ctl[0x4dc] = 1, 0x20, 1
+            out = d / 'capture.spv'
+
+            def rewrite(source, env):
+                module = subprocess.check_output(['spirv-as', '--target-env', env, '-o', '-', '-'], input=source.encode())
+                return subprocess.run([d / 'rewrite', out, 'geometry'], input=ctl + module, capture_output=True)
+
+            for env in ('vulkan1.0', 'vulkan1.1', 'vulkan1.3'):
+                self.assertEqual(rewrite(GEOMETRY, env).returncode, 0)
+                subprocess.run(['spirv-val', '--target-env', env, out], check=True)
+                asm = subprocess.check_output(['spirv-dis', out], text=True)
+                self.assertEqual(asm.count('OpAtomicCompareExchange'), 1)
+                self.assertEqual(asm.count('OpAtomicStore'), 1)
+                self.assertNotIn('GeometryStreams', asm)
+                self.assertRegex(asm, r'OpFunctionCall[^\n]*\n\s+OpEmitVertex')
+                self.assertEqual(asm.count('OpEmitVertex'), 2)
+                self.assertEqual(asm.count('OpEndPrimitive'), 2)
+                self.assertEqual(asm.count('OpFunctionCall'), 6)  # claim, two emits, two entry returns, original helper
+
+            store = ('%arr = OpTypeRuntimeArray %uint\n%blocktype = OpTypeStruct %arr\n'
+                     '%ssbo = OpTypePointer StorageBuffer %blocktype\n%ptr = OpTypePointer StorageBuffer %uint\n'
+                     '%buf = OpVariable %ssbo StorageBuffer\n%u0 = OpConstant %uint 0\n')
+            memory = GEOMETRY.replace('%emit = OpFunction', store + '%emit = OpFunction').replace(
+                'OpEmitVertex', '%dst = OpAccessChain %ptr %buf %u0 %u0\nOpStore %dst %u0\nOpEmitVertex')
+            for source, why in ((GEOMETRY.replace('Invocations 1', 'Invocations 2'), 'invocations'),
+                                (GEOMETRY.replace('OpEmitStreamVertex %zero', 'OpEmitStreamVertex %one'), 'stream'),
+                                (GEOMETRY.replace('Stream 0', 'Stream 1'), 'stream'),
+                                (GEOMETRY.replace('Location 0', 'BuiltIn Layer'), 'routing'),
+                                (GEOMETRY.replace('Location 0', 'Location 1'), 'unreadable feedback output'),
+                                (memory, 'writes memory')):
+                result = rewrite(source, 'vulkan1.1')
+                self.assertEqual(result.returncode, 3)
+                self.assertIn(why, result.stderr.decode())
+
     def test_capture_streams(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            (d / 'driver.c').write_text(DRIVER)
-            nvn = VKA.parent / 'nvn'
-            subprocess.run(['cc', '-std=gnu11', '-I', VKA, '-I', nvn / 'include', nvn / 'nvn_capture.c',
-                            VKA / 'vka_tf_spv.c', VKA / 'vka_tf.c', d / 'driver.c',
-                            '-o', d / 'rewrite'], check=True)
+            self.build_driver(d)
             for env, scope in (('vulkan1.0', 1), ('vulkan1.2', 1), ('vulkan1.3', 1), ('vulkan1.3', 5)):
                 source = VERTEX
                 if scope == 5:

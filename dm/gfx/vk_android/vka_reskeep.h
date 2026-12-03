@@ -14,6 +14,13 @@ enum { VKRK_PG = 4096 };
 static inline int vkrk_keep_at_move(int64_t avail_mb, uint64_t bytes, int64_t keep_mb) {
     return keep_mb > 0 && avail_mb >= 0 && avail_mb - (int64_t)((bytes + (1u << 20) - 1) >> 20) >= keep_mb;
 }
+static inline int vkrk_cool_active(int64_t avail_mb, int64_t below_mb) {
+    return below_mb > 0 && avail_mb >= 0 && avail_mb < below_mb;
+}
+// Divide the second's budget across its passes, in whole pages.
+static inline size_t vkrk_cool_budget(unsigned mb, unsigned passes_per_sec) {
+    return (size_t)(((uint64_t)mb << 20) / passes_per_sec) & ~(size_t)(VKRK_PG - 1);
+}
 typedef struct { uintptr_t lo, hi; } vkrk_reg;   // a region to keep resident (page aligned; a list of them sorted by lo and disjoint)
 typedef struct { uintptr_t lo, hi; } vkrk_run;   // a run of pages that are not in memory
 

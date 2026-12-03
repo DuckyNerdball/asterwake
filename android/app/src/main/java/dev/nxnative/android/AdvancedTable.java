@@ -3,6 +3,7 @@ package dev.nxnative.android;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * docs/advanced_settings.tsv as the launcher reads it (the APK's assets/advanced/; build.gradle copies it; dm/tools/advanced_switches.py writes and checks it, the columns are
@@ -132,18 +133,20 @@ final class AdvancedTable {
     static Row find(List<Row> rows, String name) { for (Row r : rows) if (r.name.equals(name)) return r; return null; }
 
     /**
-     * The rows a page shows: for a game (titleId) or the global list (null), the developer rows and the rows a launcher control owns only with dev on (a query that is exactly a DM_ name finds it either way), and with a
-     * query only the rows whose name, label, "try this if" line or fix words contain every word of it, at most SEARCH_MAX
+     * The rows a page shows for a game (titleId) or the global list (null). Recommended switches pass the developer and experimental gates.
+     * Owned rows require dev. An exact switch name also passes the developer tier gate. Search matches every query word, up to SEARCH_MAX rows.
      */
-    static List<Row> visible(List<Row> rows, String titleId, boolean dev, String query) {
+    static List<Row> visible(List<Row> rows, String titleId, boolean dev, boolean experimental, Set<String> recommended, String query) {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         String[] words = q.isEmpty() ? new String[0] : q.split("\\s+");
         List<Row> out = new ArrayList<>();
         for (Row r : rows) {
             if (!r.shown() || !r.forGame(titleId)) continue;
+            boolean tested = titleId != null && recommended.contains(r.name);
             boolean exact = q.equals(r.name.toLowerCase(Locale.ROOT));
-            if (r.developer() && !dev && !exact) continue;
+            if (r.developer() && !dev && !exact && !tested) continue;
             if (r.owned() && !dev) continue;   // a launcher control already sets it: listed only for developers
+            if (r.experimental() && !experimental && !tested) continue;
             String hay = (r.name + " " + r.label + " " + r.tryIf + " " + r.fixes.replace(';', ' ') + " " + r.area).toLowerCase(Locale.ROOT);
             boolean all = true;
             for (String w : words) if (!hay.contains(w)) { all = false; break; }

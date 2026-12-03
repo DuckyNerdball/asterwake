@@ -23,7 +23,7 @@ class Decoder:
     input_bytes = output_bytes = 0
     request_seconds = 0.0
 
-    def __init__(self, game, main, log, stage):
+    def __init__(self, game, main, log, stage, library=''):
         from _dm_pack import start_oodle
         name = os.environ.get('DM_OODLE_SOCKET')
         if not name: raise OSError('no active Prepare decoder socket')
@@ -32,8 +32,12 @@ class Decoder:
         self.gone = False
         self.last_log = None
         self.log, self.refused = log, 0
-        stage("starting the game's archive decoder")
-        start_oodle(*decoder_profile(game, main), log.fileno())
+        if library:
+            stage('starting the native archive decoder')
+            start_oodle('', library, log.fileno())
+        else:
+            stage("starting the game's archive decoder")
+            start_oodle(*decoder_profile(game, main), log.fileno())
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             self.sock.settimeout(self.TIMEOUT)

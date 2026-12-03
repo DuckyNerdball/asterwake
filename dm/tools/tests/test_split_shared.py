@@ -192,7 +192,7 @@ class PrepareShared(unittest.TestCase):
             calls = []
             # Start the peer only when the retry actually opens a new decoder.
             thread = None
-            def start_client(p, game, main, log, stage):
+            def start_client(p, game, main, log, stage, library=''):
                 nonlocal thread
                 p.sock, p.log, p.stage = client, log, stage   # noqa: B023  # called within this iteration
                 p.requests, p.refused, p.shown, p.gone, p.last_log = 0, 0, 0, False, None
@@ -227,6 +227,107 @@ class PrepareShared(unittest.TestCase):
         self.decode.reset_mock()
         self.publish()
         self.assertEqual(self.decode.call_count, 3)
+
+    def decoder_replies(self, replies):
+        """One socket pair and host log per service. None cuts the stream in the middle of its reply."""
+        services = []
+        def connect(proc, game, main, log, stage, library=""):
+            responses = replies[len(services)]
+            proc.sock, host = socket.socketpair()
+            self.addCleanup(host.close)
+            self.addCleanup(proc.sock.close)
+            proc.log, proc.stage, proc.gone, proc.last_log = log, stage, False, None
+            proc.requests, proc.refused, proc.shown = 0, 0, 0
+            services.append(proc)
+            for reply in responses:
+                if reply is None:
+                    host.sendall(b'\x01')
+                    log.write(b'host started\n' + b'loading modules\n' * 150 + f'game called nn::diag abort (service {len(services)})\n'.encode()
+                              + b'thread dump\n' * 400 + b'end of dump\n')
+                    break
+                host.sendall(struct.pack('<Q', len(reply)) + reply)
+            else:
+                log.write(f'[dm] DM_OODLE_SERVE: {len(responses)} requests, 0 failed\n'.encode())
+            log.flush()
+            host.shutdown(socket.SHUT_WR)
+        self.enterContext(patch.object(android_oodle.Decoder, '__init__', connect))
+        self.enterContext(patch.object(split, 'oodle', self.strict_decode))
+        return services
+
+    def test_decoder_exit_then_a_fresh_service(self):
+        raw = inline(pixel(2))
+        container(self.rom, 'PJ045-Sage.utoc', [(chunk_id(1, 1), inline(pixel(1))), (chunk_id(2, 1), raw)], compressed=True, names=['A.uexp', 'B.uexp'])
+        services = self.decoder_replies([[None], [None], [raw]])
+        with self.assertRaisesRegex(split.DecoderServiceError, 'exited or sent an incomplete reply') as failure:
+            self.publish()
+        self.assertFalse(self.marker.exists())
+        self.assertTrue(split_android.reading)
+        self.assertIn('host started', str(failure.exception))
+        self.assertIn('game called nn::diag abort (service 1)', str(failure.exception))
+        self.assertIn('\n...\n', str(failure.exception))
+        self.assertIn('end of dump', str(failure.exception))
+        resume = self.root / 'resume'
+        self.assertTrue((resume / 'decoder.pending').exists())
+
+        with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1'), patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(io.StringIO()) as out:
+            split_android.main()
+        self.assertFalse(split_android.reading)
+        self.assertEqual([row[3] for row in list(split_android.records(self.profile / 'shader_map.tsv'))[1:]], ['e90e3cb8c17e5da5'])
+        self.assertIn('unreadable\t1\n', self.marker.read_text())
+        log = out.getvalue()
+        self.assertIn('unreadable: /PJ045-Sage.utoc#A.uexp:', log)
+        self.assertIn('game called nn::diag abort (service 2)', log)
+        summary = '[RED] The split left out 1 unreadable file or part.'
+        self.assertEqual(log.count(summary), 1)
+        self.assertLess(log.index(summary), log.index('shaders: published'))
+        self.assertEqual([p.gone for p in services], [True, True, False])
+        self.assertTrue(all(p.log.closed and p.sock.fileno() == -1 for p in services))
+        self.assertIsNone(services[-1].last_log)
+        self.assertIsNone(split._OODLE)
+        self.assertEqual(list(resume.iterdir()), [])
+
+    def test_retry_rescans_checkpoints_from_the_exited_decoder(self):
+        a, b, replacement = [inline(pixel(i)) for i in (1, 2, 3)]
+        entries = [('A.uexp', a), ('B.uexp', b)]
+        pak_file(self.rom / 'Game.pak', entries, compressed=dict(entries))
+        services = self.decoder_replies([[a, None], [replacement, b]])
+        with self.assertRaises(split.DecoderServiceError): self.publish()
+        self.assertTrue(list((self.root / 'resume/full').glob('*.pkl')))
+        self.assertEqual([r[3] for r in self.publish()], ['4fe2c422709c7437', 'e90e3cb8c17e5da5'])
+        self.assertEqual([proc.requests for proc in services], [1, 2])
+
+    def test_last_decoder_stream_can_be_left_out(self):
+        pak_file(self.rom / 'Game.pak', [('A.uexp', inline(pixel(1)))])
+        # A loose Unreal 3 package with one compressed block reaches scan_file after the pak job.
+        (self.rom / 'Cache.xxx').write_bytes(split.UE3_TAG + struct.pack('<I', 1) + split.UE3_TAG + struct.pack('<5I', 16, 3, 8, 3, 8) + b'zip')
+        services = self.decoder_replies([[None]])
+        with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1'), patch.object(split, 'GENERIC', True):
+            self.assertEqual([r[3] for r in self.publish()], ['39bded2c92589b48'])
+        self.assertEqual(len(services), 1)
+        self.assertIn('unreadable\t1\n', self.marker.read_text())
+        self.assertEqual(list((self.root / 'resume').iterdir()), [])
+
+    def test_decoder_restart_limit(self):
+        limit = split.DECODER_RESTART_LIMIT
+        entries = [(f'{i}.uexp', inline(pixel(i))) for i in range(limit + 2)]
+        pak_file(self.rom / 'Game.pak', entries, compressed=dict(entries))
+        services = self.decoder_replies([[None]] * (limit + 1))
+        with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1'), self.assertRaises(split.DecoderServiceError) as failure:
+            self.publish()
+        self.assertIn(f'game called nn::diag abort (service {limit + 1})', str(failure.exception))
+        self.assertEqual(len(services), limit + 1)
+        self.assertIsNone(split._OODLE)
+        self.assertFalse(self.marker.exists())
+        self.assertTrue((self.root / 'resume/decoder.pending').exists())
+
+    def test_damaged_shared_group_keeps_the_next_group(self):
+        raw = pixel(2)
+        groups = [(GROUP, pixel(1), b'bad'), (OTHER, raw, b'good')]
+        container(self.rom, 'Game.utoc', [(LIB, library(groups)), (GROUP, b'bad'), (OTHER, b'good')])
+        self.decoder_replies([[None], [raw]])
+        with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1'):
+            self.assertEqual([r[3] for r in self.publish()], ['e90e3cb8c17e5da5'])
+        self.assertIn('unreadable\t1\n', self.marker.read_text())
 
     def test_interleaved_groups_reduce_before_reading_next_group(self):
         raw = pixel(1)
@@ -495,7 +596,7 @@ class PrepareShared(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'incomplete shader table.*1 of 2'): self.publish()
         self.assertFalse(self.marker.exists())
 
-    def test_refused_declared_shader_blocks_publication(self):
+    def test_only_try_anyway_publishes_with_a_refused_declared_shader(self):
         self.mark_decoder()
         raw = pixel(2)
         table = shader_table([(packed(raw), raw)])
@@ -504,7 +605,10 @@ class PrepareShared(unittest.TestCase):
                 pak_file(self.rom / 'Game.pak', [('Content/M.uexp', inline(pixel(1))), (name, table)])
                 with patch.object(split, 'oodle_ask', return_value=(None, False)):
                     with self.assertRaisesRegex(SystemExit, 'unreadable.*' + name): self.publish()
-                self.assertFalse(self.marker.exists())
+                    self.assertFalse(self.marker.exists())
+                    with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1'):
+                        self.assertEqual([r[3] for r in self.publish()], ['39bded2c92589b48'])
+                    self.assertIn('unreadable\t1\n', self.marker.read_text())
 
     def test_refused_export_candidate_leaves_its_payload_searchable(self):
         self.mark_decoder()

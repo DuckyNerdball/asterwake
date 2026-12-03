@@ -1,6 +1,7 @@
 """dm/tools/nup.py, the NUP reader (android/NUP.md), against files written by the clean-room writer dm/tools/nup_pack.py: raw, zstd, empty and shared (dedup) files,
 the package selectors and paths after them, romfs.py's views of a package (read, seek, mmap), damaged files refused (SPEC §6.1), and the tools that take a game folder
 (pack_dump.py, pack_android.py, romfs_image.py) giving the same result from the folder and from the .nup of it. No game files needed."""
+import contextlib
 import hashlib
 import io
 import os
@@ -77,6 +78,43 @@ def write_nup(src, out, *args):
     r = subprocess.run([sys.executable, str(REPO / 'dm/tools/nup_pack.py'), str(src), str(out), *args], capture_output=True, text=True)
     if r.returncode: raise AssertionError(r.stdout + r.stderr)
     return out
+
+
+class SplitDamage(unittest.TestCase):
+    def test_sha256_after_a_split_stops(self):
+        import split_android
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        arc = root / 'base/romfs/arc'
+        arc.mkdir(parents=True)
+        (arc / 'data.trpfs').write_bytes(b'0123456789')
+        dump = write_nup(root, root / 'Game.nup', '--raw')
+        paths = [f'{dump}:base/romfs']
+        self.assertIsNone(split_android.damaged_file(paths))
+        n = nup.open_nup(dump)
+        with dump.open('r+b') as f:
+            f.seek(n.record(n.node('base/romfs/arc/data.trpfs'))[1] + 4)
+            f.write(bytes(2))
+        self.assertEqual(split_android.damaged_file(paths), 'Game.nup:base/romfs/arc/data.trpfs')
+        why = '[RED] cannot read the pack'
+        argv = ['split', str(arc), 'main', 'pkg', 'map', 'facts', 'pairs', 'pso', paths[0]]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.object(split_android, 'reading', True), \
+                self.assertRaisesRegex(SystemExit, r'\[RED\] The \.nup is damaged: Game\.nup:base/romfs/arc/data\.trpfs'):
+            split_android.stopped(why)
+        with mock.patch.object(split_android, 'reading', False), mock.patch.object(split_android, 'damaged_file') as verify, self.assertRaises(SystemExit) as stopped:
+            split_android.stopped(why)
+        self.assertEqual(stopped.exception.code, why)
+        verify.assert_not_called()
+
+    def test_a_failed_checksum_check_preserves_the_stop_reason(self):
+        import split_android
+        with mock.patch.object(sys, 'argv', ['split', 'romfs', 'main']), mock.patch.object(split_android, 'reading', True), \
+                mock.patch.object(split_android, 'damaged_file', side_effect=OSError('read failed\n[RED] unrelated diagnostic')), \
+                contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as out, \
+                self.assertRaises(SystemExit) as stopped:
+            split_android.stopped('decoder stopped')
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertEqual(err.getvalue(), '[RED] decoder stopped\n')
+        self.assertNotIn('\n[RED]', out.getvalue())
 
 
 class Fixture(unittest.TestCase):

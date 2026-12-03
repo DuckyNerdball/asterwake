@@ -312,6 +312,13 @@ static int init_once(void) {
     VLOGQ(dev, "driver: %s (%s), driver ID %d, conformance %u.%u.%u.%u, driver version %#x; %s", pdr.driverName, pdr.driverInfo, pdr.driverID, pdr.conformanceVersion.major,
          pdr.conformanceVersion.minor, pdr.conformanceVersion.subminor, pdr.conformanceVersion.patch, V.props.driverVersion, vka_driver_tag() ? "custom (DM_VK_DRIVER)" : "the system's");
     V.driver_id = (int)pdr.driverID;
+    V.scoped_map = VKA_ENV("DM_VK_TEX_SCOPED", 0);
+    V.descriptor_join = VKA_ENV("DM_VK_IMG_SAMP_MEMO", 0);
+    V.ub_join = VKA_ENV("DM_VK_UB_JOIN", 0);
+    V.ub_shadows = VKA_ENV("DM_VK_UB_SHADOWS", 0);
+    V.replay_hot = VKA_ENV("DM_VK_REPLAY_HOT", 0);
+    V.tf_gs = VKA_ENV("DM_VK_TF_GS", 1);
+    V.tf_indexed = VKA_ENV("DM_VK_TF_INDEXED", 1);
     if (vka_driver_tag()) {   // adrenotools hands back the system's driver when the custom one does not load (vka_driverpath.h): say so where the player's log shows it
         void vka_driver_lib(const char **dir, const char **name); int vka_driver_mapped(void); const char *dir, *name; vka_driver_lib(&dir, &name);
         int m = vka_driver_mapped();
@@ -617,8 +624,18 @@ static uint64_t g_fence, g_submitted, g_done;
 static pthread_mutex_t g_fmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_fcv = PTHREAD_COND_INITIALIZER, g_scv = PTHREAD_COND_INITIALIZER;
 
-uint64_t vka_fence_last(void) { pthread_mutex_lock(&g_fmu); uint64_t f = g_fence; pthread_mutex_unlock(&g_fmu); return f; }
-uint64_t vka_fence_next(void) { pthread_mutex_lock(&g_fmu); uint64_t f = ++g_fence; pthread_mutex_unlock(&g_fmu); return f; }
+uint64_t vka_fence_last(void) {
+    if (V.replay_hot) return __atomic_load_n(&g_fence, __ATOMIC_ACQUIRE);
+    pthread_mutex_lock(&g_fmu); uint64_t f = g_fence; pthread_mutex_unlock(&g_fmu); return f;
+}
+uint64_t vka_fence_next(void) {
+    pthread_mutex_lock(&g_fmu);
+    uint64_t f = g_fence + 1;
+    if (V.replay_hot) __atomic_store_n(&g_fence, f, __ATOMIC_RELEASE);
+    else g_fence = f;
+    pthread_mutex_unlock(&g_fmu);
+    return f;
+}
 void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
     pthread_mutex_lock(&g_fmu);
     while (g_post[fence % POST_RING].fence && g_post[fence % POST_RING].fence != fence) pthread_cond_wait(&g_fcv, &g_fmu);   // that slot's earlier fence has not completed yet
@@ -647,10 +664,12 @@ void vka_fence_cpu(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
     pthread_cond_broadcast(&g_fcv); pthread_mutex_unlock(&g_fmu);
 }
 uint64_t vka_done(void) { return __atomic_load_n(&g_done, __ATOMIC_ACQUIRE); }
-int vka_wait_done(uint64_t fence, uint64_t timeout_ns) {
+static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int cpu_wait) {
     if (vka_done() >= fence) return 1;
     if (!timeout_ns) return 0;
-    int cw = vka_worker_cpu_wait(fence);   // a queue the replay parked at a GPU wait (vka_qsched.h), or a gate, holding this fence back goes on once the worker is stuck
+    // A queue parked at a GPU wait (vka_qsched.h), or a gate, holding this fence back
+    // goes on once the worker is stuck and a CPU thread needs the fence to proceed.
+    int cw = cpu_wait ? vka_worker_cpu_wait(fence) : 0;
     struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
     uint64_t ns = (uint64_t)dl.tv_nsec + (timeout_ns > 3600000000000ull ? 3600000000000ull : timeout_ns);
     dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec = (long)(ns % 1000000000ull);
@@ -660,6 +679,8 @@ int vka_wait_done(uint64_t fence, uint64_t timeout_ns) {
     vka_worker_cpu_wait_end(cw);
     return ok;
 }
+int vka_wait_done(uint64_t fence, uint64_t timeout_ns) { return wait_done(fence, timeout_ns, 1); }
+int vka_wait_done_passive(uint64_t fence, uint64_t timeout_ns) { return wait_done(fence, timeout_ns, 0); }
 void vka_after(uint64_t fence, void (*fn)(void *), void *arg) {
     pthread_mutex_lock(&g_fmu);
     if (g_done >= fence) { pthread_mutex_unlock(&g_fmu); fn(arg); return; }
@@ -832,6 +853,7 @@ void vka_gate_stats(uint64_t *n_word, uint64_t *n_cpu, uint64_t *n_time, uint64_
 // out of order on Turnip since the gates came; a screenshot does not show it). vka_gate_pending: gates added and not yet opened. vka_gate_drain: waits until none is
 // pending, at most timeout_ns (a gate opens a millisecond or two after the frame before it ends: the game's CPU signals its event then); returns those still pending
 int vka_gate_pending(void) { return g_gate_up > 0 ? atomic_load(&g_gate_pend) : 0; }
+int vka_gate_unsignalled(uint64_t g) { return g && g > atomic_load_explicit(&g_gate_last_g, memory_order_relaxed); }
 int vka_gate_drain(uint64_t timeout_ns) {
     if (g_gate_up <= 0) return 0;
     uint64_t t0 = now_ns();
@@ -983,7 +1005,7 @@ static void *completion_main(void *arg) {
 // Blocks of host-visible memory handed out linearly. Two owners: the submission being recorded (class 0: the blocks retire at its fence, vka_scratch_retire) and the
 // open upload batch (class 1, while vka_scr_up is set on the calling thread: the blocks retire at the batch's value on the upload timeline, vka_up_flush). A block goes
 // back to use once that value is reached
-typedef struct sblk { struct sblk *next; VkBuffer buf; VkDeviceMemory mem; uint8_t *ptr; VkDeviceSize size, used; uint64_t fence; int up; } sblk;
+typedef struct sblk { struct sblk *next; VkBuffer buf; VkDeviceMemory mem; uint8_t *ptr; VkDeviceSize size, used; uint64_t fence; int up, indices; } sblk;
 static sblk *g_open[2], *g_busy;
 static _Atomic uint64_t g_scratch_bytes; static _Atomic uint32_t g_scratch_n;
 static pthread_mutex_t g_smu = PTHREAD_MUTEX_INITIALIZER;
@@ -995,10 +1017,13 @@ static uint64_t up_done(void) {   // the upload timeline's value (every batch co
     uint64_t v = 0; if (g_utl) vk.vkGetSemaphoreCounterValue(V.dev, g_utl, &v); return v;
 }
 static int sblk_idle(const sblk *b, uint64_t done, uint64_t udone) { return b->fence <= (b->up ? udone : done); }
-static sblk *sblk_new(VkDeviceSize n) {
-    sblk *b = calloc(1, sizeof *b); b->size = n;
+static sblk *sblk_new(VkDeviceSize n, int indices) {
+    sblk *b = calloc(1, sizeof *b);
+    if (!b) return NULL;
+    b->size = n; b->indices = indices;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                                                          VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT};   // indirect: the {count, 1, 1} copies of indirect mesh draws (vka_exec.c mdx_copy)
+    if (indices) bi.usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
     if (vk.vkCreateBuffer(V.dev, &bi, NULL, &b->buf)) { free(b); return NULL; }
     VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, b->buf, &mr);
     uint32_t t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
@@ -1034,19 +1059,20 @@ static void sblk_trim(uint64_t done, uint64_t udone) {
         } else { if (id) idle += b->size; pp = &b->next; }
     }
 }
-int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
+// Keep the usual allocator's block lookup free of index-usage tests.
+static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, VkDeviceSize align, vka_span *out, int indices) {
     if (!align) align = 16;
-    int c = vka_scr_up ? 1 : 0;
+    int c = !indices && vka_scr_up ? 1 : 0;
     pthread_mutex_lock(&g_smu);
     sblk *b = g_open[c];
     VkDeviceSize o = b ? (b->used + align - 1) / align * align : 0;
-    if (!b || o + n > b->size) {
+    if (!b || o + n > b->size || (indices && !b->indices)) {
         // Best fit among the idle blocks (a 144 MiB block kept for a 1 KB request stays alive), then the idle ones beyond the budget freed
         uint64_t done = vka_done(), udone = up_done(); sblk **best = NULL;
-        for (sblk **pp = &g_busy; *pp; pp = &(*pp)->next) if ((*pp)->size >= n && sblk_idle(*pp, done, udone) && (!best || (*pp)->size < (*best)->size)) best = pp;
+        for (sblk **pp = &g_busy; *pp; pp = &(*pp)->next) if ((*pp)->size >= n && (!indices || (*pp)->indices) && sblk_idle(*pp, done, udone) && (!best || (*pp)->size < (*best)->size)) best = pp;
         b = NULL; if (best) { b = *best; *best = b->next; }
         sblk_trim(done, udone);
-        if (!b) b = sblk_new(n > (16u << 20) ? (n + 0xFFFF) & ~(VkDeviceSize)0xFFFF : 16u << 20);
+        if (!b) b = sblk_new(n > (16u << 20) ? (n + 0xFFFF) & ~(VkDeviceSize)0xFFFF : 16u << 20, indices);
         if (!b) { pthread_mutex_unlock(&g_smu); return 0; }
         b->used = 0; b->up = c; b->next = g_open[c]; g_open[c] = b; o = 0;
     }
@@ -1055,6 +1081,8 @@ int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
     pthread_mutex_unlock(&g_smu);
     return 1;
 }
+int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return scratch_span(n, align, out, 0); }
+int vka_scratch_indices(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return scratch_span(n, align, out, 1); }
 static void retire(int c, uint64_t value) {
     pthread_mutex_lock(&g_smu);
     while (g_open[c]) { sblk *b = g_open[c]; g_open[c] = b->next; b->fence = value; b->next = g_busy; g_busy = b; }

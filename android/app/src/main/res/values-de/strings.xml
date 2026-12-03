@@ -1235,6 +1235,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Die Shader deines Dumps sind nicht die, die diese App für diese Spielversion erwartet. Wenn du das Spiel erneut gedumpt hast, tippe auf „Wiederholen“."</string>
     <string name="prepare_some_shaders_could_not_be">" Einige Shader konnten nicht übersetzt werden, daher wurde keine Shader-Bibliothek erstellt. „Trotzdem versuchen“ erstellt sie ohne diese (diese Teile werden möglicherweise nicht angezeigt)."</string>
     <string name="prepare_the_storage_is_full_free">" Der Speicher ist voll. Schaffe etwas Platz und tippe dann auf „Wiederholen“."</string>
+    <string name="prepare_your_game_file_is_damaged">" Die Spieldatei ist beschädigt: Ein Teil fehlt, wahrscheinlich weil das Kopieren nicht fertig wurde. Kopiere sie erneut auf dieses Gerät und tippe auf „Wiederholen“, oder auf „Trotzdem versuchen“, um ohne die beschädigten Teile vorzubereiten (das Spiel kann abstürzen, wo es sie braucht)."</string>
+    <string name="prepare_some_files_of_your_game">" Einige Dateien des Spiels konnten nicht gelesen werden. „Trotzdem versuchen“ bereitet es ohne ihre Shader vor (diese Teile werden eventuell nicht angezeigt)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" Der eigene Decoder des Spiels hat bei einem Teil des Spiels aufgehört. Tippe auf „Wiederholen“ oder auf „Trotzdem versuchen“, um ohne diesen Teil vorzubereiten (er wird eventuell nicht angezeigt)."</string>
     <string name="prepare_the_phone_ran_out_of">" Dem Handy ging der Speicher aus. Schließe andere Apps und tippe dann auf „Wiederholen“."</string>
     <string name="prepare_and_the_game_may_not">und das Spiel startet möglicherweise nicht oder stürzt ab. Fehlerberichte dazu können nicht behoben werden. Dein Dump und deine Spielstände werden nicht verändert.</string>
     <string name="prepare_it_has_not_been_tested">So wurde es nicht getestet. Dein Dump und deine Spielstände werden nicht verändert.</string>

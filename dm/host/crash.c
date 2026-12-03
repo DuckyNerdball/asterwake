@@ -16,8 +16,12 @@ static _Atomic int g_watch_pregame = 1;
 static _Atomic int g_watch_stage_idx;
 static char g_watch_stage[2][256] = {"startup", "startup"};
 static unsigned g_watch_stall;
+static unsigned g_dump_seconds;
+static _Atomic uint64_t g_dump_epoch;   // zero until enabled, advances on resume even between watchdog polls
+static uint64_t (*g_dump_frame)(void);
+static int (*g_dump_threads)(void);
 static void (*g_dump_hook)(void);
-static void (*g_wait_dump)(void);
+static void (*_Atomic g_wait_dump)(void);
 
 static uint64_t watch_now_ns(void) {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -34,11 +38,44 @@ void crash_watch_progress(uint32_t tick, const char *stage) {
 }
 // While the app is suspended (paused, in the background: nxhost_lifecycle) nothing progresses on purpose: the watchdog counts no stall then, and counts from the resume
 static _Atomic int g_watch_hold;
-void crash_watch_hold(int on) { atomic_store(&g_watch_hold, on != 0); atomic_store(&g_watch_last_ns, watch_now_ns()); }
+void crash_watch_hold(int on) {
+    if (!on && atomic_load_explicit(&g_dump_epoch, memory_order_relaxed)) atomic_fetch_add(&g_dump_epoch, 1);
+    atomic_store(&g_watch_hold, on != 0);
+    atomic_store(&g_watch_last_ns, watch_now_ns());
+}
 void crash_watch_frame(void) { if (atomic_load(&g_watch_pregame)) crash_watch_progress(0, "present frame"); }
 void crash_watch_pregame_done(void) { atomic_store(&g_watch_pregame, 0); }
 void crash_watch_pregame_again(void) { atomic_store(&g_watch_pregame, 1); }   // Back from a run to the front end: count progress by presented frames again (diag.c)
 void crash_dump_now(const char *why);
+// Sample the present counter here so the frame path needs no instrumentation.
+static void check_frame_stall(uint64_t now) {
+    static uint64_t last_frame, since, last_epoch;
+    static unsigned dumps;
+    static int pending;
+    static const unsigned after[] = {0, 10, 40};
+    if (atomic_load(&g_watch_hold)) return;
+    uint64_t frame = g_dump_frame(), epoch = atomic_load(&g_dump_epoch);
+    if (frame != last_frame || epoch != last_epoch) {
+        last_frame = frame; last_epoch = epoch; since = now; dumps = 0; pending = 0;
+    }
+    if (!frame) return;
+    uint64_t idle = (now - since) / 1000000000ull;
+    if (dumps < 3 && idle >= (uint64_t)g_dump_seconds + after[dumps]) {
+        LOG("[RED] stall: no frame presented for %llu s (dump %u of 3)", (unsigned long long)idle, ++dumps);
+        void (*wait_dump)(void) = atomic_load(&g_wait_dump);
+        if (wait_dump) wait_dump();
+        pending = !g_dump_threads();
+        if (pending) LOG("stall: scheduler lock busy, waiting for thread snapshot");
+    } else if (pending) pending = !g_dump_threads();
+}
+void crash_watch_stalls(uint64_t (*frame)(void), int (*dump)(void)) {
+    const char *s = getenv("DM_STALL_DUMP");
+    int seconds = s ? atoi(s) : 0;
+    if (seconds <= 0) return;
+    g_dump_seconds = (unsigned)seconds;
+    g_dump_frame = frame; g_dump_threads = dump;
+    atomic_store(&g_dump_epoch, 1);
+}
 static void *watchdog_main(void *arg) {
     (void)arg;
     for (;;) {
@@ -47,6 +84,7 @@ static void *watchdog_main(void *arg) {
         // which is misjudged on the spot as a hang and exits (accept inv_drag_out, local load 11, the watchdog thread was switched out between the two reads). Reading this way gives last ≤ now; and if the clock ever wraps around it is not judged either
         uint64_t last = atomic_load(&g_watch_last_ns), now = watch_now_ns();
         if (last > now) continue;
+        if (g_dump_seconds) check_frame_stall(now);
         if (atomic_load(&g_watch_hold)) { atomic_store(&g_watch_last_ns, now); continue; }   // suspended: no stall (crash_watch_hold)
         // Second-scale stall (progress has stopped for more than 1 second but has not yet reached the kill threshold): do not exit, dump what each thread is waiting on. When hitting a case of "only one frame every 2 seconds", the 15-second threshold cannot catch it and the log has nothing on what it is waiting for.
         // Dump only after entering a run; at most 3 dumps per process, at least 10 seconds between two dumps (the loading screen and the pause menu also stop ticks, do not let them flood the log)
@@ -327,8 +365,9 @@ void crash_install(void) {
     // Found by reading the code: iOS main.m did setenv DM_WATCH=30 by default → the player's launch was killed by SIGALRM at 30 s; the no-progress watchdog defaulted to 15 s → the pause menu (ticks stopped) was killed at 15 s
     const char *watch = getenv("DM_WATCH"), *stall = getenv("DM_WATCH_STALL");
     if (watch) alarm(atoi(watch));
-    if (watch || stall) {
+    if (watch || stall)
         g_watch_stall = stall && atoi(stall) > 0 ? (unsigned)atoi(stall) : 15;
+    if (g_watch_stall || g_dump_seconds) {
         atomic_store(&g_watch_last_ns, watch_now_ns());
         pthread_t th; if (pthread_create(&th, NULL, watchdog_main, NULL)) die("watchdog thread");
         pthread_detach(th);

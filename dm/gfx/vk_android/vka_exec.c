@@ -870,6 +870,7 @@ typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate; } part_arg;   //
 // A gate (vka_qsched.h "Waits for the CPU", vka_dev.c "Gates"): the replay's next submission to the queue waits for this value of the gate semaphore (0: none)
 static uint64_t g_gate_next;
 static uint64_t gate_take(void) { uint64_t g = g_gate_next; g_gate_next = 0; return g; }
+int vka_rp_gate_pending(void) { return vka_gate_unsignalled(g_gate_next); }
 static void part_submit(const void *a) {   // the part ends and goes to the queue (on the encoder thread when it is on)
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;
     if (vka_hung()) return;
@@ -2373,7 +2374,13 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         if (g_cb && vka_hung()) abandon_recording();
         op_hdr h; memcpy(&h, p, sizeof h);
         const void *a = p + 8;
-        if ((h.op == OP_DRAW || h.op == OP_DRAW_IDX) && h.size >= 8 && mdi_rest(h.op, a, h.size)) { p += h.size; continue; }
+        if (h.op == OP_DRAW || h.op == OP_DRAW_IDX) {
+            if (h.size >= 8 && mdi_rest(h.op, a, h.size)) { p += h.size; continue; }
+        } else if (h.op == OP_UPDATE_UB && V.ub_join && h.size >= 24) {
+            uint64_t n;
+            memcpy(&n, (const uint8_t *)a + 8, sizeof n);
+            if (!n) { p += h.size; continue; }
+        }
         if (g_memu_cover && !memu_allowed(h.op) && !(h.op == OP_BARRIER && memu_cross()) && !(h.op == OP_RENDER_COND && memu_ccross()) && !(h.op == OP_SET_RT && h.size >= 8 + sizeof(p_set_rt) && memu_same_rt(a))) g_memu_cover = 0;   // (mesh draws through compute: the look-ahead stopped here)
         int bar_kept = 0;   // a game barrier taken inside the open pass (vka_rp_game_barrier): no pass end, no full barrier
         switch (h.op) {   // GPU work other than a dispatch: after the barrier the dispatches before it left pending (vka_draw.c "Dispatch order"), and before a part ends at a draw

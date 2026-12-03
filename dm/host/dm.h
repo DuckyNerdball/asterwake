@@ -27,8 +27,9 @@ static inline int dm_host_thread_join(pthread_t thread, void **result) {
     return r;
 }
 
-// The message and its newline under one stream lock: written apart, another thread's line could land between them and two messages share a log line
-#define LOG(...) do { flockfile(stderr); fprintf(stderr, "[dm] " __VA_ARGS__); fputc('\n', stderr); funlockfile(stderr); } while (0)
+// A single stdio call keeps the line together and evaluates its arguments before locking stderr.
+// Frame statistics can take replay locks while gathering those arguments.
+#define LOG(fmt, ...) do { fprintf(stderr, "[dm] " fmt "\n", ##__VA_ARGS__); } while (0)
 #define die(...) do { LOG("FATAL " __VA_ARGS__); abort(); } while (0)
 // Log groups. LOGQ(g, ...) is a line default play would print (status, statistics, one-time notes): it prints only while group g is on. On Android every group starts
 // off, so default play writes none of them; on the Mac and Linux every group starts on. DM_LOG=<group>[,<group>...] | all | none sets them at start (read again when the
@@ -200,6 +201,8 @@ uint64_t dm_nvn_sub_cpu_ns(void);     // Cumulative CPU nanoseconds of submit (e
 void dm_backtrace(uint64_t fp);
 void crash_watch_progress(uint32_t tick, const char *stage);
 void crash_watch_frame(void);
+void crash_watch_stalls(uint64_t (*frame)(void), int (*dump)(void));   // configure before crash_install
+int svc_thread_stall_dump(void);   // zero while the scheduler lock is busy
 void crash_watch_pregame_done(void);
 uint64_t crash_watch_progress_count(void);
 void crash_dump_now(const char *why);   // Dump state on demand (threads + graphics wait points), without exiting

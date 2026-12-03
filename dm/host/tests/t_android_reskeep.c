@@ -109,8 +109,20 @@ static void test_keep_at_move(void) {
     CHECK(vkrk_keep_at_move(2049, 1, 2048) && !vkrk_keep_at_move(2048, 1, 2048), "a part of a MiB counts as one");
 }
 
+static void test_cooling(void) {
+    CHECK(vkrk_cool_active(4095, 4096) && vkrk_cool_active(0, 4096), "cool below the threshold");
+    CHECK(!vkrk_cool_active(4096, 4096) && !vkrk_cool_active(4097, 4096), "cooling stops at the threshold");
+    CHECK(!vkrk_cool_active(-1, 4096), "MemAvailable unknown: cooling stays off");
+    CHECK(!vkrk_cool_active(0, 0), "threshold 0: cooling disabled");
+    CHECK(vkrk_cool_budget(256, 4) == (64u << 20), "256 MiB/s gives 64 MiB per pass");
+    CHECK(vkrk_cool_budget(1, 4) == (256u << 10), "a small rate caps the window");
+    CHECK(vkrk_cool_budget(1, 3) == 85 * PG, "round the pass budget down to whole pages");
+    CHECK(vkrk_cool_budget(0, 4) == 0, "rate 0: no cooling budget");
+}
+
 int main(void) {
     test_keep_at_move();
+    test_cooling();
     test_all_resident();
     test_run_in_middle();
     test_window_borders();
