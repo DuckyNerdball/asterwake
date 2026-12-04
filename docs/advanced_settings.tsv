@@ -335,6 +335,7 @@ DM_OOT_FPS_UNLOCK	developer	Performance			text			both
 DM_OOT_LOD_SCALE	friendly	Graphics	Model detail distance	the game is slow in a town or field (models switch to simpler versions nearer)	choice	A little nearer (0.75)=0.75;Nearer (0.5)=0.5;Much nearer (0.3)=0.3	Full (the game's own)	game	Distant people, buildings and props look simpler and may change as you walk closer.			0400486024DEC000	slow;fps;lag		live
 DM_OOT_MAX_RESOLUTION	developer	Game			text			both							
 DM_OOT_SHADOW_RANGE	friendly	Graphics	Shadow range	the game is slow in a field or town (a shorter range draws fewer shadow casters)	choice	Long (500)=500;Medium (200)=200;Short (100)=100;Very short (50)=50	Full (the game's own)	game	Shadows end nearer to Link; at Short and Very short distant shadows stop at a line.			0400486024DEC000	slow;fps;lag		live
+DM_OOT_SHORT_YIELD	developer	Game			text			both							
 DM_OOT_TEXTURE_POOL_X2	developer	Memory			text			both							
 DM_OOT_WIDE_KEEP	developer	Diagnostics			text			both							
 DM_OPMODE	developer	Game			text			both							
@@ -567,6 +568,7 @@ DM_VK_FD_ALIAS	developer	Graphics			text			both
 DM_VK_FG	developer	Graphics			text			both							
 DM_VK_FG_OWNFMT	developer	Diagnostics			text			both							
 DM_VK_FG_REFRESH_CAP	developer	Graphics			text			both							
+DM_VK_FIRST_EDGES_AFTER_UPLOAD	developer	Graphics			text			both							
 DM_VK_FOUT_COMPS	developer	Graphics			text			both							
 DM_VK_FOUT_RETYPE	developer	Graphics			text			both							
 DM_VK_FRAME_RATE	developer	Memory			text			both							
@@ -673,6 +675,7 @@ DM_VK_MAPS_COMPACT	developer	Graphics			text			both
 DM_VK_MAPS_COMPACT_N	developer	Graphics			text			both							
 DM_VK_MAPS_HIST	developer	Diagnostics			text			both							
 DM_VK_MAPS_PERIOD_S	developer	Diagnostics			text			both							
+DM_VK_MAPS_SUBBLOCK	developer	Diagnostics			text			both							
 DM_VK_MDI_GPU	developer	Graphics			text			both							
 DM_VK_MEMLOG	developer	Diagnostics			text			both							
 DM_VK_MEMU_BENCH	developer	Diagnostics			text			both							
