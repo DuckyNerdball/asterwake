@@ -84,8 +84,13 @@ class Predict(unittest.TestCase):
         tsv = (REPO / 'docs/advanced_settings.tsv').read_text(encoding='utf-8')
         row = next(l.split('\t') for l in tsv.splitlines() if l.startswith('DM_VK_PREDICT\t'))
         self.assertTrue(row[10], 'the row is owned by the toggle')
-        ga = (REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('AdvancedSettings.effective(this, "DM_VK_PREDICT", id))) env.add("DM_VK_PREDICT=1")', ga)
+        src = REPO / 'android/app/src/main/java/dev/nxnative/android'
+        prefs = (src / 'Prefs.java').read_text(encoding='utf-8')
+        getter = section(prefs, 'static boolean predictPipelines(Context c, String titleId)', '\n    }')
+        self.assertIn('AdvancedSettings.effective(c, "DM_VK_PREDICT", titleId)', getter)
+        self.assertIn('value == null ? Recommend.bool(rec(c, titleId, Recommend.PREDICT_PIPELINES), false) : "1".equals(value)', getter)
+        ga = (src / 'GameActivity.java').read_text(encoding='utf-8')
+        self.assertIn('if (Prefs.predictPipelines(this, id)) env.add("DM_VK_PREDICT=1");', ga)
 
     def test_off_path_unchanged(self):
         """Off (no store entries) the draw and lookup paths are the original code: no hook in the draw path, nothing in the map's entry, the store asked only on a miss"""

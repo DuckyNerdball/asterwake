@@ -719,7 +719,7 @@ DM_VK_OBJCOUNT	developer	Diagnostics			text			both
 DM_VK_OCCLUSION	developer	Graphics			text			both							
 DM_VK_ONE_LANE	developer	Graphics			text		The game profile's one-lane shaders with Qualcomm's driver, none with others	both							
 DM_VK_ONE_LANE_BASE	developer	Graphics			text			both							
-DM_VK_OOT_LIGHT_ATLAS_PREFETCH	developer	Diagnostics			text			game
+DM_VK_OOT_LIGHT_ATLAS_PREFETCH	developer	Diagnostics			text			game							
 DM_VK_OQ_MIN1	developer	Diagnostics			text			both							
 DM_VK_OQ_SPLIT_PASS	developer	Diagnostics			text		1 with Qualcomm's driver when the game profile asks for it, 0 otherwise	both							
 DM_VK_OVERLAY	developer	Graphics			text			both							
