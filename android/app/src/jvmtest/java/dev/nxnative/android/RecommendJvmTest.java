@@ -142,6 +142,10 @@ public final class RecommendJvmTest {
         Map<String, String> thorOld = new LinkedHashMap<>(gf);
         thorOld.put("driver.version", "0x802a4035");
         check(Recommend.driver(oot, thorOld) == null, "Ocarina of Time: Qualcomm 0x802a4035 (Adreno 740): no system driver");
+        Map<String, String> thorTurnip = Map.of("gpu.vendor", "0x5143", "gpu.device", "0x43050a01", "driver.id", "18");
+        Map<String, String> thorSettings = Recommend.values(oot, thorTurnip);
+        check(thorSettings.entrySet().containsAll(Map.of("res_preset", "performance", "upscaler", "sgsr1", "fps_cap", "30", "vegetation", "on",
+                "keep_gpu_up", "on", "pso_async", "on", "predict_pipelines", "on").entrySet()), "Ocarina of Time on Thor with Turnip: " + thorSettings);
         thorOld.put("driver.version", "0x80320040");
         check("system".equals(Recommend.driver(oot, thorOld)), "Ocarina of Time: Qualcomm 0x80320040: system driver");
         // top bit set: the compare is unsigned 32-bit, never a signed int

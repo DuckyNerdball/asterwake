@@ -317,6 +317,9 @@ One row per profile; the notes are each profile's `README.md`.
   | `fps_cap` | `own`, `60`, `30`, `20`, `15`; a game with a frame limit (`fps_decouple sead`, `fps_limit`): `60`, `45`, `40`, `30`, `20` | Frame rate cap |
   | `drs` | `off`, `80` … `30` (a game with `drs_ctl`) | Dynamic resolution |
   | `vegetation` | `on`, `off` (a game with `mesh_vegetation_cut`) | Full vegetation |
+  | `keep_gpu_up` | `on`, `off` | Keep GPU clock up |
+  | `pso_async` | `on`, `off` | Background pipelines |
+  | `predict_pipelines` | `on`, `off` | Predict unseen pipelines |
   | `skip_layers` | `on`, `off` (a game with `skip_layers`) | Speedhack |
   | `option.<ENV>` | `on`, `off` (a profile `option` row) | the option's row |
 

@@ -106,6 +106,7 @@
     X(DM_VK_DS_FIRST_HERE,       1, live, tex, "", 0, "=0: a depth / stencil target's first content (its zero clear, a zero-shared image's new memory) goes through...") \
     X(DM_VK_DYN_FILTER,          1, live, draw, "", 0, "0 / 2: 1 skips dynamic state and pipeline binds equal to the last ones; 0 sets them at every draw; 2 sets...") \
     X(DM_VK_EAGER_TEX,           0, live, tex, "", 0, "1: a texture pool slot makes and uploads its texture when the slot is written, and the image cache keeps...") \
+    X(DM_VK_OOT_LIGHT_ATLAS_PREFETCH, 0, live, tex, "", 0, "1: prepare Hyrule Field's baked-lighting atlases when their sampled pool slots are written") \
     X(DM_VK_ENC,                 1, live, sync, "", 0, "0: the replay makes its vkCmd* calls itself instead of through the command encoder thread (vka_enc.c,...") \
     X(DM_VK_ENC_BATCH,           4096, live, sync, "", 0, "=<bytes>: the replay feeds the command encoder thread in batches of that many bytes instead of waking it for...") \
     X(DM_VK_ENC_SPIN,            200, live, sync, "", 0, "=<us>: how long the command encoder thread and the replay thread wait for each other on WFE before they sleep...") \

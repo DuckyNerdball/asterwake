@@ -467,13 +467,13 @@ final class GameSettings {
         if (Prefs.drsGame(id) && (!simple || Prefs.rec(a, id, Recommend.DRS) != null))   // the host's dynamic resolution slider: testers only for a game with Resolution presets (Quality is the game's own dynamic resolution), unless the profile recommends a value on this phone
             speed.add(track(recRows, Recommend.DRS, new Ui.Setting(a, "📏", Tx.s(R.string.common_dynamic_resolution), v -> drs(a, g, again)).value(drsValue(Prefs.drs(a, id))).chevron(a)));
         // The ADPF reports against the game's shortest period with any GPU clock floor (DM_VK_ADPF_SPAN_ANY): fixes a game stuck at a low frame rate after a menu on a phone whose
-        // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat), so off unless the player turns it on
-        speed.add(new Ui.Setting(a, "🌡️", Tx.s(R.string.game_keep_gpu_clock_up), null).toggle(a, Prefs.keepGpuUp(a, id), (b, on) -> Prefs.keepGpuUp(a, id, on))
-                .says(Tx.s(R.string.game_keep_gpu_clock_up_on), Tx.s(R.string.game_keep_gpu_clock_up_off)));
-        // The boot hold's predicted pipelines (DM_VK_PREDICT, vka_prediction.inc), stored as the game's own Advanced value; off: the value removed (Auto, which is off)
-        speed.add(new Ui.Setting(a, "🔮", Tx.s(R.string.game_predict_pipelines), null)
-                .toggle(a, "1".equals(AdvancedSettings.effective(a, "DM_VK_PREDICT", id)), (b, on) -> AdvancedSettings.set(a, "DM_VK_PREDICT", id, on ? "1" : null))
-                .says(Tx.s(R.string.game_predict_pipelines_on), Tx.s(R.string.game_predict_pipelines_off)));
+        // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat)
+        speed.add(track(recRows, Recommend.KEEP_GPU_UP, new Ui.Setting(a, "🌡️", Tx.s(R.string.game_keep_gpu_clock_up), null)
+                .toggle(a, Prefs.keepGpuUp(a, id), (b, on) -> { Prefs.keepGpuUp(a, id, on); refresh[0].run(); })
+                .says(Tx.s(R.string.game_keep_gpu_clock_up_on), Tx.s(R.string.game_keep_gpu_clock_up_off))));
+        speed.add(track(recRows, Recommend.PREDICT_PIPELINES, new Ui.Setting(a, "🔮", Tx.s(R.string.game_predict_pipelines), null)
+                .toggle(a, Prefs.predictPipelines(a, id), (b, on) -> { Prefs.predictPipelines(a, id, on); refresh[0].run(); })
+                .says(Tx.s(R.string.game_predict_pipelines_on), Tx.s(R.string.game_predict_pipelines_off))));
         speed.add(track(recRows, Recommend.DRIVER, new Ui.Setting(a, "🎮", Tx.s(R.string.common_gpu_driver), v -> driver(a, g, again)).value(driverShort(a, id)).chevron(a)));
 
         // ---- Game options: the profile's own switches ----
@@ -570,8 +570,9 @@ final class GameSettings {
                 .says(Tx.s(R.string.game_less_cpu_a_pass_on), Tx.s(R.string.game_dynamic_rendering)));
         advanced.add(new Ui.Setting(a, "⚡", Tx.s(R.string.game_fast_fp16_shader_math), null).toggle(a, Prefs.fp16(a, id), (b, on) -> Prefs.fp16(a, id, on))
                 .says(Tx.s(R.string.game_fp16_on_turnip_faster), Tx.s(R.string.game_fp16_default_precision)));
-        advanced.add(new Ui.Setting(a, "🧵", Tx.s(R.string.game_background_pipelines), null).toggle(a, Prefs.psoAsync(a, id), (b, on) -> Prefs.psoAsync(a, id, on))
-                .says(Tx.s(R.string.game_a_short_pop_in_not), Tx.s(R.string.game_made_when_first_drawn_may)));
+        advanced.add(track(recRows, Recommend.PSO_ASYNC, new Ui.Setting(a, "🧵", Tx.s(R.string.game_background_pipelines), null)
+                .toggle(a, Prefs.psoAsync(a, id), (b, on) -> { Prefs.psoAsync(a, id, on); refresh[0].run(); })
+                .says(Tx.s(R.string.game_a_short_pop_in_not), Tx.s(R.string.game_made_when_first_drawn_may))));
         if (ShaderLibs.layerCovers(id, null)) advanced.add(layerSwitch(a, g, again));
         advanced.add(new Ui.Setting(a, "💾", Tx.s(R.string.game_ram_saver), null).toggle(a, Prefs.ramSaver(a, id), (b, on) -> { Prefs.ramSaver(a, id, on); if (!on) Prefs.ramSaverStrong(a, id, false); })
                 .says(Tx.s(R.string.game_texture_data_in_a_file), Tx.s(R.string.game_texture_data_in_compressed_ram)));

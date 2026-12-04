@@ -22,8 +22,10 @@ final class Recommend {
 
     /** The settings a row can set, in the order the log and the summary list them; "option.&lt;ENV&gt;" (a profile option row) comes after them */
     static final String RES_PRESET = "res_preset", DRIVER = "driver", UPSCALER = "upscaler", HOLD60 = "hold60", FPS_CAP = "fps_cap", DRS = "drs",
-            VEGETATION = "vegetation", SKIP_LAYERS = "skip_layers", OPTION = "option.";
-    static final List<String> SETTINGS = Collections.unmodifiableList(Arrays.asList(RES_PRESET, DRIVER, UPSCALER, HOLD60, FPS_CAP, DRS, VEGETATION, SKIP_LAYERS));
+            VEGETATION = "vegetation", KEEP_GPU_UP = "keep_gpu_up", PSO_ASYNC = "pso_async", PREDICT_PIPELINES = "predict_pipelines",
+            SKIP_LAYERS = "skip_layers", OPTION = "option.";
+    static final List<String> SETTINGS = Collections.unmodifiableList(Arrays.asList(RES_PRESET, DRIVER, UPSCALER, HOLD60, FPS_CAP, DRS, VEGETATION,
+            KEEP_GPU_UP, PSO_ASYNC, PREDICT_PIPELINES, SKIP_LAYERS));
 
     /** The values, each list in the order of the launcher's own (Tx.arr(R.array.arr_upscaler_modes), Tx.arr(R.array.arr_dlss_modes), Prefs.DRS_NAMES, Prefs.FPS_CAPS, Prefs.PACE_CAPS): the index is the stored value */
     static final String[] UPSCALERS = {"nearest", "bilinear", "fsr1", "native", "sgsr1"};
@@ -221,7 +223,10 @@ final class Recommend {
             case HOLD60: return Collections.singletonList("hold60");
             case FPS_CAP: return Collections.singletonList("fps_cap");
             case DRS: return Collections.singletonList("drs2");
-            case VEGETATION: return Collections.singletonList("full_vegetation");
+            case VEGETATION: return Arrays.asList("full_vegetation", "adv:DM_OOT_FOLIAGE_DISTANCE", "adv:DM_OOT_LOD_SCALE");
+            case KEEP_GPU_UP: return Collections.singletonList("vk_adpf_span_any");
+            case PSO_ASYNC: return Collections.singletonList("vk_pso_async");
+            case PREDICT_PIPELINES: return Collections.singletonList("adv:DM_VK_PREDICT");
             case SKIP_LAYERS: return Collections.singletonList("vk_skip_layers");
             default: return setting.startsWith(OPTION) ? Collections.singletonList("opt_" + setting.substring(OPTION.length())) : Collections.emptyList();
         }
@@ -237,6 +242,9 @@ final class Recommend {
             case FPS_CAP: return "Frame rate cap";
             case DRS: return "Dynamic resolution";
             case VEGETATION: return "Full vegetation";
+            case KEEP_GPU_UP: return "Keep GPU clock up";
+            case PSO_ASYNC: return "Background pipelines";
+            case PREDICT_PIPELINES: return "Predict unseen pipelines";
             case SKIP_LAYERS: return "Speedhack";
             default: return setting;
         }

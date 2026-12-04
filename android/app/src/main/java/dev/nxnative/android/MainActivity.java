@@ -73,7 +73,6 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         Logs.init(this);   // DM_LOG in env.txt: the launcher's info lines in logcat (default none)
-        ThorProfile.seedOotDistances(this);   // (the Thor only) before a game page lists the rows
         if (saved == null && ThorLowerScreen.moveToTop(this)) return;   // the Thor: opened on the lower screen, Home starts again on the top one
         if (!bundledCompanions && ThorLowerScreen.presentationDisplay(this) != null) {   // once per process, two screens only: the APK's companion packages
             bundledCompanions = true;
