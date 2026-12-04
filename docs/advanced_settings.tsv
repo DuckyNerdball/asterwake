@@ -675,7 +675,7 @@ DM_VK_MAPS_COMPACT	developer	Graphics			text			both
 DM_VK_MAPS_COMPACT_N	developer	Graphics			text			both							
 DM_VK_MAPS_HIST	developer	Diagnostics			text			both							
 DM_VK_MAPS_PERIOD_S	developer	Diagnostics			text			both							
-DM_VK_MAPS_SUBBLOCK	developer	Diagnostics			text			both							
+DM_VK_MAPS_SUBBLOCK	developer	Diagnostics			text		1 for Ocarina of Time on Turnip, 0 elsewhere	both							
 DM_VK_MDI_GPU	developer	Graphics			text			both							
 DM_VK_MEMLOG	developer	Diagnostics			text			both							
 DM_VK_MEMU_BENCH	developer	Diagnostics			text			both							
