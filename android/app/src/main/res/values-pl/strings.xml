@@ -872,6 +872,7 @@
     <string name="game_the_base_game">gra podstawowa</string>
     <string name="game_handheld">Przenośny</string>
     <string name="game_docked">Zadokowany</string>
+    <string name="game_console_mode">Tryb konsoli</string>
     <string name="game_changed">Zmieniono</string>
     <string name="game_no_path">brak ścieżki</string>
     <string name="game_the_game_s_pack_with">Pakiet gry z shaderami, plikami tymczasowymi, logami i linkami do DLC. Granie wymaga potem ponownego przygotowania; zapisy zostają.</string>

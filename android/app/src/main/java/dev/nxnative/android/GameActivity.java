@@ -675,6 +675,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // mode that give that size (graphics_scale rows), as its profile says (Profile.resolutionEnv); nothing for a game with neither
         Profile prof = Profile.of(id);
         if (prof != null) env.addAll(prof.resolutionEnv(Prefs.startWindow(this, id)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
+        // Console mode (Prefs.opMode): docked or handheld, where Resolution does not set the mode (graphics_scale rows); a Switch 2 game's graphics scale follows the mode
+        if ((prof == null || !prof.resolutionLive()) && Prefs.opMode(this, id) >= 0) env.add("DM_OPMODE=" + Prefs.opMode(this, id));
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
         if (prof != null && prof.renderCfg()) { startRender = Prefs.render(this, prof, id); env.addAll(Profile.renderEnv(startRender)); }

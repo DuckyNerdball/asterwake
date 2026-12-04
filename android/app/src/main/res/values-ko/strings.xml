@@ -857,6 +857,7 @@
     <string name="game_the_base_game">기본 게임</string>
     <string name="game_handheld">휴대 모드</string>
     <string name="game_docked">독 모드</string>
+    <string name="game_console_mode">콘솔 모드</string>
     <string name="game_changed">변경됨</string>
     <string name="game_no_path">경로 없음</string>
     <string name="game_the_game_s_pack_with">게임 팩(셰이더 포함), 임시 파일, 로그, DLC 링크. 삭제하면 플레이하려면 다시 준비해야 하며, 세이브는 남아요.</string>

@@ -867,6 +867,7 @@
     <string name="game_the_base_game">le jeu de base</string>
     <string name="game_handheld">Portable</string>
     <string name="game_docked">TV</string>
+    <string name="game_console_mode">Mode de la console</string>
     <string name="game_changed">Modifié</string>
     <string name="game_no_path">aucun chemin</string>
     <string name="game_the_game_s_pack_with">Le pack du jeu avec ses shaders, fichiers temporaires, journaux et liens de DLC. Jouer demandera ensuite Préparer à nouveau ; les sauvegardes de jeu sont conservées.</string>

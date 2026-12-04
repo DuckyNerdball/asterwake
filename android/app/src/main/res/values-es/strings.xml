@@ -867,6 +867,7 @@
     <string name="game_the_base_game">el juego base</string>
     <string name="game_handheld">Portátil</string>
     <string name="game_docked">Sobremesa</string>
+    <string name="game_console_mode">Modo de la consola</string>
     <string name="game_changed">Cambiado</string>
     <string name="game_no_path">sin ruta</string>
     <string name="game_the_game_s_pack_with">El paquete del juego con sus shaders, archivos temporales, registros y enlaces de DLC. Después, jugar requiere Preparar de nuevo; las partidas se conservan.</string>

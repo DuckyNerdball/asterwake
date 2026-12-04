@@ -62,6 +62,11 @@ Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat 
 - **What it does:** every game. Imports a mod as a .zip: replacement data files (text, textures, a translation) apply at the next start; code mods (`exefs/`, `exefs_patches/` .ips) apply after **Build with mods**. See [Mods](Mods).
 - **Default:** none installed.
 
+### Console mode
+- **What it does:** starts the game as on a docked console (**Docked**) or in the hand (**Handheld**), Switch 1 and Switch 2 games alike; a Switch 2 game's graphics scale follows the mode. Games whose **Resolution** already picks docked or handheld (Mario Kart World, Mario Tennis Fever, Splatoon Raiders, Fast Fusion, Ocarina of Time) take the mode from there and have no Console mode row. Applies at the next start.
+- **When to toggle:** Handheld for a lighter picture and a higher frame rate in games that draw less in handheld mode; Docked for the sharper picture, or for features a game offers only docked.
+- **Default:** the game's profile: Docked, or Handheld where the profile says so.
+
 ### Game language
 - **What it does:** the language the game starts in. **Phone's language · …** (the default) follows the phone when the game offers that language, else English (US); or pick one of the game's own languages. The list is the game's own.
 - **When to toggle:** if the game shows the wrong language, or you want it in another one.

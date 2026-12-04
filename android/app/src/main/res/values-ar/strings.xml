@@ -882,6 +882,7 @@
     <string name="game_the_base_game">اللعبة الأساسية</string>
     <string name="game_handheld">محمول</string>
     <string name="game_docked">مُرسى</string>
+    <string name="game_console_mode">وضع الجهاز</string>
     <string name="game_changed">تم التغيير</string>
     <string name="game_no_path">لا يوجد مسار</string>
     <string name="game_the_game_s_pack_with">حزمة اللعبة مع مُظلِّلاتها وملفاتها المؤقتة وسجلاتها وروابط DLC. يحتاج اللعب بعدها إلى إعادة التجهيز؛ وتبقى ملفات الحفظ.</string>

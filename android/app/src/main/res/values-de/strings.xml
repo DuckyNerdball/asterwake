@@ -862,6 +862,7 @@
     <string name="game_the_base_game">das Basisspiel</string>
     <string name="game_handheld">Handheld</string>
     <string name="game_docked">TV-Modus</string>
+    <string name="game_console_mode">Konsolenmodus</string>
     <string name="game_changed">Geändert</string>
     <string name="game_no_path">kein Pfad</string>
     <string name="game_the_game_s_pack_with">Das Paket des Spiels mit seinen Shadern, temporären Dateien, Logs und DLC-Links. Danach muss „Spielen“ erneut vorbereitet werden; Spielstände bleiben.</string>

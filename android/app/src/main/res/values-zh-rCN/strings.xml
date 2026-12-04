@@ -857,6 +857,7 @@
     <string name="game_the_base_game">基础游戏</string>
     <string name="game_handheld">掌机模式</string>
     <string name="game_docked">底座模式</string>
+    <string name="game_console_mode">主机模式</string>
     <string name="game_changed">已更改</string>
     <string name="game_no_path">无路径</string>
     <string name="game_the_game_s_pack_with">游戏的游戏包，包含其着色器、临时文件、日志和 DLC 链接。之后游玩需要重新准备；存档会保留。</string>
