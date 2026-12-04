@@ -106,7 +106,7 @@ recommend	driver.id=8,driver.version>=0x80320000	driver=system
 recommend	any	res_preset=performance	vegetation=off
 # AYN Thor with Turnip, measured in field combat and town traversal. See README.md "Asterwake on Adreno 740".
 # The Hyrule Field long-route read-ahead and pool-release comparisons are in README.md "Asterwake on Adreno 740".
-recommend	gpu.vendor=0x5143,gpu.device=0x43050a01,driver.id=18	fps_cap=30	upscaler=sgsr1	vegetation=on	keep_gpu_up=on	pso_async=on	predict_pipelines=on	option.DM_OOT_FPS_UNLOCK=on	option.DM_VK_PREWARM=on	option.DM_VK_PSO_SLOTS=on	option.DM_VK_RC_GPU=on	option.DM_MEM_KEEP_MB=on	option.DM_VK_UNPLACE_ASYNC=on	option.DM_VK_RAWLOAD=on	option.DM_OOT_SHORT_YIELD=on	option.DM_VK_REPLAY_HOT=on	option.DM_VK_PUSH_DELTA=on	option.DM_VK_FIRST_EDGES_AFTER_UPLOAD=on	option.DM_VK_OOT_LIGHT_ATLAS_PREFETCH=on
+recommend	gpu.vendor=0x5143,gpu.device=0x43050a01,driver.id=18	fps_cap=30	upscaler=sgsr1	vegetation=on	keep_gpu_up=on	pso_async=on	predict_pipelines=on	option.DM_OOT_FPS_UNLOCK=on	option.DM_VK_PREWARM=on	option.DM_VK_PSO_SLOTS=on	option.DM_VK_RC_GPU=on	option.DM_MEM_KEEP_MB=on	option.DM_VK_UNPLACE_ASYNC=on	option.DM_VK_RAWLOAD=on	option.DM_OOT_SHORT_YIELD=on	option.DM_VK_REPLAY_HOT=on	option.DM_VK_PUSH_DELTA=on	option.DM_VK_FIRST_EDGES_AFTER_UPLOAD=on	option.DM_VK_OOT_LIGHT_ATLAS_PREFETCH=on	option.DM_VK_OCCLUSION=on
 # Advanced › 3D scene (testers): fixed scales, labelled by scale (the launcher adds the size at the Advanced window where it has an output row). Names kept from before the
 # presets: a stored choice keeps working (ResPresets.current maps it to a preset where one matches)
 scene_scale	720p	0.6133	fixed	Fixed 0.6133
@@ -234,6 +234,7 @@ option	DM_VK_REPLAY_HOT	Faster graphics recording	Uses faster fence lookups and 
 option	DM_VK_PUSH_DELTA	Partial descriptor updates	Writes only changed graphics descriptors when the pipeline layout stays the same.	live
 option	DM_VK_FIRST_EDGES_AFTER_UPLOAD	Defer texture edge checks	Checks the edges of newly uploaded compressed textures after their first copy.	restart
 option	DM_VK_OOT_LIGHT_ATLAS_PREFETCH	Preload lighting atlases	Prepares baked-lighting textures when their sampled slots are registered.	live
+option	DM_VK_OCCLUSION	Skip occlusion counts	Every hidden-object test reads as visible, so Turnip no longer idles the GPU after each one: Hyrule Field 21.9-23.1 fps against 20.3-21.3, Castle Town 24.3 against 23.2-23.5	restart	value=0
 option	DM_VK_PROFILE_EDITS	Shader edits	This profile's checked shader edits: Castle Town ran 19.4 fps with them, 7.7 without, on the Thor	restart
 option	DM_VK_MESH_PAYLOAD_DIRECT	Direct mesh payload reads	Mesh shader reads the translator can resolve go straight to the payload	restart
 option	DM_MEM_FILEBACK_KINDS	Textures in storage	Texture memory in a file on storage instead of RAM, without the detail loss of RAM saver (RAM pools made Android swap 0.6 GB)	restart value=shader,texture
