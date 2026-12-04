@@ -119,6 +119,7 @@
     X(DM_VK_FG,                  VKS_AT_USE, env, host, "", 0, "(read outside vk_android) not read as a switch: a prefix in the Vulkan replayer's list of the live run's settings it does not take from...") \
     X(DM_VK_FG_OWNFMT,           1, live, present, "", 0, "0: makes frame generation blit a window texture that shares its image with another format in the image's...") \
     X(DM_VK_FG_REFRESH_CAP,      1, live, present, "", 0, "frame generation makes no more images per game frame than the panel's refreshes in the game's period (display...") \
+    X(DM_VK_FIRST_EDGES_AFTER_UPLOAD, 0, restart, tex, "", 0, "1: hash edges after the first tracked compressed texture upload") \
     X(DM_VK_FOUT_COMPS,          1, live, shader, "", 0, "0: pixel shaders' colour outputs write every component of their targets, as before, instead of only the...") \
     X(DM_VK_FOUT_RETYPE,         1, live, draw, "", 0, "=0: a pixel shader's float output into a UINT / SINT attachment is not retyped (vka_spv_fout_retype); that...") \
     X(DM_VK_FRAME_RATE,          1, live, present, "", 0, "0: the window is not given the game's frame rate (ANativeWindow_setFrameRate, held by DM_VK_FRAME_RATE_HOLD);...") \
@@ -223,6 +224,7 @@
     X(DM_VK_MAPS_COMPACT_N,      8, live, mem, "", 0, "=<n>: placed segments compacted in one round (a round at most every 20 s)") \
     X(DM_VK_MAPS_HIST,           40, live, mem, "", 0, "=<percent>: from this share of vm.max_map_count the memory maps thread logs the 10 largest groups of maps...") \
     X(DM_VK_MAPS_PERIOD_S,       5, live, mem, "", 0, "=<s>: seconds between two counts of the process's memory maps") \
+    X(DM_VK_MAPS_SUBBLOCK,       VKS_AT_USE, restart, mem, "", 0, "Track 16 KiB protection changes within 256 KiB map snapshot blocks") \
     X(DM_VK_MDI_GPU,             1, live, draw, "", 0, "0: reads an indirect-count multi-draw's count on the CPU while recording and makes each record a draw of its...") \
     X(DM_VK_MEMLOG,              VKS_AT_USE, env, mem, "", 0, "=<MiB>: a memory: log line each time the replay's placed pools, images and scratch memory have taken that...") \
     X(DM_VK_MEMU_BENCH,          VKS_AT_USE, restart, shader, "", 0, "1: runs a compute benchmark once the Vulkan device is made and logs mesh bench: lines: first the invocations...") \

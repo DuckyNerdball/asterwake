@@ -23,6 +23,7 @@
 #include "vka_place.h"
 #include "vka_gmem.h"
 #include "vka_lowram.h"
+#include "game_profile.h"
 #include "../../host/dm.h"
 #include <errno.h>
 #include <limits.h>
@@ -174,17 +175,41 @@ static void fault_explain(void *addr) {
 // Hits (answers from a snapshot that was not read again for them) are checked against the text: the first 16, then every 64th; a difference turns the snapshot off for
 // the run ([RED], with the range and the first run that differs). DM_VK_MAPS_CACHE=0: the text each time
 typedef struct { uintptr_t lo, hi; int prot; } prun;
-enum { MAXRUN = 64, MAXRUN_ = MAXRUN, PBLK_SHIFT = 18 };
+enum { MAXRUN = 64, MAXRUN_ = MAXRUN, PBLK_SHIFT = 18, PSUB_SHIFT = 14, PSUB_BITS = 16, PSUB_MASK = 0xffff };
 static _Atomic uint64_t g_pgen = 1;
-static _Atomic(_Atomic uint64_t *) g_pblk; static uintptr_t g_pg_lo, g_pg_hi;   // the guest block's generation per 256 KiB block (allocated at the first read)
+static int g_psub;   // immutable after g_pblk is published
+static _Atomic(_Atomic uint64_t *) g_pblk; static uintptr_t g_pg_lo, g_pg_hi;   // generation and dirty bits per 256 KiB block (allocated on the first read)
 // Snapshot reads begun and ended (+1 each: odd while one runs)
 static _Atomic uint64_t g_snap_reads;
+static uint64_t prot_submask(uintptr_t lo, uintptr_t hi) {
+    const uintptr_t mask = ((uintptr_t)1 << PBLK_SHIFT) - 1;
+    unsigned first = (lo & mask) >> PSUB_SHIFT, last = ((hi - 1) & mask) >> PSUB_SHIFT;
+    return ((UINT64_C(1) << (last + 1)) - 1) ^ ((UINT64_C(1) << first) - 1);
+}
 static void prot_mark(uintptr_t a, size_t n) {   // async-signal-safe (the dirty tracker unprotects in its fault handler): atomics only
-    uint64_t g = atomic_fetch_add_explicit(&g_pgen, 1, memory_order_acq_rel) + 1;
     _Atomic uint64_t *b = atomic_load_explicit(&g_pblk, memory_order_acquire);
     if (!b || !n) return;
     uintptr_t lo = a > g_pg_lo ? a : g_pg_lo, hi = a + n < g_pg_hi ? a + n : g_pg_hi;
-    for (uintptr_t x = lo; x < hi; x = ((x >> PBLK_SHIFT) + 1) << PBLK_SHIFT) {   // the block's generation only rises: a thread that took an older one and stores late must not hide a newer change
+    if (lo >= hi) return;
+    if (g_psub) {
+        // The RMW orders this mark with snapshot start. Same-epoch writers merge their bits.
+        uint64_t epoch = atomic_fetch_or_explicit(&g_pgen, 0, memory_order_acq_rel);
+        for (uintptr_t x = lo; x < hi;) {
+            uintptr_t edge = ((x >> PBLK_SHIFT) + 1) << PBLK_SHIFT;
+            uint64_t bits = prot_submask(x, hi < edge ? hi : edge);
+            _Atomic uint64_t *entry = &b[(x - g_pg_lo) >> PBLK_SHIFT];
+            uint64_t seen = atomic_load_explicit(entry, memory_order_relaxed);
+            while ((seen >> PSUB_BITS) <= epoch) {
+                uint64_t next = (epoch << PSUB_BITS) | bits;
+                if ((seen >> PSUB_BITS) == epoch) next |= seen;
+                if (seen == next || atomic_compare_exchange_weak_explicit(entry, &seen, next, memory_order_release, memory_order_relaxed)) break;
+            }
+            x = edge;
+        }
+        return;
+    }
+    uint64_t g = atomic_fetch_add_explicit(&g_pgen, 1, memory_order_acq_rel) + 1;
+    for (uintptr_t x = lo; x < hi; x = ((x >> PBLK_SHIFT) + 1) << PBLK_SHIFT) {
         _Atomic uint64_t *e = &b[(x - g_pg_lo) >> PBLK_SHIFT]; uint64_t o = atomic_load_explicit(e, memory_order_relaxed);
         while (o < g && !atomic_compare_exchange_weak_explicit(e, &o, g, memory_order_release, memory_order_relaxed)) {}
     }
@@ -305,10 +330,13 @@ static int snap_read(void) {   // the guest block's runs from the text; caller h
         if (!gb || !gs) return 0;
         g_pg_lo = (uintptr_t)gb & ~(((uintptr_t)1 << PBLK_SHIFT) - 1); g_pg_hi = (uintptr_t)gb + gs;
         _Atomic uint64_t *b = calloc(((g_pg_hi - g_pg_lo) >> PBLK_SHIFT) + 1, sizeof *b); if (!b) return 0;
+        g_psub = VKA_ENV("DM_VK_MAPS_SUBBLOCK",
+            V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400486024DEC000")) != 0;
         atomic_store_explicit(&g_pblk, b, memory_order_release);
     }
     atomic_fetch_add(&g_snap_reads, 1);
-    uint64_t g0 = atomic_load_explicit(&g_pgen, memory_order_acquire);
+    uint64_t g0 = g_psub ? atomic_fetch_add_explicit(&g_pgen, 1, memory_order_acq_rel)
+                        : atomic_load_explicit(&g_pgen, memory_order_acquire);
     FILE *f = fopen("/proc/self/maps", "re"); if (!f) { atomic_fetch_add(&g_snap_reads, 1); return 0; }
     char ln[512]; int err = 0, ok = 1; g_snap.n = 0;
     while (maps_line(f, ln, sizeof ln, &err)) {
@@ -324,16 +352,24 @@ static int snap_read(void) {   // the guest block's runs from the text; caller h
     fclose(f);
     atomic_fetch_add(&g_snap_reads, 1);
     if (!ok || err) { g_snap.n = 0; return 0; }   // a truncated snapshot would answer "unmapped" for the rest (and the copy would zero those bytes)
-    // A mark of generation g <= g0 took its number before g0 was loaded, after its call (prot_mark runs after the system call; the fetch_add and this acquire load are
-    // ordered on g_pgen), so the text read after the load already shows that change: only marks above g0 make the snapshot stale. (With g0 itself the bound, the mark
-    // that took g0 made every snapshot read right after it stale: a second read for nothing.)
+    // Marks run after the mapping syscall. The new epoch distinguishes marks after this read began.
+    // With per-operation generations, only marks that took their number after g0 can invalidate the read.
     g_snap.gen = g0 + 1; g_snap.ok = 1;
     return 1;
 }
-static int snap_valid(uintptr_t lo, uintptr_t hi) {   // no block of [lo, hi) changed since the snapshot began (marked g_snap.gen or later)
+static int snap_valid(uintptr_t lo, uintptr_t hi) {
     _Atomic uint64_t *b = atomic_load_explicit(&g_pblk, memory_order_acquire);
     if (!g_snap.ok || !b || lo < g_pg_lo || hi > g_pg_hi) return 0;
-    for (uintptr_t x = lo; x < hi; x = ((x >> PBLK_SHIFT) + 1) << PBLK_SHIFT) if (atomic_load_explicit(&b[(x - g_pg_lo) >> PBLK_SHIFT], memory_order_acquire) >= g_snap.gen) return 0;
+    for (uintptr_t x = lo; x < hi;) {
+        uintptr_t edge = ((x >> PBLK_SHIFT) + 1) << PBLK_SHIFT;
+        uint64_t seen = atomic_load_explicit(&b[(x - g_pg_lo) >> PBLK_SHIFT], memory_order_acquire);
+        if (!g_psub) {
+            if (seen >= g_snap.gen) return 0;
+        } else if ((seen >> PSUB_BITS) >= g_snap.gen) {
+            if ((seen & PSUB_MASK) & prot_submask(x, hi < edge ? hi : edge)) return 0;
+        }
+        x = edge;
+    }
     return 1;
 }
 static int snap_runs(uintptr_t lo, uintptr_t hi, prun *out, int max) {   // [lo, hi) from the snapshot; 0 = more than max runs

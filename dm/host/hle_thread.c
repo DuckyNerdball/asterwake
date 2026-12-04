@@ -63,6 +63,7 @@ typedef struct thr {
     _Atomic int *host_work;    // points at the thread's dm_host_work (registered when the thread starts)
     int native_wait;          // nesting depth of a blocking native HLE wait (G held)
     int host_owned;            // a guest thread the host created itself (dm_guest_thread_spawn): it waits in host code and is not one of the game's threads
+    int short_yield;           // use a short timed wait for SDK YieldThread on the title's frame workers
     uint64_t wseq;             // Sequence number of wait registration: at equal priority first come, first woken (same order as the Horizon kernel's KThread wait tree)
     struct thr *next;          // Wait chain
     struct thr *all;           // All-threads chain (for the state dump)
@@ -103,6 +104,7 @@ static thr_t *g_all;
 extern __thread _Atomic int dm_host_work;   // declared in hle.h too; defined in hle_nvn.c
 static _Atomic uint64_t g_preempt_n, g_preempt_ns;   // same-core handoffs: count and total wait (svc_thread)
 static int g_guest_wait_trace;  // DM_GUEST_WAIT_TRACE
+static int g_oot_short_yield;   // DM_OOT_SHORT_YIELD
 static int g_core_preempt;   // also check already-runnable peers after every thread SVC (profile / DM_PREEMPT)
 
 static pthread_mutex_t G = PTHREAD_MUTEX_INITIALIZER;
@@ -510,7 +512,13 @@ static void *thread_main(void *p) {
     guest_thread_init(); guest_thread_set_id(t->id);
     guest_gate_stack(1);   // the guest runs on its own stack from dm_thread_enter on: this pthread's stack below this frame is where its SVCs run
     pthread_mutex_lock(&G); while (!t->started) pthread_cond_wait(&t->cv, &G); t->entered = 1; pthread_mutex_unlock(&G);
-    { char nb[48], hn[64]; snprintf(hn, sizeof hn, "%#x %s", t->handle, thr_name(t, nb, sizeof nb)); plat_thread_set_name(hn); }   // the guest's name (set before StartThread) for sample / Instruments
+    // The guest has named the thread before StartThread. Use the full name before the platform truncates it.
+    char nb[48], hn[64];
+    const char *name = thr_name(t, nb, sizeof nb);
+    t->short_yield = g_oot_short_yield && (!strncmp(name, "BaseProcExecutor", sizeof "BaseProcExecutor" - 1) ||
+                                         !strncmp(name, "ModuleSystemWorker", sizeof "ModuleSystemWorker" - 1));
+    snprintf(hn, sizeof hn, "%#x %s", t->handle, name);
+    plat_thread_set_name(hn);
     dm_thread_enter(t->entry, t->arg, t->stack_top);   // Does not return: the guest must exit through ExitThread
     die("guest thread entry returned");
 }
@@ -689,10 +697,15 @@ uint32_t svc_thread_main_init(void) {
     lock_spin_init();
     const char *wait_trace = getenv("DM_GUEST_WAIT_TRACE");
     g_guest_wait_trace = wait_trace && atoi(wait_trace) != 0;
+#ifdef __ANDROID__
+    const char *short_yield = getenv("DM_OOT_SHORT_YIELD");
+    g_oot_short_yield = short_yield && atoi(short_yield) != 0;
+#endif
     { const char *e = getenv("DM_PREEMPT"); g_core_preempt = e ? atoi(e) != 0 : DM_GAME_CORE_PREEMPT; }
     pause_install();
     hitch_init();
     thr_t *t = calloc(1, sizeof *t);
+    t->short_yield = g_oot_short_yield;
     wait_cv_init(&t->cv); wait_cv_init(&t->pcv);
     // Its affinity is its ideal core alone, as Horizon creates every thread (Mesosphere KThread::Initialize); it was 7, which a same-core handoff now takes for a thread that can run elsewhere (dm_yield_to_core_peers)
     t->started = t->entered = 1; t->prio = 44; t->core = 0; t->mask = 1; t->pt = pthread_self(); t->mport = plat_thread_of(t->pt); t->host_work = &dm_host_work;
@@ -1037,8 +1050,9 @@ static uint64_t yield_backoff_ns(uint64_t run_ns) {
     return s < (uint64_t)cap ? s : (uint64_t)cap;
 }
 // sched_yield, or a short sleep once the wait has lasted run_ns past the back-off's start
-static void yield_for(thr_t *me, uint64_t run_ns) {
+static void yield_for(thr_t *me, uint64_t run_ns, uint64_t short_sleep_ns) {
     uint64_t bo = yield_backoff_ns(run_ns);
+    if (!bo) bo = short_sleep_ns;
     if (bo) { me->nbackoff++; me->sleeping = 1; struct timespec ts = {0, (long)bo}; nanosleep(&ts, 0); me->sleeping = 0; }
     else sched_yield();
 }
@@ -1060,7 +1074,9 @@ static void thr_yield(thr_t *me, const uint64_t *regs) {
     for (int i = 19; i <= 28; i++) sig = (sig ^ regs[i]) * 0x100000001b3ull;
     int moved = me->yrun_svc + 1 == me->nsvc && me->yrun_sig != sig && me->yrun_sig2 != sig;   // the loop moved on since its last two yields
     me->nyield++; if (me->yrun_svc + 1 != me->nsvc || moved) me->yrun_t0 = y0; me->yrun_svc = me->nsvc; me->yrun_sig2 = me->yrun_sig; me->yrun_sig = sig;
-    if (!moved) yield_for(me, y0 - me->yrun_t0);
+    // Linux sched_yield() can leave OoT's frame workers runnable for tens of milliseconds before they resume.
+    // Use a 10 us timed wait for the SDK's YieldThread (-1) on the affected threads until the normal back-off starts.
+    if (!moved) yield_for(me, y0 - me->yrun_t0, me->short_yield && (int64_t)regs[0] == -1 ? 10000 : 0);
     me->poll_ret = now_ns();
     if (me->handle == 0x1001) { g_main_yield_ns += me->poll_ret - y0; g_main_yield_n++; }
 }
@@ -1082,7 +1098,7 @@ void dm_spin_wait(uint64_t gate, uint64_t site) {
     if (me->srun_svc != me->nsvc || now - me->spin_ret > SPIN_GAP_NS) me->srun_t0 = now;   // a new wait
     me->srun_svc = me->nsvc; me->nspin++;
     if (site != me->spin_site || !me->spin_mod) { const module_t *m = module_of((void *)gate); me->spin_mod = m ? m->name : "?"; me->spin_site = site; }
-    if (on && now - me->srun_t0 >= poll_ns) { me->nyield++; yield_for(me, now - me->srun_t0); }
+    if (on && now - me->srun_t0 >= poll_ns) { me->nyield++; yield_for(me, now - me->srun_t0, 0); }
     me->spin_ret = now_ns();
 }
 // Short timed waits as polls. A wait with a timeout under 20 µs (a condition variable, WaitSynchronization or WaitForAddress) that times out is a poll, as a SleepThread that short is

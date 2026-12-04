@@ -106,7 +106,7 @@ recommend	driver.id=8,driver.version>=0x80320000	driver=system
 recommend	any	res_preset=performance	vegetation=off
 # AYN Thor with Turnip, measured in field combat and town traversal. See README.md "Asterwake on Adreno 740".
 # The Hyrule Field long-route read-ahead and pool-release comparisons are in README.md "Asterwake on Adreno 740".
-recommend	gpu.vendor=0x5143,gpu.device=0x43050a01,driver.id=18	fps_cap=30	upscaler=sgsr1	vegetation=on	keep_gpu_up=on	pso_async=on	predict_pipelines=on	option.DM_OOT_FPS_UNLOCK=on	option.DM_VK_PREWARM=on	option.DM_VK_PSO_SLOTS=on	option.DM_VK_RC_GPU=on	option.DM_MEM_KEEP_MB=on	option.DM_VK_UNPLACE_ASYNC=on
+recommend	gpu.vendor=0x5143,gpu.device=0x43050a01,driver.id=18	fps_cap=30	upscaler=sgsr1	vegetation=on	keep_gpu_up=on	pso_async=on	predict_pipelines=on	option.DM_OOT_FPS_UNLOCK=on	option.DM_VK_PREWARM=on	option.DM_VK_PSO_SLOTS=on	option.DM_VK_RC_GPU=on	option.DM_MEM_KEEP_MB=on	option.DM_VK_UNPLACE_ASYNC=on	option.DM_VK_RAWLOAD=on	option.DM_OOT_SHORT_YIELD=on	option.DM_VK_REPLAY_HOT=on	option.DM_VK_PUSH_DELTA=on	option.DM_VK_FIRST_EDGES_AFTER_UPLOAD=on	option.DM_VK_OOT_LIGHT_ATLAS_PREFETCH=on
 # Advanced › 3D scene (testers): fixed scales, labelled by scale (the launcher adds the size at the Advanced window where it has an output row). Names kept from before the
 # presets: a stored choice keeps working (ResPresets.current maps it to a preset where one matches)
 scene_scale	720p	0.6133	fixed	Fixed 0.6133
@@ -228,6 +228,12 @@ option	DM_VK_OQ_SPLIT_PASS	Keep cave walls (Qualcomm)	Fixes walls and rocks that
 # ---- Recommended on the Adreno 740 (Snapdragon 8 Gen 2: the AYN Thor and others) ----
 # Until 0.3.51-aw208 the launcher set these in code for the AYN Thor only (ThorProfile.addOotDefaults; the measurements are in its history and docs/env_switches.tsv).
 # Each is now a Game settings option, marked Recommended on this GPU (the Turnip-only options in the recommend row above); the player's own choice stays
+option	DM_VK_RAWLOAD	Faster shader memory reads	Reuses the shader's last memory range lookup. The first launch builds updated pipelines.	restart
+option	DM_OOT_SHORT_YIELD	Short game thread yields	Avoids long Android scheduler delays when the main game thread and frame workers yield.	restart
+option	DM_VK_REPLAY_HOT	Faster graphics recording	Uses faster fence lookups and descriptor tracking to record graphics commands.	restart
+option	DM_VK_PUSH_DELTA	Partial descriptor updates	Writes only changed graphics descriptors when the pipeline layout stays the same.	live
+option	DM_VK_FIRST_EDGES_AFTER_UPLOAD	Defer texture edge checks	Checks the edges of newly uploaded compressed textures after their first copy.	restart
+option	DM_VK_OOT_LIGHT_ATLAS_PREFETCH	Preload lighting atlases	Prepares baked-lighting textures when their sampled slots are registered.	live
 option	DM_VK_PROFILE_EDITS	Shader edits	This profile's checked shader edits: Castle Town ran 19.4 fps with them, 7.7 without, on the Thor	restart
 option	DM_VK_MESH_PAYLOAD_DIRECT	Direct mesh payload reads	Mesh shader reads the translator can resolve go straight to the payload	restart
 option	DM_MEM_FILEBACK_KINDS	Textures in storage	Texture memory in a file on storage instead of RAM, without the detail loss of RAM saver (RAM pools made Android swap 0.6 GB)	restart value=shader,texture

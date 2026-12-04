@@ -24,7 +24,7 @@ public final class BuildConfig {
 class OptionTsv(unittest.TestCase):
     def test_oot_options_in_game_tsv(self):
         rows = [line.split('\t') for line in OOT_TSV.read_text(encoding='utf-8').splitlines() if line.startswith('option\t')]
-        self.assertEqual(len(rows), 14, f'OoT must declare 14 options (4 of its own, 10 recommended on the Adreno 740): {rows}')
+        self.assertEqual(len(rows), 20)
         envs = [r[1].strip() for r in rows]
         self.assertEqual(envs[:4], ['DM_OOT_MAX_RESOLUTION', 'DM_OOT_TEXTURE_POOL_X2', 'DM_OOT_FPS_UNLOCK', 'DM_VK_OQ_SPLIT_PASS'])
         labels = [r[2].strip() for r in rows]
@@ -35,11 +35,11 @@ class OptionTsv(unittest.TestCase):
         self.assertIn('implies=DM_OOT_TEXTURE_POOL_X2', max_res_attrs)
         self.assertIn('needs=OOT_PATCHES', max_res_attrs)
 
-        # Keep cave walls is the one live option: the in-game panel shows it and sends it to the running game
+        # The in-game panel sends live options to the running game.
         cave = [tok for col in rows[3][4:] for tok in col.split()]
         self.assertIn('live', cave)
         self.assertNotIn('restart', cave)
-        self.assertEqual([r[1] for r in rows if 'live' in ' '.join(r[4:]).split()], ['DM_VK_OQ_SPLIT_PASS'])
+        self.assertEqual([r[1] for r in rows if 'live' in ' '.join(r[4:]).split()], ['DM_VK_OQ_SPLIT_PASS', 'DM_VK_PUSH_DELTA', 'DM_VK_OOT_LIGHT_ATLAS_PREFETCH'])
 
         pool_attrs = [tok for col in rows[1][4:] for tok in col.split()]
         self.assertIn('restart', pool_attrs)
