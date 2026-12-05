@@ -1427,6 +1427,12 @@
         <item>Grille avec noms</item>
         <item>Liste</item>
     </string-array>
+    <string name="settings_card_style">Style des cartes</string>
+    <string-array name="arr_card_style">
+        <item>Carrées</item>
+        <item>Portrait</item>
+        <item>Larges</item>
+    </string-array>
     <string name="home_move_game">Déplacer</string>
     <string name="home_rename_game">Renommer le jeu</string>
     <string name="home_reset_name">Rétablir le nom</string>

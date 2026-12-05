@@ -1451,6 +1451,12 @@
         <item>شبكة بالأسماء</item>
         <item>قائمة</item>
     </string-array>
+    <string name="settings_card_style">نمط البطاقات</string>
+    <string-array name="arr_card_style">
+        <item>مربع</item>
+        <item>عمودي</item>
+        <item>عريض</item>
+    </string-array>
     <string name="home_move_game">نقل</string>
     <string name="home_rename_game">إعادة تسمية اللعبة</string>
     <string name="home_reset_name">إعادة الاسم الأصلي</string>

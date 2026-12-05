@@ -1411,6 +1411,12 @@
         <item>이름 있는 그리드</item>
         <item>목록</item>
     </string-array>
+    <string name="settings_card_style">카드 스타일</string>
+    <string-array name="arr_card_style">
+        <item>정사각형</item>
+        <item>세로형</item>
+        <item>와이드</item>
+    </string-array>
     <string name="home_move_game">이동</string>
     <string name="home_rename_game">게임 이름 변경</string>
     <string name="home_reset_name">이름 초기화</string>

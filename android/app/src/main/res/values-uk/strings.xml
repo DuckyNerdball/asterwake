@@ -1435,6 +1435,12 @@
         <item>Сітка з назвами</item>
         <item>Список</item>
     </string-array>
+    <string name="settings_card_style">Стиль карток</string>
+    <string-array name="arr_card_style">
+        <item>Квадратні</item>
+        <item>Вертикальні</item>
+        <item>Широкі</item>
+    </string-array>
     <string name="home_move_game">Перемістити</string>
     <string name="home_rename_game">Перейменувати гру</string>
     <string name="home_reset_name">Скинути назву</string>

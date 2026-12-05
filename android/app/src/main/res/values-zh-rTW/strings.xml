@@ -1409,6 +1409,12 @@
         <item>帶名稱的網格</item>
         <item>列表</item>
     </string-array>
+    <string name="settings_card_style">卡片樣式</string>
+    <string-array name="arr_card_style">
+        <item>方形</item>
+        <item>直式</item>
+        <item>寬版</item>
+    </string-array>
     <string name="home_move_game">移動</string>
     <string name="home_rename_game">重新命名遊戲</string>
     <string name="home_reset_name">重設名稱</string>

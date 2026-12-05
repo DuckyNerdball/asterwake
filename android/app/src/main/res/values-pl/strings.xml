@@ -1435,6 +1435,12 @@
         <item>Siatka z nazwami</item>
         <item>Lista</item>
     </string-array>
+    <string name="settings_card_style">Styl kart</string>
+    <string-array name="arr_card_style">
+        <item>Kwadratowe</item>
+        <item>Pionowe</item>
+        <item>Szerokie</item>
+    </string-array>
     <string name="home_move_game">Przenieś</string>
     <string name="home_rename_game">Zmień nazwę gry</string>
     <string name="home_reset_name">Przywróć nazwę</string>
