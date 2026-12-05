@@ -149,7 +149,9 @@ static inline int nvn_fstep_next(nvn_fstep *s, double shown, double cost, int km
     else if ((slow || nvn_fstep_same(s)) && s->k > kmin && s->since >= s->hold && !s->trial) {   // probe: straight to kmin, so the controller sees the whole deadline
         s->k = kmin; s->downs++; s->probes++; s->trial = FSTEP_RUN; s->probe = 1; s->grace = FSTEP_GRACE; s->fit_run = s->late_run = 0;
     }
-    s->step = s->k + (s->debt >= 1 && s->k < smax);
+    // Holds off (kmax == kmin, Android's default): a frame pays back every whole vsync the game owes, up to its largest step, so game time keeps real time down to 60 / smax
+    // fps at any cap (one a frame left the cap of 60 in slow motion below 30 fps: 22 fps frames ran at 0.73 of real time). With holds on, one a frame, as before
+    { int pay = s->debt >= 1 ? (int)s->debt : 0, most = kmax == kmin ? smax - s->k : s->k < smax; s->step = s->k + (pay < most ? pay : most); }
     s->paid += s->step > s->k;
     return s->step;
 }

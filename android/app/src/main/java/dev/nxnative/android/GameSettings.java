@@ -823,8 +823,8 @@ final class GameSettings {
     }
 
     static String capLabel(MainActivity a, String id) {
-        String l = Prefs.ownRateCaps(a, id) ? (Prefs.ownFpsCap(a, id) ? Prefs.paceLabel(Prefs.paceCap(a, id)) : Tx.s(R.string.game_this_game_picks_its_own))
-                : Prefs.limited(id) ? Prefs.paceLabel(Prefs.paceCap(a, id)) : MainActivity.capLabel(Prefs.fpsCap(a, id));
+        String l = Prefs.ownRateCaps(a, id) ? (Prefs.ownFpsCap(a, id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : Tx.s(R.string.game_this_game_picks_its_own))
+                : Prefs.limited(id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : MainActivity.capLabel(Prefs.fpsCap(a, id));
         return l;
     }
 
@@ -1123,11 +1123,11 @@ final class GameSettings {
             String[] labels = new String[list.length + (timing ? 2 : 1)];
             int pl = Prefs.profileLimit(g.titleId);   // the profile's own default (fps_limit), else the main screen's
             Integer rc = Prefs.recCap(a, g.titleId);
-            labels[0] = Prefs.ownRateCaps(a, g.titleId) ? Tx.s(R.string.game_this_game_picks_its_own) : rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(rc)) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(Prefs.paceOf(Prefs.fpsCap(a))));
+            labels[0] = Prefs.ownRateCaps(a, g.titleId) ? Tx.s(R.string.game_this_game_picks_its_own) : rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(g.titleId, rc)) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(g.titleId, Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(g.titleId, Prefs.paceOf(Prefs.fpsCap(a))));
             int cur = Prefs.paceCap(a, g.titleId);
             int checked = timing && cur == 0 ? labels.length - 1 : 0;
             if (timing) labels[labels.length - 1] = Tx.s(R.string.game_the_game_s_own);
-            for (int k = 0; k < list.length; k++) { labels[k + 1] = Prefs.paceLabel(list[k]); if (Prefs.ownFpsCap(a, g.titleId) && list[k] == cur) checked = k + 1; }
+            for (int k = 0; k < list.length; k++) { labels[k + 1] = Prefs.paceLabel(g.titleId, list[k]); if (Prefs.ownFpsCap(a, g.titleId) && list[k] == cur) checked = k + 1; }
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_frame_rate_cap), g.name)).setSingleChoiceItems(labels, checked, (x, w) -> {
                 Prefs.fpsCap(a, g.titleId, w == 0 ? null : timing && w == labels.length - 1 ? -1 : list[w - 1]);
                 x.dismiss(); done.run();

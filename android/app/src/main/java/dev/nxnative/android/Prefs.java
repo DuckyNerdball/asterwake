@@ -263,7 +263,11 @@ final class Prefs {
     /** A saved cap as one of PACE_CAPS: the highest at or below it, 20 below that (the main screen's 15 for the other games). Since 20 was added a saved 20 or 15 (only the main
      *  screen's default can be one) is 20 fps here, where it was 30 */
     static int paceOf(int v) { return v <= 0 ? 0 : v >= 120 ? 120 : v >= 90 ? 90 : v >= 60 ? 0 : v >= 45 ? 45 : v >= 40 ? 40 : v >= 30 ? 30 : 20; }   // 90, 120: paceCaps' own-rate games only
-    static String paceLabel(int v) { return Tx.s(R.string.game_n_fps, v <= 0 ? 60 : v); }   // 0 is 60: the game's own fastest rate, where the decoupling's rate is clamped
+    /** 0 is the game's fastest rate: 60 for a paced game (the decoupling's measured rate is clamped there); Uncapped for another limited game, where it is no frame limit */
+    static String paceLabel(String titleId, int v) {
+        if (v <= 0 && limited(titleId) && !paced(titleId) && !fpsProfile(titleId)) return Tx.s(R.string.game_uncapped);   // (a profile-cap game's 0 is Game owned)
+        return Tx.s(R.string.game_n_fps, v <= 0 ? 60 : v);
+    }
     /** A limited game's cap as saved, without capOf (which turns 45 and 40 into 30 for the other games): its own, else its profile's fps_limit, else the main screen's default, as one of PACE_CAPS */
     static int paceCap(Context c, String titleId) {
         int pl = profileLimit(titleId);

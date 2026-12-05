@@ -2500,8 +2500,16 @@ static int fstep_hold(void) {
     if (o != h60) { if (h60 >= 0 || o) LOGQ(perf, "[nvn] frame step: hold 60 fps %s: frames %s", o ? "on" : "off", o ? "are shown as soon as they are ready, late time paid back one extra step a frame" : "may be held longer than the cap's vsyncs again"); h60 = o; }
     if (o) return 0;
     if (h < 0) {
-        const char *e = getenv("DM_FPS_HOLD"); h = e ? strcmp(e, "off") != 0 : DM_GAME_FPS_HOLD;
-        if (!h) LOGQ(perf, "[nvn] frame step: frames are not held longer than the cap's vsyncs (%s)", e ? "DM_FPS_HOLD" : "game profile fps_hold");
+        // On Android a cap is a ceiling, for every game: with no display link a held frame waits out its whole hold, so at the cap of 60 a game whose frames cost over 2 vsyncs
+        // went to a hold of 3 (20 fps) and stayed there (Ocarina, 2026-12-05), below what the cap of 30 gives. Off, a late frame goes out when it is ready and its time is paid
+        // back one extra step a frame. DM_FPS_HOLD=on brings the hold back
+        const char *e = getenv("DM_FPS_HOLD");
+#ifdef __ANDROID__
+        const char *why = "a cap is a ceiling on Android"; h = e ? strcmp(e, "off") != 0 : 0;
+#else
+        const char *why = "game profile fps_hold"; h = e ? strcmp(e, "off") != 0 : DM_GAME_FPS_HOLD;
+#endif
+        if (!h) LOGQ(perf, "[nvn] frame step: frames are not held longer than the cap's vsyncs (%s)", e ? "DM_FPS_HOLD" : why);
     }
     return h;
 }
