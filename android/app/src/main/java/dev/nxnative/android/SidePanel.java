@@ -685,6 +685,12 @@ final class SidePanel extends FrameLayout {
             }
             caps.setOnCheckedChangeListener((g, id) -> {
                 int v = list[id - 3000];
+                if (Prefs.fpsProfile(game())) {
+                    Prefs.fpsCap(act, game(), v);
+                    if (cur != 0) Native.fpsLimitSet(v);
+                    else note(Tx.s(R.string.game_applies_at_the_next_start_3));
+                    return;
+                }
                 Prefs.fpsCap(act, game(), v == 0 && Prefs.ownRateCaps(act, game()) ? null : v);   // 60 on a game that picks its own rate: back to its own (Game settings' 60 fps raises a game's own 30)
                 Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) || GameActivity.hostPacedRun ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval). Raising a game's own 30 takes a restart (Prefs.hostCapped)
                 refresh();
@@ -932,7 +938,7 @@ final class SidePanel extends FrameLayout {
                 new AlertDialog.Builder(act).setTitle(Tx.s(R.string.common_resolution)).setSingleChoiceItems(labels, cur0 != null ? ps.indexOf(cur0) : simple ? -1 : ps.size(), (d, w) -> {
                     Prefs.resPreset(act, game(), w < ps.size() ? ps.get(w).id : ResPresets.ADVANCED);   // the game's own setting: the next start takes it too
                     if (now) {
-                        int[] m = p.resolutionLive(Prefs.startWindow(act, game()));
+                        int[] m = p.resolutionLive(p.inMode(Prefs.startWindow(act, game()), Prefs.opMode(act, game())));   // in Console mode's mode, as the next start
                         if (m != null && !Native.graphicsSet(m)) Native.note("Resolution: this host cannot change the window live; it applies at the next start");
                     }
                     d.dismiss();

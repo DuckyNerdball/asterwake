@@ -110,6 +110,10 @@
     <string name="home_hide_defaults_for_all_games">Сховати стандартні для всіх ігор</string>
     <string name="home_import_save">Імпортувати збереження</string>
     <string name="home_keep_both">Залишити обидва</string>
+    <string name="home_added_to_name">Додано до %1$s</string>
+    <string name="home_companion_added">%1$s лишається окремим файлом поруч із грою, як її оновлення та DLC. Гра працює у підготовленій версії, доки ви не підготуєте її знову: це збере код найновішої версії та повторно використає вже перекладені шейдери. Збереження лишаються.</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · незмінна Mesa</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, без очікування запитів (ризиковано)</string>
     <string name="home_lossless_dll_installed">Lossless.dll встановлено</string>
     <string name="home_more">Більше</string>
     <string name="home_needed_to_read_a_dump">Потрібно для читання папки дампа на її поточному місці. Файл .nup працює без цього, а папку дампа можна натомість скопіювати в додаток.</string>
@@ -257,6 +261,8 @@
     <string name="game_a_game_s_pack_and">Пак і шейдери гри зберігаються, доки вона є у вашому списку. «Видалити дані гри…» спершу покаже, скільки місця вони займають.</string>
     <string name="game_a_short_pop_in_not">Коротка підгрузка об\'єктів замість мікрофризів</string>
     <string name="game_advanced_for_testers_nwindow_and">Розширені (для тестувальників)\nвікно та 3D-сцена окремо</string>
+    <string name="game_res_custom">Власне\nвікно і 3D-сцена повзунками</string>
+    <string name="game_res_custom_title">Власна роздільність</string>
     <string name="game_advanced_switches">Розширені перемикачі</string>
     <string name="game_android_places_the_threads">Android сам розподіляє потоки</string>
     <string name="game_aspect_ratio">Співвідношення сторін</string>
@@ -1106,7 +1112,6 @@
     <string name="game_for_every_game_without_its">Для кожної гри без власного призначення кнопок, із її наступного запуску.</string>
     <string name="game_needs_prepare_again_tail">" · потрібне «Підготувати знову»"</string>
     <string name="game_drs_between">Від %1$s до 100%% вікна</string>
-    <string name="game_low_performance_here">" (низька продуктивність тут)"</string>
     <string name="game_as_in_settings">Як у Налаштуваннях: %1$s</string>
     <string name="game_default_settings_value">За замовчуванням (Налаштування: %1$s)</string>
     <string name="game_game_default_dot">Стандартно для гри · %1$s</string>
@@ -1202,7 +1207,6 @@
     <string name="game_put_dll_in_documents">. Помістіть його в Documents/Emulation/bios або Switch2 чи оберіть вручну.</string>
     <string name="game_by_touch_swipe_or_back">. Дотиком: проведіть від правого краю або натисніть «Назад»</string>
     <string name="prepare_copying_progress">Копіювання %1$s: %2$s із %3$s ГіБ (%4$d %%)\n%5$s\n\nНе закривайте додаток. Копія зберігається у власному сховищі додатка, тому доступ до всіх файлів не потрібен.</string>
-    <string name="game_turnip_slow_note">На драйверах Turnip ця гра працює повільно (низька продуктивність). Драйвер Qualcomm, наприклад 891.14, або системний працюють швидше.</string>
     <string name="game_aspect_native_laid_out">" (нативне: камери та меню зверстано під %1$s)"</string>
     <string name="game_hold60_text">Вимкнено: гра знижує частоту до 30 fps, коли не може втримати 60, як на консолі. Увімкнено: гра завжди працює в режимі 60 fps, а Asterwake не затримує кадри, тому частота ніколи не падає до 30; плавність менш рівномірна, а гра трохи сповільнюється, коли FPS нижчий за 60. Працює лише з обмеженням 60 fps</string>
     <string name="game_present_only_note">Експериментально для цієї гри: обмеження лімітує лише частоту виведення зображення на екран, а не саму гру. Можливі баги (наприклад, сповільнення або прискорення гри).</string>

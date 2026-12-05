@@ -121,7 +121,7 @@ final class Prefs {
     // ---- A game's own settings (its Manage sheet › Game settings, the in-game panel), stored per title ID as "<key>@<title ID>"; a game without its own value
     // takes the default (the main screen's Settings, global). DKB with nothing of its own set runs exactly as before ----
     static String gameKey(String key, String titleId) { return key + "@" + titleId; }
-    /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the profile's own (op_mode). Not for a game with graphics_scale rows, whose Resolution sets the mode */
+    /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the mode Resolution gives. A game with graphics_scale rows starts on a row of the mode (Profile.inMode) */
     static int opMode(Context c, String id) { return of(c).getInt(gameKey("op_mode", id), -1); }
     static void opMode(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("op_mode", id)) : e.putInt(gameKey("op_mode", id), v)).commit(); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */
@@ -243,6 +243,8 @@ final class Prefs {
     static boolean hostCapped(Context c, String titleId) { return ownRateCaps(c, titleId) && ownFpsCap(c, titleId); }
     /** The caps a game's screens offer: PACE_CAPS, and for a game the host paces itself (ownRateCaps) first the screen's faster rates, 120 and 90, when it has them */
     static int[] paceCaps(Context c, String titleId) {
+        Profile p = Profile.of(titleId);
+        if (p != null && p.fpsProfileCaps.length > 0) return p.fpsProfileCaps;
         if (!ownRateCaps(c, titleId)) return PACE_CAPS;
         android.view.Display d = ((android.hardware.display.DisplayManager) c.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(android.view.Display.DEFAULT_DISPLAY);
         float hz = 60;
@@ -251,6 +253,10 @@ final class Prefs {
         int[] out = java.util.Arrays.copyOf(fast, fast.length + PACE_CAPS.length);
         System.arraycopy(PACE_CAPS, 0, out, fast.length, PACE_CAPS.length);
         return out;
+    }
+    static boolean fpsProfile(String titleId) {
+        Profile p = Profile.of(titleId);
+        return p != null && p.fpsProfileCaps.length > 0;
     }
     /** The profile's default frame limit (game.tsv fps_limit), 0 without one */
     static int profileLimit(String titleId) { Profile p = Profile.of(titleId); return p == null ? 0 : p.fpsLimit; }
@@ -261,13 +267,20 @@ final class Prefs {
     /** A limited game's cap as saved, without capOf (which turns 45 and 40 into 30 for the other games): its own, else its profile's fps_limit, else the main screen's default, as one of PACE_CAPS */
     static int paceCap(Context c, String titleId) {
         int pl = profileLimit(titleId);
+        if (fpsProfile(titleId)) {
+            int saved = of(c).getInt(gameKey("fps_cap", titleId), pl);
+            if (saved == -1) return 0;   // Game owned
+            if (saved == 0) saved = 60;   // older frame-limit preferences stored 60 as 0
+            for (int cap : Profile.of(titleId).fpsProfileCaps) if (cap == saved) return cap;
+            return pl;
+        }
         Integer r = recCap(c, titleId);   // the recommended limit comes before the profile's and the main screen's (Recommend.effective)
         return paceOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : pl > 0 ? pl : of(c).getInt("fps_cap", -1)));
     }
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "custom_card"};
+    static final String[] GAME_SETTINGS = {"window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -305,14 +318,16 @@ final class Prefs {
     static String recommendedDriver(Context c, String titleId) {
         if (titleId == null) return null;
         if (titleId.equals(pinnedFor)) return pinnedDriver;
-        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.DRIVER;
+        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.driverFor(titleId);
         Profile p = Profile.of(titleId);
         if (p == null || p.recommend.isEmpty()) return null;
         java.util.Map<String, String> sys = facts(c, Recommend.SYSTEM);
         String want = Recommend.driver(Recommend.parse(p.recommend), sys);
         if (want == null) return null;
         java.util.Map<String, java.util.Map<String, String>> inst = new java.util.LinkedHashMap<>();
-        for (GpuDriver.Info i : GpuDriver.installed(c)) inst.put(i.dir.getName(), facts(c, i.dir.getName()));
+        java.util.List<GpuDriver.Info> drivers = GpuDriver.installed(c);   // the bundled Turnip first: the stock and test builds beside it sort ahead of it by folder
+        drivers.sort(java.util.Comparator.comparing(i -> !i.dir.getName().equals(ThorProfile.DRIVER)));
+        for (GpuDriver.Info i : drivers) inst.put(i.dir.getName(), facts(c, i.dir.getName()));
         return Recommend.resolveDriver(want, sys, inst, of(c).getString("gpu_driver", ""));
     }
 

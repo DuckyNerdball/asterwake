@@ -110,6 +110,10 @@
     <string name="home_hide_defaults_for_all_games">Tüm oyunların varsayılanlarını gizle</string>
     <string name="home_import_save">Kaydı içe aktar</string>
     <string name="home_keep_both">İkisini de tut</string>
+    <string name="home_added_to_name">%1$s oyununa eklendi</string>
+    <string name="home_companion_added">%1$s, oyunun güncellemesi ve DLC’si olarak oyunun yanında ayrı bir dosya olarak kalır. Oyun, yeniden hazırlayana kadar hazırlandığı sürümle çalışır: yeniden hazırlama en yeni sürümün kodunu oluşturur ve zaten çevrilmiş gölgelendiricileri yeniden kullanır. Kayıtlar korunur.</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · değiştirilmemiş Mesa</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, sorgu beklemesi yok (riskli)</string>
     <string name="home_lossless_dll_installed">Lossless.dll kuruldu</string>
     <string name="home_more">Daha fazla</string>
     <string name="home_needed_to_read_a_dump">Dökümü bulunduğu yerde okumak için gerekir. .nup dosyası bunsuz çalışır, döküm klasörü de uygulamaya kopyalanabilir.</string>
@@ -255,6 +259,8 @@
     <string name="game_a_game_s_pack_and">Bir oyunun paketi ve gölgelendiricileri listenizde durduğu sürece saklanır. Oyun verilerini kaldır… önce neleri alacağını gösterir.</string>
     <string name="game_a_short_pop_in_not">Kısa bir beliriş, takılma değil</string>
     <string name="game_advanced_for_testers_nwindow_and">Gelişmiş (test edenler için)\npencere ve 3B sahne ayrı</string>
+    <string name="game_res_custom">Özel\npencere ve 3D sahne kaydırıcılarla</string>
+    <string name="game_res_custom_title">Özel çözünürlük</string>
     <string name="game_advanced_switches">Gelişmiş anahtarlar</string>
     <string name="game_android_places_the_threads">Android iş parçacıklarını yerleştirir</string>
     <string name="game_aspect_ratio">En-boy oranı</string>
@@ -1092,7 +1098,6 @@
     <string name="game_for_every_game_without_its">Kendi eşlemesi olmayan her oyun için, bir sonraki başlatmadan itibaren.</string>
     <string name="game_needs_prepare_again_tail">" · yeniden hazırlanmalı"</string>
     <string name="game_drs_between">Pencerenin %1$s ila 100%% oranı arasında</string>
-    <string name="game_low_performance_here">" (burada düşük performans)"</string>
     <string name="game_as_in_settings">Ayarlar\'daki gibi: %1$s</string>
     <string name="game_default_settings_value">Varsayılan (Ayarlar: %1$s)</string>
     <string name="game_game_default_dot">Oyun varsayılanı · %1$s</string>
@@ -1186,7 +1191,6 @@
     <string name="game_put_dll_in_documents">. Documents/Emulation/bios veya Switch2 içine koyun ya da seçin.</string>
     <string name="game_by_touch_swipe_or_back">. Dokunmatikle: sağ kenardan içeri kaydırın veya Geri</string>
     <string name="prepare_copying_progress">%1$s kopyalanıyor: %2$s / %3$s GiB (%4$d %%)\n%5$s\n\nUygulamayı açık tutun. Kopya uygulamanın kendi depolamasına gider, bu yüzden Tüm dosyalara erişim gerekmez.</string>
-    <string name="game_turnip_slow_note">Turnip sürücüleri bu oyunu yavaş çalıştırır (düşük performans). 891.14 gibi bir Qualcomm sürücüsü veya Sistem daha hızlıdır.</string>
     <string name="game_aspect_native_laid_out">" (yerel: kameralar ve menüler %1$s için düzenlenmiş)"</string>
     <string name="game_hold60_text">Kapalı: oyun 60\'ı tutamadığında konsoldaki gibi 30 fps\'e düşer. Açık: oyun her zaman 60 fps modunda çalışır ve Asterwake kare tutmaz, bu yüzden hiç 30\'a düşmez; kare hızı daha az düzgün olur ve oyun 60\'ın altındayken biraz yavaş çalışır. Yalnızca 60 fps sınırıyla</string>
     <string name="game_present_only_note">Bu oyun için deneysel: sınır yalnızca görüntünün ne sıklıkla gösterildiğini sınırlar, oyunun kendisini değil. Hatalar bekleyin (örneğin oyunun daha yavaş veya daha hızlı çalışması).</string>

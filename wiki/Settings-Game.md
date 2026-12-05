@@ -63,9 +63,9 @@ Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat 
 - **Default:** none installed.
 
 ### Console mode
-- **What it does:** starts the game as on a docked console (**Docked**) or in the hand (**Handheld**), Switch 1 and Switch 2 games alike; a Switch 2 game's graphics scale follows the mode. Games whose **Resolution** already picks docked or handheld (Mario Kart World, Mario Tennis Fever, Splatoon Raiders, Fast Fusion, Ocarina of Time) take the mode from there and have no Console mode row. Applies at the next start.
-- **When to toggle:** Handheld for a lighter picture and a higher frame rate in games that draw less in handheld mode; Docked for the sharper picture, or for features a game offers only docked.
-- **Default:** the game's profile: Docked, or Handheld where the profile says so.
+- **What it does:** starts the game as on a docked console (**Docked**) or in the hand (**Handheld**), Switch 1 and Switch 2 games alike; a Switch 2 game's graphics scale follows the mode. In games whose **Resolution** sizes are the console's own docked and handheld outputs (Mario Kart World, Mario Tennis Fever, Splatoon Raiders, Ocarina of Time), Docked starts the game at its smallest docked size (2560x1440) and Handheld at its largest handheld size (1920x1080), whatever Resolution says; Resolution's quality presets keep their 3D scene. Fast Fusion has no Console mode row: its Resolution is already **Docked** or **Handheld**. Applies at the next start.
+- **When to toggle:** Handheld for a lighter picture and a higher frame rate; Docked for the sharper picture (more GPU work), or for features a game offers only docked.
+- **Default:** the mode the game's Resolution starts it in, else its profile's: Docked, or Handheld where the profile says so (Ocarina's Resolution presets are all handheld).
 
 ### Game language
 - **What it does:** the language the game starts in. **Phone's language · …** (the default) follows the phone when the game offers that language, else English (US); or pick one of the game's own languages. The list is the game's own.

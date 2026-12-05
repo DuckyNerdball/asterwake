@@ -110,6 +110,10 @@
     <string name="home_hide_defaults_for_all_games">Ocultar valores para todos los juegos</string>
     <string name="home_import_save">Importar partida</string>
     <string name="home_keep_both">Conservar ambos</string>
+    <string name="home_added_to_name">Añadido a %1$s</string>
+    <string name="home_companion_added">%1$s sigue siendo un archivo propio junto al juego, como su actualización y DLC. El juego usa la versión para la que está preparado hasta que lo vuelvas a preparar: eso crea el código de la versión más reciente y reutiliza los shaders ya traducidos. Las partidas se conservan.</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · Mesa original</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, sin esperas de consultas (arriesgado)</string>
     <string name="home_lossless_dll_installed">Lossless.dll instalado</string>
     <string name="home_more">Más</string>
     <string name="home_needed_to_read_a_dump">Necesario para leer una carpeta de volcado donde está. Un archivo .nup funciona sin él, y una carpeta de volcado se puede copiar en la app.</string>
@@ -256,6 +260,8 @@
     <string name="game_a_game_s_pack_and">El paquete y los shaders de un juego se conservan mientras esté en tu lista. Quitar datos del juego… muestra antes lo que se elimina.</string>
     <string name="game_a_short_pop_in_not">Una breve aparición de objetos, sin tirones</string>
     <string name="game_advanced_for_testers_nwindow_and">Avanzado (para pruebas)\nventana y escena 3D por separado</string>
+    <string name="game_res_custom">Personalizado\nventana y escena 3D con controles deslizantes</string>
+    <string name="game_res_custom_title">Resolución personalizada</string>
     <string name="game_advanced_switches">Interruptores avanzados</string>
     <string name="game_android_places_the_threads">Android reparte los hilos</string>
     <string name="game_aspect_ratio">Relación de aspecto</string>
@@ -1099,7 +1105,6 @@
     <string name="game_for_every_game_without_its">Para todos los juegos sin asignación propia, desde su próximo inicio.</string>
     <string name="game_needs_prepare_again_tail">" · necesita Preparar de nuevo"</string>
     <string name="game_drs_between">Entre el %1$s y el 100%% de la ventana</string>
-    <string name="game_low_performance_here">" (bajo rendimiento aquí)"</string>
     <string name="game_as_in_settings">Como en Ajustes: %1$s</string>
     <string name="game_default_settings_value">Predeterminado (Ajustes: %1$s)</string>
     <string name="game_game_default_dot">Predeterminado del juego · %1$s</string>
@@ -1194,7 +1199,6 @@
     <string name="game_put_dll_in_documents">. Ponla en Documents/Emulation/bios o Switch2, o elígela.</string>
     <string name="game_by_touch_swipe_or_back">. Con el táctil: desliza desde el borde derecho, o Atrás</string>
     <string name="prepare_copying_progress">Copiando %1$s: %2$s de %3$s GiB (%4$d %%)\n%5$s\n\nMantén la app abierta. La copia va al almacenamiento propio de la app, así que no necesita acceso a todos los archivos.</string>
-    <string name="game_turnip_slow_note">Los controladores Turnip ejecutan este juego despacio (bajo rendimiento). Un controlador de Qualcomm, como 891.14, o Sistema es más rápido.</string>
     <string name="game_aspect_native_laid_out">" (nativo: cámaras y menús dispuestos para %1$s)"</string>
     <string name="game_hold60_text">Desactivado: el juego baja a 30 fps cuando no puede mantener 60, como en la consola. Activado: el juego siempre ejecuta su modo de 60 fps y Asterwake no retiene fotogramas, así que nunca baja a 30; la tasa de fotogramas es menos uniforme y el juego va algo más lento por debajo de 60. Solo con el límite de 60 fps</string>
     <string name="game_present_only_note">Experimental para este juego: el límite solo limita la frecuencia con que se muestra la imagen, no el juego en sí. Espera errores (por ejemplo, el juego yendo más lento o más rápido).</string>

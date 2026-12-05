@@ -110,6 +110,10 @@
     <string name="home_hide_defaults_for_all_games">隱藏所有遊戲的預設設定</string>
     <string name="home_import_save">匯入存檔</string>
     <string name="home_keep_both">全部保留</string>
+    <string name="home_added_to_name">已加入 %1$s</string>
+    <string name="home_companion_added">%1$s 作為遊戲的更新與 DLC，以獨立檔案保留在遊戲旁。重新準備之前，遊戲執行已準備好的版本；重新準備會建置最新版本的程式碼，並重用已轉換的著色器。存檔會保留。</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · 原版 Mesa</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake，不等待查詢（有風險）</string>
     <string name="home_lossless_dll_installed">已安裝 Lossless.dll</string>
     <string name="home_more">更多</string>
     <string name="home_needed_to_read_a_dump">用於在原位置讀取傾印資料夾。.nup 檔案無需此權限，也可以改為將傾印資料夾複製到應用程式中。</string>
@@ -254,6 +258,8 @@
     <string name="game_a_game_s_pack_and">遊戲仍在你的列表中時，其遊戲包和著色器會保留。“移除遊戲資料…”會先顯示將要刪除的內容。</string>
     <string name="game_a_short_pop_in_not">短暫的畫面延遲出現，而非卡頓</string>
     <string name="game_advanced_for_testers_nwindow_and">高級（供測試人員使用）\n窗口與 3D 場景分開設定</string>
+    <string name="game_res_custom">自訂\n用滑桿選擇視窗和 3D 場景</string>
+    <string name="game_res_custom_title">自訂解析度</string>
     <string name="game_advanced_switches">高級開關</string>
     <string name="game_android_places_the_threads">由 Android 分配執行緒</string>
     <string name="game_aspect_ratio">寬高比</string>
@@ -1083,7 +1089,6 @@
     <string name="game_for_every_game_without_its">適用於所有沒有專屬映射的遊戲，從其下次啟動起生效。</string>
     <string name="game_needs_prepare_again_tail">" · 需要重新準備"</string>
     <string name="game_drs_between">窗口的 %1$s 至 100%%</string>
-    <string name="game_low_performance_here">（此處性能較低）</string>
     <string name="game_as_in_settings">與設定相同：%1$s</string>
     <string name="game_default_settings_value">預設（設定：%1$s）</string>
     <string name="game_game_default_dot">遊戲預設 · %1$s</string>
@@ -1176,7 +1181,6 @@
     <string name="game_put_dll_in_documents">。請將它放入 Documents/Emulation/bios 或 Switch2，或手動選取。</string>
     <string name="game_by_touch_swipe_or_back">。觸屏操作：從右邊緣向內滑動，或按返回鍵</string>
     <string name="prepare_copying_progress">正在複製 %1$s：%2$s / %3$s GiB（%4$d %%）\n%5$s\n\n請保持應用程式開啟。複製到應用程式自己的儲存空間，因此不需要“所有檔案”存取權限。</string>
-    <string name="game_turnip_slow_note">Turnip 驅動執行此遊戲較慢（性能低）。Qualcomm 驅動（如 891.14）或“系統”更快。</string>
     <string name="game_aspect_native_laid_out">（原生：鏡頭和選單按 %1$s 佈局）</string>
     <string name="game_hold60_text">關：遊戲無法維持 60 時降到 30 fps，與主機相同。開：遊戲始終執行其 60 fps 模式，Asterwake 不會停影格，因此不會降到 30；影格率不夠均勻，且低於 60 時遊戲會稍慢一些。僅在使用 60 fps 上限時</string>
     <string name="game_present_only_note">此遊戲為實驗性：上限只限制畫面顯示的頻率，不限制遊戲本身。可能出現問題（例如遊戲變慢或變快）。</string>

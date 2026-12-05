@@ -110,6 +110,10 @@
     <string name="home_hide_defaults_for_all_games">إخفاء الإعدادات الافتراضية لكل الألعاب</string>
     <string name="home_import_save">استيراد حفظ</string>
     <string name="home_keep_both">الاحتفاظ بالاثنين</string>
+    <string name="home_added_to_name">أضيف إلى %1$s</string>
+    <string name="home_companion_added">يبقى %1$s ملفًا مستقلًا بجانب اللعبة، كتحديث ومحتوى إضافي لها. تعمل اللعبة بالإصدار المجهّز لها حتى تجهّزها من جديد: يبني ذلك كود أحدث إصدار ويعيد استخدام المظلّلات المترجمة سابقًا. تبقى الحفظات.</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · Mesa الأصلي</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake، بلا انتظار للاستعلامات (محفوف بالمخاطر)</string>
     <string name="home_lossless_dll_installed">تم تثبيت Lossless.dll</string>
     <string name="home_more">المزيد</string>
     <string name="home_needed_to_read_a_dump">مطلوب لقراءة مجلد التفريغ في مكانه. يعمل ملف .nup بدونه، ويمكن بدلًا من ذلك نسخ مجلد التفريغ إلى التطبيق.</string>
@@ -259,6 +263,8 @@
     <string name="game_a_game_s_pack_and">تُحفظ حزمة اللعبة ومُظلِّلاتها ما دامت اللعبة في قائمتك. «إزالة بيانات اللعبة…» يعرض ما ستحذفه أولًا.</string>
     <string name="game_a_short_pop_in_not">ظهور مفاجئ قصير، وليس تقطّعًا</string>
     <string name="game_advanced_for_testers_nwindow_and">متقدم (للمختبِرين)\nالنافذة والمشهد ثلاثي الأبعاد منفصلان</string>
+    <string name="game_res_custom">مخصص\nالنافذة والمشهد ثلاثي الأبعاد بشريطي تمرير</string>
+    <string name="game_res_custom_title">دقة مخصصة</string>
     <string name="game_advanced_switches">مفاتيح متقدمة</string>
     <string name="game_android_places_the_threads">يوزّع Android الخيوط</string>
     <string name="game_aspect_ratio">نسبة العرض إلى الارتفاع</string>
@@ -1120,7 +1126,6 @@
     <string name="game_for_every_game_without_its">لكل لعبة ليس لها تعيين خاص، من بدئها التالي.</string>
     <string name="game_needs_prepare_again_tail">" · يحتاج إلى إعادة التجهيز"</string>
     <string name="game_drs_between">بين %1$s و100%% من النافذة</string>
-    <string name="game_low_performance_here">" (أداء منخفض هنا)"</string>
     <string name="game_as_in_settings">كما في الإعدادات: %1$s</string>
     <string name="game_default_settings_value">افتراضي (الإعدادات: %1$s)</string>
     <string name="game_game_default_dot">افتراضي اللعبة · %1$s</string>
@@ -1218,7 +1223,6 @@
     <string name="game_put_dll_in_documents">. ضعه في Documents/Emulation/bios أو Switch2، أو اخترْه.</string>
     <string name="game_by_touch_swipe_or_back">. باللمس: اسحب من الحافة اليمنى إلى الداخل، أو زر الرجوع</string>
     <string name="prepare_copying_progress">جارٍ نسخ %1$s: %2$s من %3$s GiB (%4$d %%)\n%5$s\n\nأبقِ التطبيق مفتوحًا. يُنسخ إلى مساحة التطبيق الخاصة، لذا لا يحتاج إلى إذن الوصول إلى كل الملفات.</string>
-    <string name="game_turnip_slow_note">تعريفات Turnip تشغّل هذه اللعبة ببطء (أداء منخفض). تعريف Qualcomm، مثل 891.14، أو «النظام» أسرع.</string>
     <string name="game_aspect_native_laid_out">" (أصلي: الكاميرات والقوائم مخططة لـ %1$s)"</string>
     <string name="game_hold60_text">متوقف: تهبط اللعبة إلى 30 fps عندما لا تثبت على 60، كما على الجهاز الأصلي. مفعّل: تعمل اللعبة دائمًا بوضع 60 fps ولا يحجز Asterwake الإطارات، فلا تهبط إلى 30؛ ويكون معدل الإطارات أقل انتظامًا وتعمل اللعبة أبطأ قليلًا تحت 60. فقط مع حد 60 fps</string>
     <string name="game_present_only_note">تجريبي لهذه اللعبة: الحد يقيّد عدد مرات عرض الصورة فقط، لا اللعبة نفسها. توقّع أخطاء (مثل أن تعمل اللعبة أبطأ أو أسرع).</string>
