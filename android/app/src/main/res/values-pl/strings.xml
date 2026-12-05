@@ -259,7 +259,7 @@
     <string name="game_3d_scene">Scena 3D</string>
     <string name="game_a_game_s_data">Dane gry</string>
     <string name="game_a_game_s_pack_and">Pakiet i shadery gry są zachowywane, dopóki jest ona na liście. Usuń dane gry… najpierw pokazuje, co zabierze.</string>
-    <string name="game_a_short_pop_in_not">Krótkie doczytanie, nie zacięcie</string>
+    <string name="game_a_short_pop_in_not">Tworzone w tle: krótkie doczytanie, mniej zacięć</string>
     <string name="game_advanced_for_testers_nwindow_and">Zaawansowane (dla testerów)\nokno i scena 3D osobno</string>
     <string name="game_res_custom">Własne\nokno i scena 3D suwakami</string>
     <string name="game_res_custom_title">Własna rozdzielczość</string>
@@ -321,7 +321,7 @@
     <string name="game_less_cpu_a_pass_on">Mniej CPU na przebieg w sterowniku Qualcomm</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">Sprawdzanie pamięci aplikacji…</string>
-    <string name="game_made_when_first_drawn_may">Tworzone przy pierwszym rysowaniu: możliwe zacięcia</string>
+    <string name="game_made_when_first_drawn_may">Tylko efekty w tle: nowe potoki mogą powodować zacięcia</string>
     <string name="game_lsfg_quality">Jakość</string>
     <string name="game_lsfg_shaders">Shadery (Jakość: więcej szczegółów w generowanych klatkach, ok. cztery razy więcej czasu GPU)</string>
     <string name="game_lsfg_screen_limit">Ekran działa z częstotliwością do %1$d Hz (ustawienia wyświetlacza Androida): szybsze cele i więcej klatek na klatkę gry są pominięte</string>

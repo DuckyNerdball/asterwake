@@ -620,10 +620,11 @@ final class Prefs {
     /** Game settings › Instanced draws (DM_VK_INSTANCE): runs of draws that repeat one mesh drawn as one instanced draw. Off by default (a GPU loss on Adreno 830 with Turnip, open) */
     static boolean instancedDraws(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_instance", titleId), false); }
     static void instancedDraws(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_instance", titleId), on).commit(); }
-    /** Game settings › Background pipelines (DM_VK_PSO_ASYNC): a pipeline the cache doesn't have yet is made on two background threads instead of on the frame,
-     *  so a cold cache gives a short pop-in instead of a freeze (Bananza's heaviest area with an empty cache: worst frame 8.1 s → 3.7 s).
-     *  Games default to waiting for required draws. On Ocarina a skipped draw can discard terrain and character passes for entire frames. */
-    static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), Recommend.bool(rec(c, titleId, Recommend.PSO_ASYNC), false)); }
+    /** Game settings › Background pipelines (DM_VK_PSO_ASYNC=2), on by default (a game's recommend row can say off): a pipeline the cache doesn't have yet is made on two
+     *  background threads and its draws are skipped until it is there, so a first sight gives a brief pop-in instead of a frame wait (Bananza's heaviest area with an empty
+     *  cache: worst frame 8.1 s → 3.7 s). A pass into a texture the game keeps and mesh pipelines still wait (vka_pso.c). Off, only blended effects and run-time layer
+     *  programs come late (DM_VK_PSO_ASYNC_BLEND, DM_VK_PSO_ASYNC_LAYER) and every other new pipeline stops the frame while it is made */
+    static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), Recommend.bool(rec(c, titleId, Recommend.PSO_ASYNC), true)); }
     static void psoAsync(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_pso_async", titleId), on).commit(); }
     static boolean predictPipelines(Context c, String titleId) {
         String value = AdvancedSettings.effective(c, "DM_VK_PREDICT", titleId);

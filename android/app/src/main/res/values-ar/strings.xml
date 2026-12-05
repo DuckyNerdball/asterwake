@@ -261,7 +261,7 @@
     <string name="game_3d_scene">المشهد ثلاثي الأبعاد</string>
     <string name="game_a_game_s_data">بيانات اللعبة</string>
     <string name="game_a_game_s_pack_and">تُحفظ حزمة اللعبة ومُظلِّلاتها ما دامت اللعبة في قائمتك. «إزالة بيانات اللعبة…» يعرض ما ستحذفه أولًا.</string>
-    <string name="game_a_short_pop_in_not">ظهور مفاجئ قصير، وليس تقطّعًا</string>
+    <string name="game_a_short_pop_in_not">تُبنى في الخلفية: ظهور متأخر قصير وتقطّع أقل</string>
     <string name="game_advanced_for_testers_nwindow_and">متقدم (للمختبِرين)\nالنافذة والمشهد ثلاثي الأبعاد منفصلان</string>
     <string name="game_res_custom">مخصص\nالنافذة والمشهد ثلاثي الأبعاد بشريطي تمرير</string>
     <string name="game_res_custom_title">دقة مخصصة</string>
@@ -323,7 +323,7 @@
     <string name="game_less_cpu_a_pass_on">استهلاك أقل للمعالج في كل تمريرة على تعريف Qualcomm</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">جارٍ فحص تخزين التطبيق…</string>
-    <string name="game_made_when_first_drawn_may">يُنشأ عند أول رسم: قد يسبب تقطّعًا</string>
+    <string name="game_made_when_first_drawn_may">المؤثرات فقط في الخلفية: قد تسبب خطوط المعالجة الجديدة تقطّعًا</string>
     <string name="game_lsfg_quality">الجودة</string>
     <string name="game_lsfg_shaders">المُظلِّلات (الجودة: تفاصيل أكثر في الإطارات المولَّدة، نحو أربعة أضعاف وقت وحدة المعالجة الرسومية)</string>
     <string name="game_lsfg_screen_limit">تعمل الشاشة بما يصل إلى %1$d هرتز (إعدادات العرض في Android): لا تُعرض الأهداف الأسرع ولا مزيد من الإطارات لكل إطار لعبة</string>

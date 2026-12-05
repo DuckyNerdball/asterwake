@@ -258,7 +258,7 @@
     <string name="game_3d_scene">Escena 3D</string>
     <string name="game_a_game_s_data">Datos de un juego</string>
     <string name="game_a_game_s_pack_and">El paquete y los shaders de un juego se conservan mientras esté en tu lista. Quitar datos del juego… muestra antes lo que se elimina.</string>
-    <string name="game_a_short_pop_in_not">Una breve aparición de objetos, sin tirones</string>
+    <string name="game_a_short_pop_in_not">En segundo plano: breve aparición tardía, menos tirones</string>
     <string name="game_advanced_for_testers_nwindow_and">Avanzado (para pruebas)\nventana y escena 3D por separado</string>
     <string name="game_res_custom">Personalizado\nventana y escena 3D con controles deslizantes</string>
     <string name="game_res_custom_title">Resolución personalizada</string>
@@ -320,7 +320,7 @@
     <string name="game_less_cpu_a_pass_on">Menos CPU por pasada en el controlador de Qualcomm</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">Revisando el almacenamiento de la app…</string>
-    <string name="game_made_when_first_drawn_may">Se crean al dibujarse por primera vez: puede haber tirones</string>
+    <string name="game_made_when_first_drawn_may">Solo los efectos en segundo plano: los pipelines nuevos pueden dar tirones</string>
     <string name="game_lsfg_quality">Calidad</string>
     <string name="game_lsfg_shaders">Shaders (Calidad: más detalle en los fotogramas generados, aprox. cuatro veces el tiempo de GPU)</string>
     <string name="game_lsfg_screen_limit">La pantalla funciona a %1$d Hz como máximo (ajustes de pantalla de Android): no se ofrecen objetivos más rápidos ni más fotogramas por fotograma del juego</string>

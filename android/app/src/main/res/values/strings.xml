@@ -274,7 +274,7 @@
     <string name="game_3d_scene">3D scene</string>
     <string name="game_a_game_s_data">A game\'s data</string>
     <string name="game_a_game_s_pack_and">A game\'s pack and shaders are kept while it is in your list. Remove game data… shows what it takes first.</string>
-    <string name="game_a_short_pop_in_not">A short pop-in, not a stutter</string>
+    <string name="game_a_short_pop_in_not">Built in the background: a brief pop-in, fewer stutters</string>
     <string name="game_advanced_for_testers_nwindow_and">Advanced (for testers)\nwindow and 3D scene set apart</string>
     <string name="game_res_custom">Custom\nwindow and 3D scene on sliders</string>
     <string name="game_res_custom_title">Custom resolution</string>
@@ -336,7 +336,7 @@
     <string name="game_less_cpu_a_pass_on">Less CPU a pass on Qualcomm\'s driver</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">Looking at the app\'s storage…</string>
-    <string name="game_made_when_first_drawn_may">Made when first drawn: may stutter</string>
+    <string name="game_made_when_first_drawn_may">Only effects in the background: new pipelines may stutter</string>
     <string name="game_lsfg_quality">Quality</string>
     <string name="game_lsfg_shaders">Shaders (Quality: more detail in the generated frames, about four times the GPU time)</string>
     <string name="game_lsfg_screen_limit">The screen runs at up to %1$d Hz (Android\'s display settings): faster targets and more frames per game frame are left out</string>

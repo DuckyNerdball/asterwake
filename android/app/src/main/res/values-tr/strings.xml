@@ -257,7 +257,7 @@
     <string name="game_3d_scene">3B sahne</string>
     <string name="game_a_game_s_data">Bir oyunun verileri</string>
     <string name="game_a_game_s_pack_and">Bir oyunun paketi ve gölgelendiricileri listenizde durduğu sürece saklanır. Oyun verilerini kaldır… önce neleri alacağını gösterir.</string>
-    <string name="game_a_short_pop_in_not">Kısa bir beliriş, takılma değil</string>
+    <string name="game_a_short_pop_in_not">Arka planda oluşturulur: kısa bir gecikmeli beliriş, daha az takılma</string>
     <string name="game_advanced_for_testers_nwindow_and">Gelişmiş (test edenler için)\npencere ve 3B sahne ayrı</string>
     <string name="game_res_custom">Özel\npencere ve 3D sahne kaydırıcılarla</string>
     <string name="game_res_custom_title">Özel çözünürlük</string>
@@ -319,7 +319,7 @@
     <string name="game_less_cpu_a_pass_on">Qualcomm sürücüsünde geçiş başına daha az CPU</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">Uygulamanın depolaması inceleniyor…</string>
-    <string name="game_made_when_first_drawn_may">İlk çizildiğinde oluşturulur: takılabilir</string>
+    <string name="game_made_when_first_drawn_may">Yalnızca efektler arka planda: yeni işlem hatları takılabilir</string>
     <string name="game_lsfg_quality">Kalite</string>
     <string name="game_lsfg_shaders">Gölgelendiriciler (Kalite: üretilen karelerde daha fazla ayrıntı, yaklaşık dört kat GPU süresi)</string>
     <string name="game_lsfg_screen_limit">Ekran en fazla %1$d Hz ile çalışıyor (Android ekran ayarları): daha hızlı hedefler ve oyun karesi başına daha fazla kare sunulmuyor</string>

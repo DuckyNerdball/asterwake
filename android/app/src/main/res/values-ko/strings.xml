@@ -256,7 +256,7 @@
     <string name="game_3d_scene">3D 장면</string>
     <string name="game_a_game_s_data">게임 데이터</string>
     <string name="game_a_game_s_pack_and">게임이 목록에 있는 동안 팩과 셰이더는 유지돼요. 게임 데이터 삭제…에서 먼저 삭제될 항목을 보여 줘요.</string>
-    <string name="game_a_short_pop_in_not">끊김이 아니라 잠깐 늦게 나타나는 정도</string>
+    <string name="game_a_short_pop_in_not">백그라운드에서 생성: 잠깐 늦게 나타나지만 끊김은 줄어듦</string>
     <string name="game_advanced_for_testers_nwindow_and">고급(테스터용)\n창과 3D 장면을 따로 설정</string>
     <string name="game_res_custom">사용자 지정\n창과 3D 장면을 슬라이더로</string>
     <string name="game_res_custom_title">사용자 지정 해상도</string>
@@ -318,7 +318,7 @@
     <string name="game_less_cpu_a_pass_on">Qualcomm 드라이버에서 패스당 CPU 사용량 감소</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">앱 저장 공간 확인 중…</string>
-    <string name="game_made_when_first_drawn_may">처음 그릴 때 생성: 끊김이 있을 수 있음</string>
+    <string name="game_made_when_first_drawn_may">효과만 백그라운드에서: 새 파이프라인은 끊길 수 있음</string>
     <string name="game_lsfg_quality">품질</string>
     <string name="game_lsfg_shaders">셰이더(품질: 생성된 프레임의 디테일 향상, GPU 시간 약 4배)</string>
     <string name="game_lsfg_screen_limit">화면이 최대 %1$d Hz로 동작합니다(Android 디스플레이 설정): 더 빠른 목표와 게임 프레임당 더 많은 프레임은 제외됩니다</string>
