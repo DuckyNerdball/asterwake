@@ -111,6 +111,12 @@
             android:exported="false"
             android:theme="@style/Theme.Banana"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
+        <!-- Settings › Display › Companion: the installed companion packages and their import (CompanionImport) -->
+        <activity
+            android:name=".CompanionImport"
+            android:exported="false"
+            android:theme="@style/Theme.Banana"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
         <!-- The readiness check (ReadinessActivity), in a process of its own: it loads a host and the GPU driver to ask Vulkan what the phone has -->
         <activity
             android:name=".ReadinessActivity"
