@@ -179,13 +179,16 @@ final class Nsp {
         idType[0] = u64(h, 0x210);
         idType[1] = h[0x205] & 0xff;
         List<Sec> out = new ArrayList<>();
-        long previousEnd = 6;
         long[] physicalStarts = new long[4], physicalEnds = new long[4];
         for (int i = 0; i < 4; i++) {
             long st = u32(h, 0x240 + 16 * i), en = u32(h, 0x244 + 16 * i);
             if (st == 0 && en == 0) continue;
-            need(st >= previousEnd && en > st, n.name + ": invalid or overlapping NCA section");
-            previousEnd = en;
+            need(st >= 6 && en > st, n.name + ": invalid NCA section range");
+            // The slots identify filesystems. Their sector ranges can appear in any disk order.
+            for (int j = 0; j < i; j++) {
+                int previous = 0x240 + 16 * j;
+                need(en <= u32(h, previous) || st >= u32(h, previous + 4), n.name + ": overlapping NCA sections");
+            }
             int fh = 0x400 + 0x200 * i, fs = h[fh + 2] & 0xff, ht = h[fh + 3] & 0xff, enc = h[fh + 4] & 0xff;
             long span = (en - st) * 512, base = n.off + st * 512;
             boolean special = NspCrypto.nonzero(h, fh + 0x148, 0x58) || enc == 4

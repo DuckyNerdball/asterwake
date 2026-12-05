@@ -135,6 +135,8 @@ typedef struct {
     // The driver (VkPhysicalDeviceDriverProperties.driverID: VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_MESA_TURNIP, ...). A per-driver default keys on this and on
     // feature queries, never on the driver's name; each such default keeps its DM_VK_* switch (android/README.md "Custom GPU drivers")
     int driver_id;
+    int scoped_map, descriptor_join, ub_join, ub_shadows, replay_hot, tf_barrier, tf_indexed, tf_gs;
+    const char *tf_gather_failure;                   // a failed gather setup disables indexed capture for this device
     int qcom_old;                                   // Qualcomm's own driver before 512.800 (512.676 on the Adreno 740): per-driver defaults key on it (vka_dev.c DM_VK_VIN_DYN, vka_pso.c DM_VK_PREWARM)
     VkDeviceSize ub_align, sb_align, ub_range, sb_range;
     VkDeviceSize placed_align, max_alloc;
@@ -181,6 +183,7 @@ int vka_gate_banned(const volatile uint32_t *w);
 void vka_gate_host_stall(int on);   // 1 / 0 around the host's own long work on the present path (the game's thread waits behind it): the gates' time stands still
 void vka_gate_stats(uint64_t *n_word, uint64_t *n_cpu, uint64_t *n_time, uint64_t *wait_ns, uint64_t *idle_ns);   // cumulative: opened by their word, by a CPU wait, by their time; time armed; the part of it with the GPU idle
 int vka_gate_pending(void); int vka_gate_drain(uint64_t timeout_ns);   // gates not yet opened; wait until none is (the present on a driver that holds submissions back behind a gate: vka_dev.c)
+int vka_gate_unsignalled(uint64_t g);
 void vka_device_lost(const char *what);   // a call returned VK_ERROR_DEVICE_LOST: the GPU hang is declared now (vka_dev.c)
 VkResult vka_host_signal(VkSemaphore s, uint64_t v);   // the host's own signal of a timeline value (a failed submission's), in step with host-signalled timelines (vka_dev.c)
 
@@ -212,6 +215,7 @@ int vka_queue_idle(void);                           // vkQueueWaitIdle bounded b
 void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *ops, int n));   // effects run by the completion thread when fence completes
 uint64_t vka_done(void);
 void vka_fence_cpu(uint64_t fence, void *ops, int n, void (*run)(void *ops, int n));   // no GPU behind it (no device, a failed submit): the effects run now and fence is done
+int vka_wait_done_passive(uint64_t fence, uint64_t timeout_ns);   // background retirement; does not release parked GPU waits
 int vka_wait_done(uint64_t fence, uint64_t timeout_ns);
 int vka_worker_cpu_wait(uint64_t fence);    // vka_worker.c: a CPU thread is about to block on fence (parked queues and gates that hold it back go on once the worker is stuck)
 void vka_worker_cpu_wait_end(int was);      // ... and is no longer blocked (was: what vka_worker_cpu_wait returned)
@@ -231,6 +235,7 @@ void vka_after(uint64_t fence, void (*fn)(void *), void *arg);   // deferred des
 // Host-visible scratch memory for one submission (uploads, deswizzled texels, readbacks); valid until the submission's fence
 typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
 int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out);
+int vka_scratch_indices(VkDeviceSize n, VkDeviceSize align, vka_span *out);  // also bindable as an index buffer
 void vka_scratch_retire(uint64_t fence);            // everything handed out since the last call belongs to fence
 // Upload batches (vka_dev.c): a new image's first content recorded into a command buffer of its own, whose staging retires on its own completion. Replay thread only.
 // vka_up_begin: the open batch (begun when none; NULL = none, record into the submission), and vka_scratch on this thread takes the batch's staging until vka_up_end.
@@ -247,6 +252,7 @@ void vka_up_flush(void);
 void vka_up_throttle(void);                         // waits while more than DM_VK_UPLOAD_INFLIGHT_MB of batch staging is in flight (no lock held)
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms);
 VkCommandBuffer vka_rp_cb(void);                    // the replay's command buffer being recorded (vka_exec.c; NULL: none)
+int vka_rp_gate_pending(void);                     // the command buffer being recorded waits for an unsignalled gate
 // One "memory" line each time the replay's own memory (placed pools, images, scratch) has taken DM_VK_MEMLOG MiB more (allocations counted, frees not) (default 512, 0: none) since the last one: where the memory
 // went in a game that the system stops before its first frame (Mario Kart World 1.8.0 on a 16 GB phone). Values read without the owners' locks (a log line, called under them)
 void vka_mem_grew(uint64_t bytes);
@@ -477,6 +483,7 @@ int vka_tex_id_buffer(int id, uint64_t *addr, uint32_t *elems, int *format);   /
 int vka_tex_id_is_buffer(int id);                   // texture ID id was registered as a buffer texture (dense IDs are lock-free)
 // ---------- Buffer textures (vka_tbuf.c) ----------
 VkBufferView vka_tbuf_view(int id, int storage);     // a texel buffer view over buffer texture id's guest memory; VK_NULL_HANDLE = none (logged)
+uint64_t vka_ub_write_epoch(void);
 int vka_ub_overlaps(uint64_t addr, uint64_t size);   // an inline update to this range awaits the end of the render pass
 int vka_tbuf_pending(int id, uint8_t dim);           // first end the pass to flush a deferred write or refresh a sampled image copy
 void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb);   // copies buffer texture id's guest memory into its image (outside a render pass)
@@ -492,6 +499,7 @@ int vka_tex_id_storage_pending(int id);            // texture ID id's image exis
 int vka_tex_id_class(int id);                       // the numeric class of texture ID id's view format: 1 uint, 2 sint, 0 other
 int vka_tex_id_class_rec(int id);                   // the same, memoized for the recording thread (by the ID's registration version)
 VkSampler vka_samp_id_rec(int id);
+int vka_img_samp_rec(int tid, int sid, uint8_t dim, int filter, uint64_t *frame, uint64_t *fence, VkImageView *view, VkSampler *sampler);
 VkSampler vka_samp_id(int id);                      // sampler ID id; VK_NULL_HANDLE = not registered
 VkSampler vka_samp_default(void);                   // the sampler an unbound sampler slot reads with (nearest, clamp to edge)
 
@@ -576,6 +584,8 @@ int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask);   // 1 = v
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask);   // a compute module with the float storage images at bindings umask / smask as uint / int (vka_spv_img_retype); VK_NULL_HANDLE = cannot
 VkShaderModule vka_shader_inst_module(vka_shader *s, uint32_t binding, uint32_t loc);   // an instanced variant of the base module (vka_spv_instance), made each call
 VkShaderModule vka_shader_gs_module(vka_shader *s);   // a geometry shader's module with its memory writes made once per primitive (vka_spv_gs_claim)
+void vka_shader_gs_fill(uint64_t key, int stage, uint32_t **words, size_t *bytes);
+int vka_shader_gs_passthrough(const prog_t *p, uint64_t key);   // 1: that stage is a passthrough geometry shader (SPH word 0 bit 24), 0: not, -1: unreadable
 VkShaderModule vka_shader_gs_link_module(vka_shader *gs, vka_shader *vs, vka_shader *fs, int claim);   // with the pixel inputs it does not write added (VK_NULL_HANDLE: none to add)
 #define VKA_GS_CLAIM_BINDING (DMSH_VK_STAGE_GS * DMSH_VK_STAGE_BINDINGS + DMSH_VK_STAGE_BINDINGS - 1)   // set 0: the claim words of such a shader (the stage's last binding)
 VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t smask);
@@ -644,6 +654,7 @@ int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
 void vka_draw_cb_switch(VkCommandBuffer cb);
 void vka_dyn_invalidate(void);                       // the draws' dynamic state is set again in full at the next draw (another pipeline was bound)
 void vka_compute_push_invalidate(void);               // another compute pass replaced set 0: the next dispatch pushes its descriptors again
+VkDescriptorSet vka_set_alloc(VkDescriptorSetLayout layout);   // from this submission slot's descriptor pool
 int vka_pass_keep(void);                             // DM_VK_PASS_KEEP=0: a SET_RT ends the pass, as before
 int vka_rt_same(const p_set_rt *a, int ha, const p_set_rt *b, int hb);   // the same targets: the same textures and views (vka_exec.c memu_same_rt)
 void vka_rp_set_rt(const p_set_rt *rt);              // OP_SET_RT while a pass stays open: notes a continuation of the same targets
@@ -709,6 +720,7 @@ void vka_tex_gw_fill(uint64_t dst, uint64_t n, uint32_t value);
 void vka_tex_gw_update(uint64_t dst, uint64_t n, const void *data);
 void vka_tex_gw_opaque(uint64_t dst, uint64_t n);   // bytes the host does not know at recording (shader stores, texture → buffer copies)
 int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out);   // [addr, addr + n) as the GPU sees it now (guest RAM + pending gw_t writes); out NULL = only whether known (no opaque write)
+const char *vka_tex_index_read(uint64_t addr, size_t n, void *out);  // NULL = a fault-checked index snapshot taken after checking for pending writers
 int vka_tex_gml_take(VkDescriptorBufferInfo *bi, const uint8_t *table, int count);  // track stores through this exact table until the submission completes
 void vka_tex_gw_commit(uint64_t fence);
 void vka_tex_watch_dispatch(uint64_t key);         // DM_VK_NANSCAN: compute shaders by submission, for the storage watch             // the writes recorded since the last commit belong to this submission

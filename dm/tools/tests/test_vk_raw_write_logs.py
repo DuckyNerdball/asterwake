@@ -16,13 +16,14 @@ class RawWriteLogs(unittest.TestCase):
 #include <assert.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <vulkan/vulkan_core.h>
 #include "vka_gml.h"
 typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
 static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
-static struct { unsigned sb_align; } V;
+static struct { unsigned sb_align; int ub_join, ub_shadows; } V = {.ub_shadows = 1};
 static uint64_t done;
 static unsigned differs;
 static int buffers, deny;
@@ -98,6 +99,7 @@ int main(void) {
     done = 16; gml_poll();
     assert(g_ngw == 3 && seen(0x1000, 16) && seen(0x4000, 16) && seen(0x9000, 16));
     done = 17; gml_poll(); assert(g_ngw == 4 && seen(0x3000, 17));
+    assert(vka_ub_write_epoch() == 2);
     int before = buffers;
     assert(vka_tex_gml_take(&bi, (uint8_t *)old, 2));
     assert(buffers == before && !((uint32_t *)bi.buffer)[0]);

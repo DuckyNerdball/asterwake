@@ -64,6 +64,15 @@ final class PrepareText {
             return new Failure(what + Words.s("prepare_the_phone_ran_out_of", " The phone ran out of memory. Close other apps, then tap Retry."), detail, FIX_RETRY);
         if (red.contains("No space left") || red.contains("ENOSPC"))
             return new Failure(what + Words.s("prepare_the_storage_is_full_free", " The storage is full. Free some space, then tap Retry."), detail, FIX_RETRY);
+        // scripts/split_android.py's checksum check after a stop, nup.py's refused zstd extent. Try anyway splits without what does not read (DM_SPLIT_INCOMPLETE):
+        // the parts of a copy with zeros in it are often ones the game reaches late or never (Pokémon Legends: Z-A's French text)
+        if (red.contains("The .nup is damaged"))
+            return new Failure(what + Words.s("prepare_your_game_file_is_damaged", " Your game file is damaged: part of it is missing, most likely from a copy that did not finish. Copy it to this device again and tap Retry, or Try anyway to prepare without the damaged parts (the game may crash where it needs them)."), detail, FIX_ANYWAY);
+        if (red.contains("cannot publish a complete shader survey"))   // files no reader could read in an intact dump (shader_split.py split)
+            return new Failure(what + Words.s("prepare_some_files_of_your_game", " Some files of your game could not be read. Try anyway prepares without their shaders (those parts may not show)."), detail, FIX_ANYWAY);
+        // the game's own decoder ended on a stream (Yoshi and the Mysterious Book: its nn::diag abort): Try anyway leaves that stream out and starts the decoder again
+        if (red.contains("archive decoder service exited"))
+            return new Failure(what + Words.s("prepare_the_game_s_decoder_stopped", " The game's own decoder stopped on part of your game. Tap Retry, or Try anyway to prepare without that part (it may not show)."), detail, FIX_ANYWAY);
         if (red.contains("did not build: no library written"))
             return new Failure(what + Words.s("prepare_some_shaders_could_not_be", " Some shaders could not be translated, so no shader library was made. Try anyway makes it without them (those parts may not show)."), detail, FIX_ANYWAY);
         if (red.contains("are not in the package"))

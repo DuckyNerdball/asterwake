@@ -47,7 +47,12 @@ static void prep_arm(void) { static int armed; if (armed++) return; atomic_store
 static int prep_state(int on) { (void)on; return VKPG_HOLD_ON; }   // (the prewarm thread is still in its predictions)
 static void vka_pso_pause(int on) { (void)on; }
 static pthread_mutex_t g_unf_mu = PTHREAD_MUTEX_INITIALIZER; static vkpb_set g_pbusy, g_punf; static char g_pbusy_path[] = "p.busy", g_punf_path[] = "p.unfinished";
-static void unf_write(const char *path, const vkpb_set *s) { (void)path; (void)s; }
+static int g_spec_exiting;
+static vkpb_set g_busy;
+static char g_busy_path[] = "c.busy";
+static void unf_write(const char *path, const vkpb_set *s) {
+    FILE *f = fopen(path, "w"); assert(f); for (int i = 0; i < s->n; ++i) fprintf(f, "%016llx\n", (unsigned long long)s->k[i]); fclose(f);
+}
 static void pause_point(void) {}
 static uint64_t pso_heavy_ns(void) { return 1000000000ull; }
 static int heavy_has(uint64_t k) { (void)k; return 0; }
@@ -79,8 +84,13 @@ class Predict(unittest.TestCase):
         tsv = (REPO / 'docs/advanced_settings.tsv').read_text(encoding='utf-8')
         row = next(l.split('\t') for l in tsv.splitlines() if l.startswith('DM_VK_PREDICT\t'))
         self.assertTrue(row[10], 'the row is owned by the toggle')
-        ga = (REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('AdvancedSettings.effective(this, "DM_VK_PREDICT", id))) env.add("DM_VK_PREDICT=1")', ga)
+        src = REPO / 'android/app/src/main/java/dev/nxnative/android'
+        prefs = (src / 'Prefs.java').read_text(encoding='utf-8')
+        getter = section(prefs, 'static boolean predictPipelines(Context c, String titleId)', '\n    }')
+        self.assertIn('AdvancedSettings.effective(c, "DM_VK_PREDICT", titleId)', getter)
+        self.assertIn('value == null ? Recommend.bool(rec(c, titleId, Recommend.PREDICT_PIPELINES), false) : "1".equals(value)', getter)
+        ga = (src / 'GameActivity.java').read_text(encoding='utf-8')
+        self.assertIn('if (Prefs.predictPipelines(this, id)) env.add("DM_VK_PREDICT=1");', ga)
 
     def test_off_path_unchanged(self):
         """Off (no store entries) the draw and lookup paths are the original code: no hook in the draw path, nothing in the map's entry, the store asked only on a miss"""
@@ -439,6 +449,16 @@ int main(int argc, char **argv) {
     assert(argc == 2);
     assert(pred_heavy_take() && pred_heavy_take() && !pred_heavy_take());   // .heavy predictions: two at once (DM_VK_PREDICT_HEAVY)
     pred_heavy_give(1); assert(pred_heavy_take()); pred_heavy_give(1); pred_heavy_give(1); pred_heavy_give(0); assert(atomic_load(&g_pred_heavy_n) == 0);
+    if (!strcmp(argv[1], "clean")) {
+        assert(vkpb_add(&g_busy, 3)); unf_write(g_busy_path, &g_busy);
+        assert(pred_busy_take(7) && pred_busy_take(11));
+        assert(!access(g_busy_path, F_OK) && !access(g_pbusy_path, F_OK));
+        vka_pso_clean_exit();
+        pred_busy_give(7, 1);
+        assert(pred_busy_take(19));
+        assert(access(g_busy_path, F_OK) && access(g_pbusy_path, F_OK) && !g_punf.n);
+        return 0;
+    }
     if (!strcmp(argv[1], "forced")) return forced();
     compile_ms = atoi(argv[1]);
     prep_arm();
@@ -462,8 +482,8 @@ int main(int argc, char **argv) {
             exe = Path(td) / 'hold'
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
                            input=fixture, text=True, check=True)
-            for compile_ms in ('50', '900', 'forced'):   # returns inside the bound (300 ms here), after it, or a second Skip
-                subprocess.run([exe, compile_ms], check=True)
+            for compile_ms in ('50', '900', 'forced', 'clean'):   # returns inside the bound (300 ms here), after it, or a second Skip
+                subprocess.run([exe, compile_ms], cwd=td, check=True)
 
 
     def test_hold_compute_record(self):
@@ -495,7 +515,14 @@ static int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layo
 static int vka_is_ndve_key(uint64_t k) { return k == 4; }   // one this renderer never makes
 static int gate_heavy(const vka_shader *a, const vka_shader *b) { (void)a; (void)b; return 0; }
 static void vka_pso_save(int force) { (void)force; }
-static int g_pred_on, planned;
+static int g_pred_on, planned, g_prep_guard = 1, g_prep_floor = 1024;
+static int low_mem, interrupted;
+static uint64_t mem_avail_mb(void) { return low_mem ? 512 : 4096; }
+static int prep_low_memory(uint64_t mb) { return mb < (unsigned)g_prep_floor; }
+static int unf_has(uint64_t key) { return interrupted && key == 3; }
+static uint64_t active_key;
+static void spec_begin(uint64_t key) { assert(!active_key); active_key = key; }
+static void spec_end(uint64_t key) { assert(active_key == key); active_key = 0; }
 static int pred_plan_once(void) { planned++; return 0; }
 static int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
     (void)lay; assert(g_gate.busy == 1 && atomic_load(&g_pred_busy) == 1);   // through the gate, as hold work
@@ -529,6 +556,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     setenv("DM_VK_IMPORT_PROGRESS", rec, 1); unlink(rec);
+    low_mem = !strcmp(mode, "lowmem"); interrupted = !strcmp(mode, "interrupted");
     if (!strcmp(mode, "fail")) fail_key = 6;
     if (!strcmp(mode, "stop")) stop_key = 3;
     prep_arm(); g_prep_decided = 1;
@@ -538,6 +566,8 @@ int main(int argc, char **argv) {
     printf("%s: %d built, %u of %u checked\n", mode, built, atomic_load(&g_hc_checked), atomic_load(&g_hc_total));
     assert(atomic_load(&g_hc_total) == 4 && g_gate.busy == 0 && !atomic_load(&g_pred_busy));
     if (!strcmp(mode, "all")) assert(built == 3 && has("1 1234567890abcdef 4 4 1\n") && atomic_load(&g_prep));   // NDVE skipped, the rest made; the hold goes on
+    else if (low_mem) assert(!built && !has("1 1234567890abcdef 4 4 1\n"));
+    else if (interrupted) assert(built == 2 && has(NULL));
     else if (!strcmp(mode, "fail")) assert(built == 3 && has(NULL));
     else assert(built == 2 && atomic_load(&g_hc_checked) == 2 && has(NULL) && !atomic_load(&g_prep));   // stop: the Skip ended the hold once the build in flight returned, no other started
     return 0;
@@ -547,7 +577,7 @@ int main(int argc, char **argv) {
             exe = Path(td) / 'compute'
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
                            input=fixture, text=True, check=True)
-            for mode in ('list', 'all', 'fail', 'stop'):
+            for mode in ('list', 'all', 'fail', 'stop', 'lowmem', 'interrupted'):
                 subprocess.run([exe, mode, Path(td) / (mode + '.progress')], check=True)
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-// Maxwell transform feedback, captured by vertex-stage storage writes.
+// Maxwell transform feedback, captured by pre-raster shader stores.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -27,13 +27,20 @@ int vka_tf_layout_read(const uint8_t *ctl, size_t size, vka_tf_layout *layout);
 uint32_t *vka_tf_spv(const uint32_t *w, size_t words, const vka_tf_layout *layout,
                      size_t *out_words, char *err, size_t err_size);
 
+typedef struct { uint32_t input, primitive, max_vertices; } vka_tf_geometry;
+uint32_t *vka_tf_gs_spv(const uint32_t *w, size_t words, const vka_tf_layout *layout,
+                        vka_tf_geometry *geometry, size_t *out_words, char *err, size_t err_size);
+
 #ifdef __ANDROID__
 #include "vka.h"
 typedef struct { p_tf_bind stream[4]; vka_span job; int initialized; } vka_tf_queue;
 vka_tf_queue *vka_tf_current(void);
 int vka_tf_enabled(void);
 void vka_tf_state(vka_tf_queue *q, VkCommandBuffer cb, const p_tf_state *s);
-vka_shader *vka_tf_prepare(const vka_dstate *d, vka_shader *const sh[], const p_draw *draw, unsigned *over_limit);
+typedef struct { VkBuffer buf; VkDeviceSize off; uint32_t count; VkIndexType type; } vka_tf_indices;
+vka_shader *vka_tf_prepare(const vka_dstate *d, vka_shader *const sh[], const p_draw *draw, const p_draw_idx *di,
+                           vka_tf_indices *indices, unsigned *over_limit);
+const char *vka_tf_why(void);   // why the last vka_tf_prepare on this thread returned NULL (empty when variant() hit the resource limit)
 #define VKA_TF_KEY_XOR UINT64_C(0x54465f53544f5245)
 static inline int vka_tf_shader(const vka_shader *s) {
     return s && s->own_mod && s->e && (s->key ^ s->e->key) == VKA_TF_KEY_XOR;
@@ -41,5 +48,7 @@ static inline int vka_tf_shader(const vka_shader *s) {
 uint32_t vka_tf_bindings(const vka_shader *s);  // bit 0 = job, bits 1..4 = streams
 int vka_tf_descriptors(VkWriteDescriptorSet writes[5], VkDescriptorBufferInfo buffers[5]);
 VkShaderModule vka_tf_module(vka_shader *s, const vka_gkey *k);
-void vka_tf_written(void);
+int vka_tf_geometry_active(void);
+int vka_tf_written(void);   // a recorded draw needs the compute pass at tf_close
+void vka_tf_gather(void);   // after a recorded indexed-vertex or geometry capture pass has ended
 #endif

@@ -615,6 +615,11 @@ static void input_release(void) {   // what is held when the app leaves the scre
     pthread_mutex_unlock(&g_mu);
 }
 void nxhost_lifecycle(int ev) {
+    if (ev == 6) {   // Stop can arrive while a suspend is draining graphics.
+        extern void vka_pso_clean_exit(void);
+        vka_pso_clean_exit();
+        return;
+    }
     pthread_mutex_lock(&g_lc_mu);
     switch (ev) {
     case 0: g_resumed = 0; input_release(); if (!g_susp) dm_focus_set(2); dm_haptics_suspend(DM_HAPTICS_INACTIVE, 1); break;   // onPause

@@ -9,6 +9,7 @@
 #define VKA_SMAP_H
 #include <stddef.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 
 #define VKSM_TOMB (~0ull)   // never a valid serial
@@ -45,6 +46,21 @@ static int vksm_put(vksm *m, uint64_t s, VKA_SMAP_IM *im) {
 }
 static void vksm_del_ent(vksm *m, smap_ent *e) { if (e->im) e->im->smap_n--; e->serial = VKSM_TOMB; e->im = NULL; m->live--; m->tomb++; }
 static int vksm_del(vksm *m, uint64_t s) { smap_ent *e = vksm_get(m, s); if (e) vksm_del_ent(m, e); return e != NULL; }
+// A deletion expires views mapped by this serial. Bucket collisions cost a fresh lookup.
+enum { VKSM_EPOCH_COUNT = 256 };   // 1 KiB of counters for the sequential texture serials
+typedef _Atomic uint32_t vksm_epochs[VKSM_EPOCH_COUNT];
+typedef struct { unsigned bucket; uint32_t value; } vksm_stamp;
+static inline unsigned vksm_epoch_bucket(uint64_t serial) { return (unsigned)serial % VKSM_EPOCH_COUNT; }
+static inline vksm_stamp vksm_stamp_of(const vksm_epochs epochs, uint64_t serial) {
+    unsigned bucket = vksm_epoch_bucket(serial);
+    return (vksm_stamp){bucket, atomic_load_explicit(&epochs[bucket], memory_order_relaxed)};
+}
+static inline int vksm_stamp_valid(const vksm_epochs epochs, vksm_stamp stamp) {
+    return stamp.value == atomic_load_explicit(&epochs[stamp.bucket], memory_order_acquire);
+}
+static inline void vksm_del_scoped(vksm *m, vksm_epochs epochs, uint64_t serial) {
+    if (vksm_del(m, serial)) atomic_fetch_add_explicit(&epochs[vksm_epoch_bucket(serial)], 1, memory_order_release);
+}
 // Every entry of im out; how many.
 // The image counts its entries (smap_n, a field of VKA_SMAP_IM kept by put and del; an image is in one map with a non-NULL entry), so an image with none costs nothing
 // and the scan ends at its last entry. Before, every image let go scanned the whole table under the includer's lock: a game streaming terrain textures (a fork,

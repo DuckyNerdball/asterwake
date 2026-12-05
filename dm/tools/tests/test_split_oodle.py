@@ -123,6 +123,16 @@ class SplitDecoder(unittest.TestCase):
                 with self.assertRaises(split.DecoderServiceError): split.oodle_supposed(b'probe', 8)
                 with self.assertRaises(split.DecoderServiceError): split.oodle(b'known', 8)
 
+    def test_decoder_diagnostic_keeps_a_fault_cut_by_the_head_limit(self):
+        fault = '[dm] fault: code 1 (SEGV_MAPERR), read'
+        log = 'host started\n' + 'x' * 1470 + '\n' + fault + '\n' + 'y' * 2000 + '\nhost ended\n'
+        with patch.object(sys, 'platform', 'android'), patch.object(split, 'oodle_said', return_value=log), \
+                self.assertRaises(split.DecoderServiceError) as stopped:
+            split.oodle_red(b'zip', 8, True)
+        self.assertIn('\n' + fault + '\n', str(stopped.exception))
+        self.assertIn('host started\n', str(stopped.exception))
+        self.assertIn('host ended\n', str(stopped.exception))
+
     def test_pak_member_and_shader_have_separate_compression(self):
         ctl = bytearray(0x880)
         ctl[:4] = split.CTL_MAGIC
@@ -138,7 +148,7 @@ class SplitDecoder(unittest.TestCase):
             self.assertEqual(len(out), size)
             calls.append(size)
             return out
-        pak = Mock(mount='../../../', files={'Content/Global.ushaderbytecode': 1})
+        pak = Mock(mount='../../../', files={'Content/Global.ushaderbytecode': 1}, deleted=set())
         pak.copy_to.side_effect = lambda member, out, decode: out.write(decode(zlib.compress(archive), len(archive)))
         pak.path = 'Game.pak'
         with patch.object(split.uepak, 'Pak', return_value=pak), patch.object(split.uepak, 'Keys'), \

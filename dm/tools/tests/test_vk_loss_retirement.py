@@ -40,7 +40,7 @@ class LossRetirement(unittest.TestCase):
 enum { SEGQ = 128, SHN = 4, OQ_N = 16, OQ_RB = 4, NVN_COUNTER_TYPE_TIMESTAMP = 1,
        NVN_COUNTER_TYPE_TIMESTAMP_TOP, NVN_COUNTER_TYPE_SAMPLES_PASSED, NVN_EVENT_SIGNAL_MODE_ADD };
 typedef struct { int kind; uint32_t mode, v, type; uint64_t addr, q0, q1; } pop;
-static struct { VkDevice dev; } V;
+static struct { VkDevice dev; int replay_hot; } V;
 static struct { PFN_vkResetCommandBuffer vkResetCommandBuffer; PFN_vkBeginCommandBuffer vkBeginCommandBuffer; } vk;
 static struct { PFN_vkGetQueryPoolResults get; PFN_vkResetQueryPool hreset; VkQueryPool pool; } OQ;
 static int lost, reset_calls, begin_calls;
@@ -74,7 +74,9 @@ static double g_sq_ns = 1;
             source += function(replay, signature) + '\n'
         source += device[device.index('enum { POST_RING ='):device.index('uint64_t vka_done(void) {')]
         source += r'''
-int main(void) {
+int main(int argc, char **argv) {
+    V.replay_hot = argc > 1;
+    assert(vka_fence_next() == 1 && vka_fence_last() == 1);
     vk.vkResetCommandBuffer = reset; vk.vkBeginCommandBuffer = begin;
     assert(replay_begin_buffer((VkCommandBuffer)1));
     assert(reset_calls == 1 && begin_calls == 1);
@@ -108,6 +110,7 @@ int main(void) {
                             '-I', str(ROOT / 'dm/third_party/vulkan-headers/include'), str(c),
                             '-o', str(binary), '-lm'], check=True)
             subprocess.run([str(binary)], check=True)
+            subprocess.run([str(binary), "hot"], check=True)
 
 
 if __name__ == '__main__':

@@ -87,7 +87,7 @@ public class OodleServiceJvmTest {
 
     static void drain() { for (Runnable r; (r = pending.poll()) != null;) r.run(); }
     static void check(boolean b) { if (!b) throw new AssertionError(); }
-    static OodleService.Session session(Context c) { return new OodleService.Session(c, "title", new File("."), null); }
+    static OodleService.Session session(Context c) { return new OodleService.Session(c, "title", new File("."), null, "nxoodle.test"); }
     static Intent start(Context c, OodleService.Session s) throws Exception {
         Thread t = new Thread(() -> s.open("main", "", 1));
         t.setDaemon(true);

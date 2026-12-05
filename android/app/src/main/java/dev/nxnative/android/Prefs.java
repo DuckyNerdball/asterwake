@@ -121,6 +121,9 @@ final class Prefs {
     // ---- A game's own settings (its Manage sheet › Game settings, the in-game panel), stored per title ID as "<key>@<title ID>"; a game without its own value
     // takes the default (the main screen's Settings, global). DKB with nothing of its own set runs exactly as before ----
     static String gameKey(String key, String titleId) { return key + "@" + titleId; }
+    /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the mode Resolution gives. A game with graphics_scale rows starts on a row of the mode (Profile.inMode) */
+    static int opMode(Context c, String id) { return of(c).getInt(gameKey("op_mode", id), -1); }
+    static void opMode(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("op_mode", id)) : e.putInt(gameKey("op_mode", id), v)).commit(); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */
     static boolean rumble(Context c) { return of(c).getBoolean("rumble", true); }
     static void rumbleDefault(Context c, boolean on) { of(c).edit().putBoolean("rumble", on).commit(); }
@@ -240,6 +243,8 @@ final class Prefs {
     static boolean hostCapped(Context c, String titleId) { return ownRateCaps(c, titleId) && ownFpsCap(c, titleId); }
     /** The caps a game's screens offer: PACE_CAPS, and for a game the host paces itself (ownRateCaps) first the screen's faster rates, 120 and 90, when it has them */
     static int[] paceCaps(Context c, String titleId) {
+        Profile p = Profile.of(titleId);
+        if (p != null && p.fpsProfileCaps.length > 0) return p.fpsProfileCaps;
         if (!ownRateCaps(c, titleId)) return PACE_CAPS;
         android.view.Display d = ((android.hardware.display.DisplayManager) c.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(android.view.Display.DEFAULT_DISPLAY);
         float hz = 60;
@@ -248,6 +253,10 @@ final class Prefs {
         int[] out = java.util.Arrays.copyOf(fast, fast.length + PACE_CAPS.length);
         System.arraycopy(PACE_CAPS, 0, out, fast.length, PACE_CAPS.length);
         return out;
+    }
+    static boolean fpsProfile(String titleId) {
+        Profile p = Profile.of(titleId);
+        return p != null && p.fpsProfileCaps.length > 0;
     }
     /** The profile's default frame limit (game.tsv fps_limit), 0 without one */
     static int profileLimit(String titleId) { Profile p = Profile.of(titleId); return p == null ? 0 : p.fpsLimit; }
@@ -258,13 +267,20 @@ final class Prefs {
     /** A limited game's cap as saved, without capOf (which turns 45 and 40 into 30 for the other games): its own, else its profile's fps_limit, else the main screen's default, as one of PACE_CAPS */
     static int paceCap(Context c, String titleId) {
         int pl = profileLimit(titleId);
+        if (fpsProfile(titleId)) {
+            int saved = of(c).getInt(gameKey("fps_cap", titleId), pl);
+            if (saved == -1) return 0;   // Game owned
+            if (saved == 0) saved = 60;   // older frame-limit preferences stored 60 as 0
+            for (int cap : Profile.of(titleId).fpsProfileCaps) if (cap == saved) return cap;
+            return pl;
+        }
         Integer r = recCap(c, titleId);   // the recommended limit comes before the profile's and the main screen's (Recommend.effective)
         return paceOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : pl > 0 ? pl : of(c).getInt("fps_cap", -1)));
     }
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "custom_card"};
+    static final String[] GAME_SETTINGS = {"window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -302,14 +318,16 @@ final class Prefs {
     static String recommendedDriver(Context c, String titleId) {
         if (titleId == null) return null;
         if (titleId.equals(pinnedFor)) return pinnedDriver;
-        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.DRIVER;
+        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.driverFor(titleId);
         Profile p = Profile.of(titleId);
         if (p == null || p.recommend.isEmpty()) return null;
         java.util.Map<String, String> sys = facts(c, Recommend.SYSTEM);
         String want = Recommend.driver(Recommend.parse(p.recommend), sys);
         if (want == null) return null;
         java.util.Map<String, java.util.Map<String, String>> inst = new java.util.LinkedHashMap<>();
-        for (GpuDriver.Info i : GpuDriver.installed(c)) inst.put(i.dir.getName(), facts(c, i.dir.getName()));
+        java.util.List<GpuDriver.Info> drivers = GpuDriver.installed(c);   // the bundled Turnip first: the stock and test builds beside it sort ahead of it by folder
+        drivers.sort(java.util.Comparator.comparing(i -> !i.dir.getName().equals(ThorProfile.DRIVER)));
+        for (GpuDriver.Info i : drivers) inst.put(i.dir.getName(), facts(c, i.dir.getName()));
         return Recommend.resolveDriver(want, sys, inst, of(c).getString("gpu_driver", ""));
     }
 
@@ -347,6 +365,9 @@ final class Prefs {
         out.add(state(Recommend.FPS_CAP, Recommend.capName(lim ? paceCap(c, titleId) : fpsCap(c, titleId), lim), ownFpsCap(c, titleId), r));
         if (drsGame(titleId)) out.add(state(Recommend.DRS, Recommend.DRS_VALUES[drs(c, titleId)], ownDrs(c, titleId), r));
         if (p.vegetationDetail) out.add(state(Recommend.VEGETATION, Recommend.onOff(fullVegetation(c, titleId)), own(c, "full_vegetation", titleId), r));
+        out.add(state(Recommend.KEEP_GPU_UP, Recommend.onOff(keepGpuUp(c, titleId)), own(c, "vk_adpf_span_any", titleId), r));
+        out.add(state(Recommend.PSO_ASYNC, Recommend.onOff(psoAsync(c, titleId)), own(c, "vk_pso_async", titleId), r));
+        out.add(state(Recommend.PREDICT_PIPELINES, Recommend.onOff(predictPipelines(c, titleId)), AdvancedSettings.own(c, "DM_VK_PREDICT", titleId) != null, r));
         if (skipLayersGame(titleId)) out.add(state(Recommend.SKIP_LAYERS, Recommend.onOff(skipLayers(c, titleId)), own(c, "vk_skip_layers", titleId), r));
         for (Profile.Option o : p.options) {
             String k = Recommend.OPTION + o.env;
@@ -598,8 +619,16 @@ final class Prefs {
     /** Game settings › Background pipelines (DM_VK_PSO_ASYNC): a pipeline the cache doesn't have yet is made on two background threads instead of on the frame,
      *  so a cold cache gives a short pop-in instead of a freeze (Bananza's heaviest area with an empty cache: worst frame 8.1 s → 3.7 s).
      *  Games default to waiting for required draws. On Ocarina a skipped draw can discard terrain and character passes for entire frames. */
-    static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), false); }
+    static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), Recommend.bool(rec(c, titleId, Recommend.PSO_ASYNC), false)); }
     static void psoAsync(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_pso_async", titleId), on).commit(); }
+    static boolean predictPipelines(Context c, String titleId) {
+        String value = AdvancedSettings.effective(c, "DM_VK_PREDICT", titleId);
+        return value == null ? Recommend.bool(rec(c, titleId, Recommend.PREDICT_PIPELINES), false) : "1".equals(value);
+    }
+    static void predictPipelines(Context c, String titleId, boolean on) {
+        boolean recommended = Recommend.bool(rec(c, titleId, Recommend.PREDICT_PIPELINES), false);
+        AdvancedSettings.set(c, "DM_VK_PREDICT", titleId, on ? "1" : recommended ? "0" : null);
+    }
     /**
      * RAM saver (per game, off by default; from Anka Native, NOTICE.md): DM_MEM_FILEBACK=1 with DM_MEM_FILEBACK_KINDS=shader,texture for the host (shader-code pools are
      * file-backed for every game by default; this adds the texture kind), so the game's large write-once texture pools live in a file in the app's cache folder instead of anonymous memory: clean file pages the kernel drops instead of compressing them into
@@ -619,7 +648,7 @@ final class Prefs {
      * period whenever any GPU clock floor is on, so a system that caps the GPU from the reports (a host-DCVS Adreno) does not walk the cap down in a menu and keep it there.
      * Off by default: the GPU stays at a higher clock in menus for every game, so the phone runs warmer (docs/reference/frame-rate.md "The GPU stays at a low clock after a menu")
      */
-    static boolean keepGpuUp(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_adpf_span_any", titleId), false); }
+    static boolean keepGpuUp(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_adpf_span_any", titleId), Recommend.bool(rec(c, titleId, Recommend.KEEP_GPU_UP), false)); }
     static void keepGpuUp(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_adpf_span_any", titleId), on).commit(); }
     /** Game settings › Fast FP16 shader math (TU_DEBUG=fp16, FD_MESA_DEBUG=fp16: Mesa reads them, the host reads no DM_ switch): native 16-bit half-precision ALU instructions on Turnip. Off by default */
     static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }

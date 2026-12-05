@@ -9,6 +9,13 @@
 - **Fix:** all three admit `0100` and `0400`. Discovery checks the selected NPDM and NSO identities before registration. A generated Switch pack needs a complete prepared shader library for its build.
 - **Found on:** the synthetic Switch fixtures in `dm/tools/tests/test_android_discovery.py`, `GameListJvmTest` and `t_generic_profile.c`.
 
+### Android rejects valid NCA sections listed out of disk order
+
+- **Symptom:** Add game recognizes an encrypted NSP, then import fails with `invalid or overlapping NCA section`.
+- **Cause:** the NCA table lists filesystem slots in their logical order. A Program NCA can store its logo first, then RomFS, then ExeFS on disk.
+- **Fix:** `Nsp.java` preserves the slot order and checks every pair of ranges for overlap. The regression fixture checks that the reordered ExeFS and RomFS survive conversion and that an overlapping range is refused.
+- **Found on:** [Pokémon Brilliant Diamond](../../dm/games/0100000011D90000/README.md#found-on-this-game) and Pokémon Mystery Dungeon: Rescue Team DX on the AYN Thor. Both base NSPs converted after the fix.
+
 ### Homebrew .NET is on PATH but apphosts cannot find the runtime
 
 - **Symptom:** the shader translator (a standalone .NET apphost) stops with exit code 131 and `.NET location: Not found`, even though `dotnet` is on `PATH`.

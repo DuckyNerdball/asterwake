@@ -102,6 +102,8 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_android_lowram
 	$(B)/t_android_livemap
 	$(B)/t_android_smap
+	$(B)/t_android_ubdefer
+	$(B)/t_android_psoguard
 	$(B)/t_android_texown
 	$(B)/t_android_mapbudget
 	$(B)/t_android_driverpath
@@ -146,6 +148,7 @@ run: $(B)/t_oodle_stream $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_t
 	$(B)/t_android_memu
 	$(B)/t_android_memu_occ
 	$(B)/t_android_quad_ind
+	$(B)/t_android_tf_index
 	TMPDIR="$(abspath $(B))" $(B)/t_android_layerreq
 	$(B)/t_server_environment
 run: $(B)/t_nro
@@ -305,6 +308,12 @@ $(B)/t_bigstack: t_bigstack.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_bigstack.c ../hle_bigstack.c
 $(B)/t_altstack: t_altstack.c t_altstack_stub.c ../crash.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_altstack.c t_altstack_stub.c ../crash.c
+$(B)/t_stall_dump: t_stall_dump.c t_altstack_stub.c ../crash.c ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -I.. $(GINC) -o $@ t_stall_dump.c t_altstack_stub.c
+.PHONY: stall-dump
+stall-dump: $(B)/t_stall_dump
+	$(B)/t_stall_dump
+run: stall-dump
 $(B)/t_pctl: t_pctl.c ../hle_misc.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_pctl.c
 $(B)/t_sf: t_sf.c ../hle_sf.c ../audren_service.h ../hle.h ../dm.h $(GAME_H) | $(B)
@@ -371,6 +380,18 @@ $(B)/t_condvar: t_condvar.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) |
 	$(CLANG) -O1 -Wno-unused-function -DDM_TEST_HOOKS -I.. $(GINC) -o $@ t_condvar.c t_condvar_stub.c ../hle_thread.c
 $(B)/t_condvar_old: t_condvar.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -DDM_TEST_HOOKS -DDM_TEST_CV_OLD_ORDER -I.. $(GINC) -o $@ t_condvar.c t_condvar_stub.c ../hle_thread.c
+ifeq ($(shell uname -s),Linux)
+LOCKSPIN_CFLAGS = -D_GNU_SOURCE -D__ANDROID__ -D__aarch64__ -Istub_aaudio -Wno-format
+LOCKSPIN_LIBS = -ldl
+else
+LOCKSPIN_STUB = t_condvar_stub.c
+endif
+$(B)/t_lockspin: t_lockspin.c t_lockspin_host.c $(LOCKSPIN_STUB) ../hle_thread.c ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER $(LOCKSPIN_CFLAGS) -I.. $(GINC) -o $@ t_lockspin.c $(LOCKSPIN_STUB) -pthread $(LOCKSPIN_LIBS)
+.PHONY: lockspin
+lockspin: $(B)/t_lockspin
+	$(B)/t_lockspin
+run: lockspin
 $(B)/t_pollwait: t_pollwait.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_pollwait.c t_condvar_stub.c
 $(B)/t_preempt: t_preempt.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
@@ -535,6 +556,12 @@ $(B)/t_android_livemap: t_android_livemap.c $(VKA)/vka_livemap.h | $(B)
 # The texture cache's serial -> image map and early-CPU-write set (vka_smap.h; vka_tex.c "Images by serial": tombstones, live count, bounded table)
 $(B)/t_android_smap: t_android_smap.c $(VKA)/vka_smap.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_smap.c
+run: $(B)/t_android_ubdefer $(B)/t_android_psoguard
+$(B)/t_android_psoguard: t_android_psoguard.c $(VKA)/vka_psoguard.h $(VKA)/vka_pwbusy.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ $<
+$(B)/t_android_ubdefer: t_android_ubdefer.c $(VKA)/vka_ub_defer.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ $<
+
 $(B)/t_android_texown: t_android_texown.c $(VKA)/vka_texown.h ../../gfx/nvn/nvn_hmap.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_texown.c
 # The memory maps budget: the dirty tracker's block size by share of vm.max_map_count, compaction's picks, the lines of /proc/self/maps (vka_mapbudget.h; vka_mem.c maps_tick)
@@ -632,7 +659,7 @@ fileback: $(B)/t_android_fileback
 ifeq ($(shell uname -s),Linux)
 run: fileback
 endif
-$(B)/t_android_fileback: t_android_fileback.c $(VKA)/vka_fileback.h | $(B)
+$(B)/t_android_fileback: t_android_fileback.c $(VKA)/vka_fileback.h $(VKA)/vka_giveback.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_fileback.c -lpthread
 # Fixed maps in the guest block merge with their neighbours again (plat_guestmap.h; hle_svc.c guest_release, vka_mem.c sw_mmap_fixed). Linux only (the kernel's merge rules,
 # counted in /proc/self/maps): make guestmap, in `run` on a Linux host
@@ -698,6 +725,13 @@ $(B)/t_android_memu: t_android_memu.c $(VKA)/vka_memu_spv.c $(VKA)/vka_memu_spv.
 # The occlusion test's depth pyramid levels and header (dm/gfx/vk_android/vka_memu_occ.h, DM_VK_MESH_OCCLUSION)
 $(B)/t_android_memu_occ: t_android_memu_occ.c $(VKA)/vka_memu_occ.h $(VKA)/vka_memu_abi.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_memu_occ.c
+run: $(B)/t_android_tf_index
+.PHONY: t_android_tf_index
+t_android_tf_index: $(B)/t_android_tf_index
+	$(B)/t_android_tf_index
+$(B)/t_android_tf_index: t_android_tf_index.c $(VKA)/vka_tf_index.h | $(B)
+	$(CLANG) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I$(VKA) -o $@ $<
+
 # Non-indexed indirect QUADS -> VkDrawIndexedIndirect compute header and host math
 $(B)/t_android_quad_ind: t_android_quad_ind.c $(VKA)/vka_quad_indirect_spv.h | $(B)
 	$(CLANG) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I$(VKA) -o $@ t_android_quad_ind.c

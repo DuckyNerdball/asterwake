@@ -140,7 +140,7 @@ ondevice/java/dev/nxnative/android/PackService.java	The phone ran out of memory 
 ondevice/java/dev/nxnative/android/PackService.java	the phone ran out of memory while finding the shaders in 
 ondevice/java/dev/nxnative/android/PackService.java	 of your dump. The file may be damaged: 
 ondevice/java/dev/nxnative/android/PackService.java	The app could not read 
-ondevice/java/dev/nxnative/android/PackService.java	dump the game again, then tap Retry.
+ondevice/java/dev/nxnative/android/PackService.java	copy or dump the game again and tap Retry, or Try anyway to prepare without them.
 ondevice/java/dev/nxnative/android/PackService.java	 of the dump (
 ondevice/java/dev/nxnative/android/PackService.java	the split could not read 
 ondevice/java/dev/nxnative/android/PackService.java	), so its shaders are not the ones this app knows for 

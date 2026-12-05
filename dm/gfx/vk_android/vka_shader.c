@@ -445,7 +445,7 @@ static void single_lane(uint64_t key, int stage, uint32_t **w, size_t *nb) {
 // A geometry shader that may emit nothing for a primitive emits a degenerate one instead (vka_spv_gs_fill: Qualcomm's driver stops the GPU when the binning and rendering
 // passes of Adreno's tiled rendering disagree on what such a shader emitted). DM_VK_GS_FILL: 1 on Qualcomm's driver, 0 elsewhere (Turnip untested); 0 / 1 to choose. Logged
 // once per shader for the first few
-static void gs_fill(uint64_t key, int stage, uint32_t **w, size_t *nb) {
+void vka_shader_gs_fill(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     if (stage != DMSH_VK_STAGE_GS) return;
     if (!VKA_ENV("DM_VK_GS_FILL", V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY)) return;
     size_t on = 0; char e[256] = ""; uint32_t *o = vka_spv_gs_fill(*w, *nb / 4, &on, e, sizeof e);
@@ -473,7 +473,7 @@ static void held(const vka_shader *s, const char *what) {
 // The library's words for a module, made ready for this device: subgroups of one lane where the stage has none (single_lane), a geometry shader's empty runs filled (gs_fill)
 static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
     if (e->flags & DMSH_VK_F_SUBGROUP) single_lane(key, e->stage, w, nb);
-    gs_fill(key, e->stage, w, nb);
+    vka_shader_gs_fill(key, e->stage, w, nb);
 }
 // Profile fs_nan_zero: pixel shaders whose float colour outputs are written as 0 where they are NaN or infinite (vka_spv_fout_finite), on every driver. For a shader that
 // divides by a sum that can be 0 and blends the result with alpha 0: Ocarina of Time's ground mist, whose NaN colour Adreno keeps and the later passes spread into a white
@@ -1165,6 +1165,25 @@ void mtl_prog_prefetch(const prog_t *p) {
 static int mem_read(uint64_t addr, void *out, size_t n) {
     if (vka_addr(addr, n, NULL, NULL, NULL)) { memcpy(out, (const void *)(uintptr_t)addr, n); return 1; }
     return !plat_mem_read(addr, out, n);
+}
+// Whether the program's stage with this shader key is a passthrough geometry shader: SPH word 0 type 4 (geometry) with bit 24 set, read as miss_stage reads it (an NVN2
+// capture's code as is; Maxwell code after its 0x30-byte prefix and 0x12345678 magic). 1 yes, 0 no, -1 the stage or its header cannot be read (vka_tf_prepare)
+int vka_shader_gs_passthrough(const prog_t *p, uint64_t key) {
+    for (unsigned i = 0; p && i < p->nstage && i < 6; i++) {
+        uint8_t k[8]; uint32_t size, ncode = 0, sw = 0;
+        if (!prog_key(p, i, k) || vka_shlib_key(k) != key) continue;
+        const uint8_t *c = nvn_prog_ctl(p, i, &size); uint64_t addr = p->sd[i].data;
+        if (!c || !addr) return -1;
+        if (size != NVN2_CAPTURE_SIZE) {
+            if (size < 0x708 || addr > UINT64_MAX - 0x30) return -1;
+            memcpy(&ncode, c + 0x704, sizeof ncode);
+            if (ncode < 0x34 || !mem_read(addr, &sw, sizeof sw) || sw != 0x12345678u) return -1;
+            addr += 0x30;
+        }
+        if (!mem_read(addr, &sw, sizeof sw)) return -1;
+        return (sw >> 10 & 0xf) == 4 ? (int)(sw >> 24 & 1) : -1;
+    }
+    return -1;
 }
 
 // A shader the library lacks, noted once per key: one `[shaders-missing] <key><TAB><stage>` log line (the game's log carries it, so a log attached to an issue carries the list)

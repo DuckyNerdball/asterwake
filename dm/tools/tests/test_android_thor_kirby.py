@@ -23,7 +23,9 @@ class Context {
     InputStream open(String ignored) { return new java.io.ByteArrayInputStream(new byte[0]); }
 }
 class Build { static String MODEL = "AYN Thor", SOC_MODEL = "QCS8550"; }
-class BuildConfig { static boolean NX_THOR_DRIVER = true; }
+class R { static class string { static final int thor_driver_stock = 1, thor_driver_oq = 2; } }
+class Tx { static String s(int id) { return "label" + id; } }
+class BuildConfig { static boolean NX_THOR_DRIVER = true, NX_THOR_DRIVER_PLAIN = true, NX_THOR_DRIVER_OQ = true, NX_THOR_DRIVER_R3 = true; }
 class Prefs extends java.util.HashMap<String,Integer> {
     static Prefs in = new Prefs();
     static Prefs of(Context c) { return in; }
@@ -33,16 +35,6 @@ class Prefs extends java.util.HashMap<String,Integer> {
     static String driverChoice(Context c, String id) { return GpuDriver.driver; }
     static String rec(Context c,String id,String k) { return "040077201BE50000".equals(id) ? "bilinear" : null; }   // game.tsv recommend row on the Adreno 740
     static boolean dlssGame(String id) { return false; }
-    static boolean full;
-    static boolean fullVegetation(Context c, String id) { return full; }
-    Prefs edit() { return this; }
-    Prefs putBoolean(String k, boolean v) { put(k, 1); return this; }
-    boolean commit() { return true; }
-}
-class AdvancedSettings {
-    static java.util.Map<String,String> m = new java.util.HashMap<>();
-    static String effective(Context c, String name, String id) { return m.get(name); }
-    static void set(Context c, String name, String id, String v) { m.put(name, v); }
 }
 class GpuDriver {
     static String driver = ThorProfile.DRIVER, selected = null;
@@ -74,20 +66,15 @@ class Fixture {
         GpuDriver.selected = null; Prefs.in.put("gpu_driver",0); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
         Prefs.in.clear();
         ThorProfile.ensureDriver(c,k); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==1);
-        check(!ThorProfile.tuned(c,k) && ThorProfile.tuned(c,o));
+        check(new File(c.dir, ThorProfile.R3).isDirectory() && ThorProfile.driverFor(k).equals(ThorProfile.R3) && ThorProfile.driverFor(o).equals(ThorProfile.DRIVER));   // Kirby starts on r3
+        ThorProfile.ensureBundled(c); ThorProfile.ensureBundled(c); check(GpuDriver.installs==4 && new File(c.dir, ThorProfile.DRIVER).isDirectory() && new File(c.dir, ThorProfile.PLAIN).isDirectory() && new File(c.dir, ThorProfile.OQ).isDirectory());   // the other builds beside it, once
+        check(ThorProfile.bundledSelected(c,k) && ThorProfile.bundledSelected(c,o));
         check(mode(c,k)==1 && mode(c,o)==4);   // Kirby's recommended upscaler, Ocarina the global default
         Prefs.in.put("ndsr_choice2",2); check(mode(c,k)==1 && mode(c,o)==2);   // a recommendation beats the global pick
         Prefs.in.put("ndsr_choice2"+k,3); check(mode(c,k)==3);
-        java.util.Map<String,String> adv = AdvancedSettings.m;
-        ThorProfile.seedOotDistances(c);   // once: the Thor's distances become the rows' values, so the page shows what runs
-        check("35".equals(adv.get("DM_OOT_FOLIAGE_DISTANCE")) && "0.3".equals(adv.get("DM_OOT_LOD_SCALE")));
-        adv.clear(); ThorProfile.seedOotDistances(c); check(adv.isEmpty());   // not again: the player's Auto (the game's own) stands
-        Prefs.in.clear(); adv.put("DM_OOT_LOD_SCALE","0.5"); ThorProfile.seedOotDistances(c);
-        check("0.5".equals(adv.get("DM_OOT_LOD_SCALE")) && "35".equals(adv.get("DM_OOT_FOLIAGE_DISTANCE")));   // a value the player set is kept
-        Prefs.in.clear(); adv.clear(); Prefs.full = true; ThorProfile.seedOotDistances(c); check(adv.isEmpty()); Prefs.full = false;   // Full vegetation left them out before too
-        GpuDriver.driver = "system";
-        check(ThorProfile.tuned(c,o));   // Ocarina's defaults do not follow the driver pick: another driver ran it at a third of the speed without them
-        GpuDriver.driver = ThorProfile.DRIVER; Build.MODEL = "other"; check(!ThorProfile.tuned(c,o));
+        check(ThorProfile.label(ThorProfile.DRIVER) == null && "label1".equals(ThorProfile.label(ThorProfile.PLAIN)) && "label2".equals(ThorProfile.label(ThorProfile.OQ)));   // aw keeps its own name
+        Build.MODEL = "other"; check(!ThorProfile.bundledSelected(c,o));
+        new File(new File(c.dir, ThorProfile.PLAIN), "meta.json").delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==4);   // other phones get none
     }
 }'''
         with tempfile.TemporaryDirectory() as tmp:

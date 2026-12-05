@@ -117,6 +117,13 @@ public final class LauncherJvmTest {
                 && mtf.resolutionEnv("original").equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1")), "the larger rows pass no size: " + mtf.resolutionEnv("1280x720"));
         check(java.util.Arrays.equals(mtf.resolutionLive("960x540"), new int[] {2, 0, 960, 540}) && java.util.Arrays.equals(mtf.resolutionLive("1280x720"), new int[] {2, 0, 0, 0}),
                 "live 540p: " + java.util.Arrays.toString(mtf.resolutionLive("960x540")));
+        // Console mode on graphics_scale rows (Profile.inMode): a choice already in the mode stays; else Docked takes the smallest console row, Handheld the largest handheld row
+        check(sc4.inMode("1920x1080", 0).equals("1920x1080") && sc4.inMode("1920x1080", 1).equals("2560x1440") && sc4.inMode("original", 0).equals("1920x1080")
+                && sc4.inMode("1280x720", -1).equals("1280x720") && mtf.inMode("960x540", 1).equals("2560x1440") && mtf.inMode("2560x1440", 0).equals("1920x1080"),
+                "Console mode's rows: " + sc4.inMode("1920x1080", 1) + " " + sc4.inMode("original", 0));
+        Profile hh = Profile.parse("0400486024DEC000\tO\t0\tx\t\t\t\t\t\tscale:1920x1080=0/handheld\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t1").get(0);
+        check(hh.handheld && hh.startMode("original") == 0 && sc4.startMode("original") == 1 && sc4.startMode("1280x720") == 0 && hh.inMode("1920x1080", 1).equals("1920x1080"),
+                "op_mode handheld (column 31) is the start mode without a row; no console row keeps the choice: " + hh.handheld);
         // The two-choice form (Profile.modes): one console row and one handheld row, both sizes, give Docked and Handheld; any other set of rows keeps the phone sizes
         Profile fe = Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\tscale:2048x1152=1/console,1920x1080=0/handheld").get(0);
         check(java.util.Arrays.equals(fe.modes(), new String[] {"2048x1152", "1920x1080"}) && fe.modeLabel(0).equals("Docked (1152p)") && fe.modeLabel(1).equals("Handheld (1080p)"),

@@ -32,6 +32,7 @@ final class Profile {
     String gpuTs = "submission";   // game.tsv gpu_timestamps (build.gradle gpuTsOf): "segment" or "submission", what the host does without DM_NVN_GPU_TS (Game settings › GPU timing)
     String window = "";   // game.tsv android_window (build.gradle windowOf): the default Game resolution when the player chose none (Prefs.gameWindow), "" for the main screen's
     boolean vegetationDetail;
+    int[] fpsProfileCaps = {};
     List<Option> options = Collections.emptyList();
     String scenes = "";   // game.tsv scene_scale rows with a scene_scale_palette, then scene_arg rows (build.gradle sceneOf): "name|label|scale|mode" or "name|label|scale|arg|arguments", ';' between them; Game settings › Resolution › Advanced › 3D scene (SceneRes.presets)
     String presets = "";   // game.tsv res_preset rows with their windows' scene_output rows (build.gradle presetsOf): "id|label|window|mode|height|outW|outH|measured", ';' between them; Game settings › Resolution (ResPresets)
@@ -44,6 +45,7 @@ final class Profile {
     String presetFrom = "";   // game.tsv res_preset_from rows (build.gradle presetFromOf): "<old id>=<id>", ';' between them; a stored Resolution that the profile no longer has takes the id it maps to (ResPresets.mapStored)
     boolean cheats;   // game.tsv has cheats rows (build.gradle; Prepare puts the files into the pack): Game settings › Cheats and the in-game panel's Cheats section (Cheats.java)
     boolean timeOfDay;   // game.tsv time_of_day 1: a day/night cycle that follows the user clock; the Game tab gets the Time of day row (TimeOfDay)
+    boolean handheld;   // game.tsv op_mode handheld (build.gradle handheldOf): the host starts the game in handheld mode; Game settings › Console mode shows it as the default
     boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
     static boolean switch2(String id) { return id != null && id.startsWith("0400"); }
     boolean prepareOnImport(long version) {
@@ -311,6 +313,28 @@ final class Profile {
         return c.equals(m[0]) ? 0 : c.equals(m[1]) ? 1 : -1;
     }
 
+    /** The operation mode a Game resolution value starts the game in: 1 console, 0 handheld; its graphics_scale row's, else the profile's op_mode */
+    int startMode(String choice) { int[] m = scaleRow(choice); return m != null ? m[1] : handheld ? 0 : 1; }
+
+    /**
+     * Console mode (Prefs.opMode; mode 1 console, 0 handheld, -1 none) on a game with graphics_scale rows: the Game resolution value that starts the game in the mode. The value
+     * itself when it already does (startMode) or for a game without rows, else a sized row of that mode: Docked the smallest console row (the lightest docked picture), Handheld
+     * the largest handheld row (the console's own handheld output). Only rows the profile lists, so no scale and mode pair the profile has not checked
+     */
+    String inMode(String choice, int mode) {
+        if (mode < 0 || !resolution.startsWith("scale:") || startMode(choice) == mode) return choice;
+        String best = choice;
+        long bestScore = Long.MIN_VALUE;
+        for (String r : resolution.substring(6).split(",")) {
+            int eq = r.indexOf('='), sl = r.indexOf('/');
+            int[] s = eq > 0 && sl > eq ? size(r.substring(0, eq)) : null;
+            if (s == null || (r.substring(sl + 1).equals("handheld") ? 0 : 1) != mode) continue;
+            long px = (long) s[0] * s[1], score = mode == 1 ? -px : px;   // Docked: the smallest; Handheld: the largest
+            if (score > bestScore) { best = r.substring(0, eq); bestScore = score; }
+        }
+        return best;
+    }
+
     /**
      * The window a Game resolution value gives this game, as a comparable choice (ResPresets.current): the choice of the graphics_scale row it takes (Phone 540p → "1280x720"
      * on a game whose smallest row is 1280x720), null where it takes none; the value itself for a game without graphics_scale rows
@@ -535,6 +559,10 @@ final class Profile {
             p.cameraAspects = c.length > 28 ? c[28] : "";
             p.timeOfDay = c.length > 29 && c[29].equals("1");
             p.cheats = c.length > 30 && c[30].equals("1");
+            p.handheld = c.length > 31 && c[31].equals("1");
+            if (c.length > 32 && !c[32].isEmpty()) {
+                p.fpsProfileCaps = java.util.Arrays.stream(c[32].split(" +")).mapToInt(Integer::parseInt).toArray();
+            }
             out.add(p);
         }
         return Collections.unmodifiableList(out);
@@ -605,6 +633,15 @@ final class Profile {
         return new File(new File(new File(registry, id), key), "games");
     }
 
+    /** The repo profile's timing plan of a game on the generic host (build.gradle nxFpsPlans): {title ID, caps, plan, memory}, null when it has none */
+    static String[] fpsPlan(String titleId) {
+        for (String row : BuildConfig.NX_FPS_PLANS.split("\n")) {
+            String[] c = row.split("\t", -1);
+            if (c.length == 4 && c[0].equals(titleId) && !c[1].isEmpty()) return c;
+        }
+        return null;
+    }
+
     private static Profile provisional(String id, String name, String builds, File games) {
         String inputs = "";
         int total = 0;
@@ -626,6 +663,8 @@ final class Profile {
         }
         Profile p = new Profile(id, name, Math.max(total, 0), inputs, builds, "", "bring-up");
         p.generated = true;
+        String[] fps = fpsPlan(id);   // the generic host takes the repo profile's timing plan from the launcher (GameActivity: DM_FPS_PROFILE_*)
+        if (fps != null) p.fpsProfileCaps = java.util.Arrays.stream(fps[1].trim().split(" +")).mapToInt(Integer::parseInt).toArray();
         p.gamesDir = games;
         p.buildKey = games == null ? null : games.getParentFile().getName();
         return p;

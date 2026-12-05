@@ -187,14 +187,14 @@ The yield back-off (`DM_YIELD_BACKOFF`) and the rewriter's spin waits (`patch_ns
 
 - **Symptom:** a 30 Hz game thread runs at 27 Hz, and whatever it paces comes out slow (cutscenes at 36 ms per frame instead of 33.3; gameplay was fine at 60).
 - **Cause:** macOS timer slack: `nanosleep` and `mach_wait_until` overshoot by about 10% at any QoS (measured: 33 ms → 36.4 ms, 5 ms → 6.1 ms, 1 ms → 1.26 ms). Dread's sound thread (`main+0xf95b0`) reads a millisecond clock, updates, then sleeps "33 ms minus this round's work", so on the host its period was 36.9 ms. The cutscene loop renders a frame whenever the audio play position, which that thread refreshes, moves (`main+0x119a3d0`; the position is played samples ÷ sample rate of the cutscene's stream), so cutscenes ran at about 27 fps.
-- **Fix:** `SleepThread` sleeps three quarters of the remaining time per step until within 20 µs (`sleep_precise` in `hle_thread.c`).
+- **Fix:** `SleepThread` sleeps three quarters of the remaining time per step until within 20 µs (`sleep_precise` in `hle_thread.c`). That tolerance applies after the first host sleep. The old check skipped the first sleep for a 20 µs request and let the game poll continuously in [Ocarina of Time on Thor](../../dm/games/0400486024DEC000/README.md#asterwake-on-adreno-740).
 - **Found on:** [Metroid Dread](../../dm/games/010093801237C000/README.md): cutscenes at 33.3 ms, the sound thread at 33.2 ms. [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md)'s frame-time p95 also went from 19.7 to 18.4 ms.
 - **Note:** timed waits (`WaitSynchronization`, condition variables) still use the host's own timeouts.
 
 ### Sleeps under 20 µs take the yield path
 
 - **Symptom:** a guest thread keeps a core at 100% with billions of `SleepThread` calls.
-- **Cause:** `sleep_precise` returns at once for anything under 20 µs (its nanosleep would overshoot), so a loop of such sleeps never sleeps.
+- **Cause:** The original `sleep_precise` tolerance let sub-20 µs requests return immediately, so loops using them could run continuously.
 - **Fix:** sleeps under 20 µs take the yield path and its back-off (plain yields for the first 2 ms of a run, then short sleeps).
 - **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md): Hagi polls with `SleepThread(100 ns)` (`main+0x517c`), 1.4 billion calls in 200 s, and the render thread nearly as busy. The two threads went from 199 s and 171 s of CPU per 200 s to 5 s and 19 s per 120 s, at the same frame rate.
 
@@ -274,3 +274,10 @@ The yield back-off (`DM_YIELD_BACKOFF`) and the rewriter's spin waits (`patch_ns
 - **Note:** on Horizon too this order comes from the time a request takes, not from a guarantee; the 200 µs is a model of that, so a starter stopped by the host for longer than that at this exact point would lose the race as before. Only file system calls are service requests here so far; another HLE that stands for a blocking request would call the same function when a game shows it needs that. Waking (not starting) a thread gets the release but no wait, so a reading thread woken for every request does not pay 200 µs each time.
 - **Check:** `make -C dm/host/tests GAME=<id> preempt` (`service_request_start`): with no request the starter is held to the worker's end and the flag stays set, as the game saw it; with one or two, in both scheduling modes, the worker sees the flag and clears it. On the game: a save, reopening the screen, loading and saving again, twelve overwrites in a row, a restart.
 - **Found on:** [Digimon Story Cyber Sleuth: Complete Edition](../../dm/games/010014E00DB56000/README.md#saves) ([issue #769](https://github.com/seedds/nxnative/issues/769)).
+
+### Workers queue behind a shared mutex
+
+- **Symptom:** long frames while the GPU is idle, and the frame's threads wait in ArbitrateLock on a mutex the workers hand back and forth.
+- **Cause:** every handoff that finds the mutex taken sleeps the thread on the host and needs a host wake-up when the owner releases it, even when the owner holds it for only microseconds.
+- **Fix:** general, behind `DM_LOCK_SPIN` (off by default; `hle_thread.c` ArbitrateLock, SVC `0x1A`, the same path for Switch 1 and Switch 2 games). With `=<µs>` the caller polls the mutex word outside the scheduler lock while the owner runs, revalidates the owner under the lock, and queues as before when the time runs out; a retry within 1 ms after a spin joins the ordinary queue. `=0` only logs the `[lockspin]` counters (sleeps, spins, spin hits, time spent spinning) every ten seconds. Compare `=0` with `=50` on the same walk.
+- **Open:** not yet measured on a Switch 2 game; costs CPU time while it spins.

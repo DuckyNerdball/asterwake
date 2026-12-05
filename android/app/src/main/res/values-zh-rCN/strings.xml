@@ -110,6 +110,10 @@
     <string name="home_hide_defaults_for_all_games">隐藏所有游戏的默认设置</string>
     <string name="home_import_save">导入存档</string>
     <string name="home_keep_both">全部保留</string>
+    <string name="home_added_to_name">已添加到 %1$s</string>
+    <string name="home_companion_added">%1$s 作为游戏的更新和 DLC，以独立文件保留在游戏旁边。重新准备之前，游戏运行已准备好的版本；重新准备会构建最新版本的代码，并复用已转换的着色器。存档保留。</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · 原版 Mesa</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake，不等待查询（有风险）</string>
     <string name="home_lossless_dll_installed">已安装 Lossless.dll</string>
     <string name="home_more">更多</string>
     <string name="home_needed_to_read_a_dump">用于在原位置读取转储文件夹。.nup 文件无需此权限，也可以改为将转储文件夹复制到应用中。</string>
@@ -254,6 +258,8 @@
     <string name="game_a_game_s_pack_and">游戏仍在你的列表中时，其游戏包和着色器会保留。“移除游戏数据…”会先显示将要删除的内容。</string>
     <string name="game_a_short_pop_in_not">短暂的画面延迟出现，而非卡顿</string>
     <string name="game_advanced_for_testers_nwindow_and">高级（供测试人员使用）\n窗口与 3D 场景分开设置</string>
+    <string name="game_res_custom">自定义\n用滑块选择窗口和 3D 场景</string>
+    <string name="game_res_custom_title">自定义分辨率</string>
     <string name="game_advanced_switches">高级开关</string>
     <string name="game_android_places_the_threads">由 Android 分配线程</string>
     <string name="game_aspect_ratio">宽高比</string>
@@ -857,6 +863,7 @@
     <string name="game_the_base_game">基础游戏</string>
     <string name="game_handheld">掌机模式</string>
     <string name="game_docked">底座模式</string>
+    <string name="game_console_mode">主机模式</string>
     <string name="game_changed">已更改</string>
     <string name="game_no_path">无路径</string>
     <string name="game_the_game_s_pack_with">游戏的游戏包，包含其着色器、临时文件、日志和 DLC 链接。之后游玩需要重新准备；存档会保留。</string>
@@ -1084,7 +1091,6 @@
     <string name="game_for_every_game_without_its">适用于所有没有专属映射的游戏，从其下次启动起生效。</string>
     <string name="game_needs_prepare_again_tail">" · 需要重新准备"</string>
     <string name="game_drs_between">窗口的 %1$s 至 100%%</string>
-    <string name="game_low_performance_here">（此处性能较低）</string>
     <string name="game_as_in_settings">与设置相同：%1$s</string>
     <string name="game_default_settings_value">默认（设置：%1$s）</string>
     <string name="game_game_default_dot">游戏默认 · %1$s</string>
@@ -1177,7 +1183,6 @@
     <string name="game_put_dll_in_documents">。请将它放入 Documents/Emulation/bios 或 Switch2，或手动选取。</string>
     <string name="game_by_touch_swipe_or_back">。触屏操作：从右边缘向内滑动，或按返回键</string>
     <string name="prepare_copying_progress">正在复制 %1$s：%2$s / %3$s GiB（%4$d %%）\n%5$s\n\n请保持应用打开。复制到应用自己的存储空间，因此不需要“所有文件”访问权限。</string>
-    <string name="game_turnip_slow_note">Turnip 驱动运行此游戏较慢（性能低）。Qualcomm 驱动（如 891.14）或“系统”更快。</string>
     <string name="game_aspect_native_laid_out">（原生：镜头和菜单按 %1$s 布局）</string>
     <string name="game_hold60_text">关：游戏无法维持 60 时降到 30 fps，与主机相同。开：游戏始终运行其 60 fps 模式，Asterwake 不会停帧，因此不会降到 30；帧率不够均匀，且低于 60 时游戏会稍慢一些。仅在使用 60 fps 上限时</string>
     <string name="game_present_only_note">此游戏为实验性：上限只限制画面显示的频率，不限制游戏本身。可能出现问题（例如游戏变慢或变快）。</string>
@@ -1227,6 +1232,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" 你的转储中的着色器与此应用对该游戏版本所期望的不一致。如果你已重新转储游戏，请点按“重试”。"</string>
     <string name="prepare_some_shaders_could_not_be">" 部分着色器无法转换，因此没有生成着色器库。“仍然尝试”会在没有它们的情况下生成（这些部分可能不显示）。"</string>
     <string name="prepare_the_storage_is_full_free">" 存储空间已满。请释放一些空间，然后点按“重试”。"</string>
+    <string name="prepare_your_game_file_is_damaged">" 游戏文件已损坏：有一部分缺失，很可能是复制没有完成。请重新复制到此设备并点按“重试”，或点按“仍然尝试”在没有损坏部分的情况下准备（游戏在需要这些部分的地方可能会崩溃）。"</string>
+    <string name="prepare_some_files_of_your_game">" 游戏的部分文件无法读取。“仍然尝试”会在没有其着色器的情况下准备（这些部分可能无法显示）。"</string>
+    <string name="prepare_the_game_s_decoder_stopped">" 游戏自带的解码器在游戏的某一部分停止了。请点按“重试”，或点按“仍然尝试”在没有该部分的情况下准备（该部分可能无法显示）。"</string>
     <string name="prepare_the_phone_ran_out_of">" 手机内存不足。请关闭其他应用，然后点按“重试”。"</string>
     <string name="prepare_and_the_game_may_not">游戏可能无法启动或会崩溃。针对此情况的错误报告无法修复。你的转储和存档不会被更改。</string>
     <string name="prepare_it_has_not_been_tested">尚未以这种方式测试。你的转储和存档不会被更改。</string>

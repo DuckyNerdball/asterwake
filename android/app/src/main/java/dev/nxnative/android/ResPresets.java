@@ -144,6 +144,45 @@ final class ResPresets {
         return ADVANCED.equals(choice) && legacyScene != null ? legacyScene : "";
     }
 
+    /** Custom (Resolution's last choice: a window and a 3D scene picked on two sliders, stored as ADVANCED): the windows the presets name, each once with its upscaler output, smallest first */
+    static List<Preset> windows(List<Preset> ps) {
+        List<Preset> out = new ArrayList<>();
+        for (Preset p : ps) if (p.outH > 0 && out.stream().noneMatch(o -> o.window.equals(p.window))) out.add(p);
+        out.sort(java.util.Comparator.comparingInt(p -> p.outH));
+        return out;
+    }
+
+    /** One stop of Custom's 3D scene slider: an overlay by its name in the pack's scene_res rows ("" = the game's own palette), its mode and palette scale */
+    static final class Scene {
+        final String name, mode;
+        final double scale;
+        Scene(String name, String mode, double scale) { this.name = name; this.mode = mode; this.scale = scale; }
+        /** What it draws in a window: "the game's own dynamic resolution", "1440x810", "at least about 1178x662" (the palette scale multiplies the window's output) */
+        String text(Preset window) {
+            if (name.isEmpty()) return "the game's own dynamic resolution";
+            return (mode.equals("floor") ? "at least " : "") + (window.measured ? "" : "about ") + Math.round(window.outW * scale) + "x" + Math.round(window.outH * scale);
+        }
+    }
+
+    /**
+     * Custom's 3D scene stops: each overlay the pack has (made, by name) of the presets and the scene_scale rows, smallest scale first (a fixed one before a floor of the
+     * same scale, each once), then the game's own palette. Any overlay goes with any window: nothing new is made at Prepare
+     */
+    static List<Scene> scenes(List<Preset> ps, List<SceneRes.Preset> rows, java.util.function.Predicate<String> made) {
+        List<Scene> all = new ArrayList<>();
+        for (Preset p : ps) if (p.overlay() && p.scale() > 0 && made.test(p.id)) all.add(new Scene(p.id, p.mode, p.scale()));
+        for (SceneRes.Preset r : rows)
+            if ((r.mode.equals("fixed") || r.mode.equals("floor")) && r.scale > 0 && made.test(r.name)) all.add(new Scene(r.name, r.mode, r.scale));
+        all.sort(java.util.Comparator.comparingDouble((Scene x) -> x.scale).thenComparing(x -> x.mode.equals("floor")));
+        List<Scene> out = new ArrayList<>();
+        for (Scene x : all) if (out.stream().noneMatch(o -> o.mode.equals(x.mode) && Math.abs(o.scale - x.scale) < 0.005)) out.add(x);
+        out.add(new Scene("", "default", 0));
+        return out;
+    }
+
+    /** Custom's line: "window 1920x1080 · 3D 1440x810" */
+    static String customDetail(Preset window, Scene scene) { return "window " + window.window + " \u00b7 3D " + scene.text(window); }
+
     /** The choice's label in Game settings: "Balanced · window 1920x1080 · 3D dynamic, at least about 1280x720", or "Advanced" */
     static String label(List<Preset> ps, String choice) {
         Preset p = of(ps, choice);

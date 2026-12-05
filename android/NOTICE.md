@@ -23,6 +23,10 @@ build shader libraries is the same GPL combined work.
 [`dm/gfx/vk_android/vka_memu.c`](../dm/gfx/vk_android/vka_memu.c), `vka_memu_spv.c`, `vka_memu_draw.inc`, `vka_memu_abi.h` and the passes in `memu/`, after
 [Hokkaido](https://github.com/pavelgajdo/Hokkaido)'s compute mesh emulation (GPL-3.0-or-later; its #569 and #642), so every `libnxhost.so` is a GPL-3.0-or-later work as a whole.
 
+The APK includes the ooz archive decoder, Copyright (C) 2016 Powzix, under GPL-3.0-or-later.
+Prepare loads `lib/arm64-v8a/libunoodle.so` in the decoder service to read compressed shader data.
+The worker and its build definition are included with the decoder sources. [Source](../dm/third_party/ooz/README.md) · [License](../dm/third_party/ooz/COPYING)
+
 File-backed memory pools (the launcher's per-game **RAM saver (uses storage)**, `DM_MEM_FILEBACK`) come from [Anka Native](https://github.com/EddizEge/AnkaNative)
 v0.2.2 by EddizEge (MIT, "Copyright (c) 2026 EddizEge" with the MIT permission notice in [LICENSE-MIT](../LICENSE-MIT)): `dm/gfx/vk_android/vka_fileback.h` and its test
 `dm/host/tests/t_android_fileback.c` as they were there, the "File-backed pools" part of `dm/gfx/vk_android/vka_mem.c` with its hook in `dm/gfx/nvn/hle_nvn.c`, and the

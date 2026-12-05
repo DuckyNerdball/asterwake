@@ -33,6 +33,9 @@ target_compile_options(rewrite_scan PRIVATE -O3 -Wall -Wextra)
 set(HOST ${ROOT}/dm/host)
 set(GFX ${ROOT}/dm/gfx)
 set(TP ${ROOT}/dm/third_party)
+# The shader split loads the decoder in its own Android service process.
+add_subdirectory(${TP}/ooz ${CMAKE_CURRENT_BINARY_DIR}/ooz)
+
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 file(GLOB companion_api CONFIGURE_DEPENDS "${TP}/*/aw_companion.h")
 get_filename_component(companion_src "${companion_api}" DIRECTORY)

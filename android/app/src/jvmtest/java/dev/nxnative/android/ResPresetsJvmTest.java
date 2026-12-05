@@ -89,6 +89,18 @@ public final class ResPresetsJvmTest {
                 && SceneRes.overlay(Map.of(), pack, "performance") == null, "a gone folder, outside the pack, none, an older pack");
         check(SceneRes.note("balanced", "Balanced", null).startsWith("[RED] ") && SceneRes.note("balanced", "Balanced", null).contains("Prepare again"), "a missing overlay is red");
         check(SceneRes.note("performance", "Performance", ov).equals("[nxlaunch] scene resolution performance (Performance): DM_ROMFS_OVERLAY " + ov.getPath()), "the note");
+        // Custom: the presets' windows, smallest first, and every overlay the pack has (any goes with any window), then the game's own palette
+        List<ResPresets.Preset> wins = ResPresets.windows(ps);
+        check(wins.size() == 2 && wins.get(0).window.equals("1280x720") && wins.get(1).window.equals("1920x1080"), "Custom's windows: " + wins);
+        List<ResPresets.Scene> sc = ResPresets.scenes(ps, scenes, n -> !n.equals("540p"));
+        StringBuilder order = new StringBuilder();
+        for (ResPresets.Scene x : sc) order.append(x.name).append(x.name.isEmpty() ? "own" : "").append(' ');
+        check(sc.get(sc.size() - 1).name.isEmpty() && sc.stream().noneMatch(x -> x.name.equals("540p")), "the game's own last, an overlay the pack lacks left out: " + order);
+        for (int k = 1; k < sc.size() - 1; k++) check(sc.get(k - 1).scale <= sc.get(k).scale, "smallest scale first: " + order);
+        ResPresets.Scene fixed75 = sc.stream().filter(x -> x.name.equals("performance")).findFirst().orElse(null);
+        check(fixed75 != null && ResPresets.customDetail(wins.get(1), fixed75).equals("window 1920x1080 · 3D about 1440x810"), "Performance's overlay in the 1080 window (an open output: about): " + (fixed75 == null ? "none" : ResPresets.customDetail(wins.get(1), fixed75)));
+        check(ResPresets.customDetail(wins.get(0), sc.get(sc.size() - 1)).equals("window 1280x720 · 3D the game's own dynamic resolution"), "the game's own palette");
+
         System.out.println("ok");
     }
 }

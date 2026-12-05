@@ -25,7 +25,7 @@ def records(path):
             if line.strip() and not line.startswith('#'): yield line.rstrip('\n').split('\t')
 
 
-def publish(g, pkg, sources):
+def publish(g, pkg, sources, unreadable=0):
     if len(sources) != len(TABLES): raise ValueError('a provisional split requires the map, facts and both shader pair tables')
     marker = g.table('split.tsv')
     marker.unlink(missing_ok=True)
@@ -54,12 +54,16 @@ def publish(g, pkg, sources):
                 raise ValueError(f'invalid pair of shader keys in {name}')
         for name in TABLES: os.replace(tmp / name, g.table(name))
         if g.get('graphics') == 'unknown': android_profile.replace_value(g, 'graphics', 'nvn')
-        (tmp / marker.name).write_text(f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t{len(keys)}\n', encoding='utf-8')
+        stamp = f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t{len(keys)}\n'
+        if unreadable: stamp += f'unreadable\t{unreadable}\n'
+        (tmp / marker.name).write_text(stamp, encoding='utf-8')
         os.replace(tmp / marker.name, marker)
     print(f'shaders: published {len(keys):,} shader keys for {g.id}', flush=True)
 
 
 def main():
+    global reading
+    reading = False
     g = game.load()
     if g.get('provisional', '') != '1' or g.dir.parent not in [p.resolve() for p in game.extra_dirs()]:
         raise ValueError('shader discovery requires a private provisional game profile')
@@ -84,10 +88,72 @@ def main():
     if work and (Path(work) / 'android-nro.key').is_file():
         os.environ['DM_NRO_DIR'] = str(Path(work) / 'android-nro')
     import shader_split
-    shader_split.main(require_complete=True)
-    publish(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]])
+    reading = True
+    unreadable = shader_split.main(require_complete=True)
+    reading = False
+    if unreadable:
+        parts = 'file or part' if unreadable == 1 else 'files or parts'
+        print(f'[RED] The split left out {unreadable} unreadable {parts}. Publishing the shaders it found.', flush=True)
+    publish(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]], unreadable)
+
+
+DAMAGED = 'The .nup is damaged'   # PrepareText.toolStopped matches it (nup.py's refused zstd extent says it too)
+
+
+def damaged_file(paths):
+    """'<file>.nup:<path>' of the first file under the .nup paths the split read whose content does not match its SHA-256 in the TOC (nup.Nup.verify), largest
+    first, or None. A copy that did not finish (zero runs in the middle: Pokémon Legends: Z-A's update data.trpfs, Yoshi and the Mysterious Book's
+    PJ045-Sage.ucas) stops the split with whatever reads the gap first (a pack with no files, the game's decoder aborting), while a game played from it runs
+    until it reaches the gap. Reads every file once: only after a stop (about 90 s for Yoshi's 21 GB on the Thor)"""
+    import nup
+    for p in paths:
+        parts = nup.split(p)
+        if not parts or not parts[0].endswith('.nup'): continue   # a folder dump has no checksums
+        dump, rest = parts
+        n, files = nup.open_nup(dump), []
+        todo = [(rest, n.node(rest))]
+        while todo:
+            name, k = todo.pop()
+            if n.is_dir(k): todo += [(f'{name}/{c}', kid) for c, kid in n.children(k)]
+            else: files.append((n.file_size(k), name, k))
+        for _, name, k in sorted(files, key=lambda f: -f[0]):
+            print(f'stage: checking the dump for damage ({name.rsplit("/", 1)[-1]})', flush=True)
+            try: ok = n.verify(k)
+            except nup.Error: ok = False   # a zstd extent that does not decode
+            if not ok: return f'{os.path.basename(dump)}:{name}'
+    return None
+
+
+def stopped(why):
+    """The split stopped while reading the dump with why (a [RED] line): when a file of the dump fails its checksum, that is the reason the card shows; the
+    stop's own line stays in the log above it"""
+    import errno
+    if not reading or 'MemoryError' in why or f'[Errno {errno.ENOSPC}]' in why or DAMAGED in why: sys.exit(why)
+    print(why if why.startswith('[RED] ') else '[RED] ' + why, file=sys.stderr, flush=True)
+    try:
+        import nup, shader_split
+        roots = shader_split.path_list(sys.argv[1])
+        roots += shader_split.path_list(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else shader_split.dump_addons(os.environ.get('DM_SPLIT_DUMP'))
+        bad = damaged_file([*(nup.default_romfs(r) for r in roots), *shader_split.path_list(sys.argv[2])])
+    except (Exception, SystemExit) as e:   # the stop's own line stays the reason
+        print(f'dump check: not finished ({type(e).__name__}: {str(e)!r})', flush=True); sys.exit(1)
+    if not bad:
+        print('dump check: no SHA-256 mismatch in the .nup files checked', flush=True)
+        sys.exit(1)
+    sys.exit(f'[RED] {DAMAGED}: {bad} does not match its SHA-256 (part of it is missing or changed since the .nup was made). Copy it again from the '
+             'computer that made it (check it there with `nup verify`), or make it again')
+
+
+reading = False   # set while shader_split reads the dump: a stop before (the profile checks) or after (publish) is no reason to check it
 
 
 if __name__ == '__main__':
     try: main()
-    except (OSError, ValueError) as e: sys.exit(f'[RED] {e}')
+    except (OSError, ValueError) as e: stopped(f'[RED] {e}')
+    except SystemExit as e:   # shader_split.red and DecoderServiceError: a [RED] line as the code; a number is a deliberate exit
+        if not isinstance(e.code, str): raise
+        stopped(e.code)
+    except Exception as e:   # struct.error, IndexError ... from reading bytes that are not what they should be
+        import traceback
+        traceback.print_exc()
+        stopped(f'[RED] {type(e).__name__}: {e}')

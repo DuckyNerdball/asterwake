@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
+sys.path[:0] = [str(REPO / 'dm/gfx/tools'), str(REPO / 'dm/tools/tests')]   # shader_split; the sibling fixtures (test_uepak_deleted)
 _had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '01007BB017812000'   # shader_split loads a profile at import; other tests expect no default game
 import shader_split as ss   # its magics and skey; the splits below run it as a program, on this test's own profile
 if _had is None: del os.environ['DM_GAME']
@@ -106,6 +106,18 @@ class Targeted(unittest.TestCase):
                 self.assertEqual(pa, pb, f)
             else: self.assertEqual((a / 'pkg' / f).read_bytes(), (b / 'pkg' / f).read_bytes(), f)
         for t in TABLES: self.assertEqual((a / t).read_bytes(), (b / t).read_bytes(), t)
+
+    def test_patch_deletes_last_predecoded_library(self):
+        from test_uepak_deleted import pak
+        from test_split_shared import archive, pixel, uepak
+        library = 'Content/Old.ushaderbytecode'
+        pak(self.rom / 'Game.pak', {library: archive(pixel(7))})
+        job = str(self.tmp / 'job')
+        uepak.job(str(self.rom), str(self.main), job)
+        uepak.finish(job, str(self.tmp / 'ue_shaders'))
+        pak(self.rom / 'Game_0_P.pak', {}, deleted=[library])
+        out, _ = self.split('full', False)
+        self.assertNotIn('/ue_shaders/Old.ushaderbytecode', (out / 'shader_map.tsv').read_text())
 
     def test_targeted_equals_full(self):
         full, said = self.split('full', False)

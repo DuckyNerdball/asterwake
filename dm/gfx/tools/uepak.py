@@ -258,20 +258,32 @@ class R:
         if n < 0: return self.raw(-2 * n).decode('utf-16-le')[:-1]
         return self.raw(n)[:-1].decode('utf-8', 'replace') if n else ''
 
-LEGACY = (4, 8)   # legacy pak versions read (the per-file index); 11 has the encoded one. Version 8 (DRAGON BALL Z: KAKAROT, UE 4.2x) keeps version 4's index with the FPakEntry
+LEGACY = (4, 6, 7, 8, 9)   # legacy pak versions read (the per-file index); 11 has the encoded one. Version 8 (DRAGON BALL Z: KAKAROT, UE 4.2x) keeps version 4's index with the FPakEntry
 #   compression method as an index (from 1) into the footer's method names, and version 11's footer: key GUID, encrypted flag, magic 0xcc from the end, five 32-byte names after the SHA-1
 LEGACY_METHODS = {1: 'Zlib', 2: 'Gzip', 3: 'LZ5', 4: 'Custom'}   # compression flags of a legacy pak (3: DRAGON QUEST XI S's engine, see the header)
+DELETED = -0x80000000   # v11 directory location for a path removed by the patch
 
 class NotContainer(ValueError): pass   # format probe missed the magic
+class UnknownPakFooter(NotContainer): pass
 
 def magic_back(f):
     """(how far from the end the footer's magic is, the pak version): a legacy footer is the last 0x2d bytes (magic 0x2c from the end); version 11's magic is 0xc8 from the end in
     Octopath Traveler 0 (UE5) and 0xcc in Unreal Engine 4.27 (DRAGON QUEST VII Reimagined: five whole 32-byte compression method names after the SHA-1)"""
     size = f.seek(0, 2)
-    for back, foot in ((0x2c, 0x2d), (0xc8, 0xc8 + 21), (0xcc, 0xcc + 21)):
+    start = max(0, size - 0x100)
+    f.seek(start)
+    tail = f.read()
+    for back, foot in ((0x2c, 0x2d), (0xc8, 0xc8 + 21), (0xcc, 0xcc + 21), (0xcd, 0xcd + 21)):
         if size < foot: continue   # shorter than this footer
-        f.seek(-back, 2); m, ver = struct.unpack('<II', f.read(8))
+        m, ver = struct.unpack_from('<II', tail, len(tail) - back)
         if m == PAK_MAGIC: return back, ver
+    # Other archive formats also use .pak. A misplaced magic needs the rest
+    # of the footer and a plausible index extent to warrant a diagnostic.
+    at = tail.find(struct.pack('<I', PAK_MAGIC))
+    if 0 <= at <= len(tail) - 44:
+        version, off, length = struct.unpack_from('<IQQ', tail, at + 4)
+        if version and length and off + length <= start + at:
+            raise UnknownPakFooter(f'version {version} footer at an unknown position')
     raise NotContainer('no pak footer')
 
 def pak_version(f):
@@ -280,17 +292,80 @@ def pak_version(f):
 def footer(f):
     """(encrypted index, index offset, index size, compression method names by number from 1, version); ValueError when the index does not lie inside the file"""
     back, ver = magic_back(f)
-    if ver in (4, 11) and (ver == 4) != (back == 0x2c) or ver == 8 and back == 0x2c: raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')
-    if ver == 4:
+    short = ver in (4, 6, 7)
+    if ver not in (*LEGACY, 11): raise ValueError(f'pak version {ver}, only {", ".join(map(str, LEGACY))} and 11 are read')
+    if short != (back == 0x2c) or (ver == 9) != (back == 0xcd): raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')
+    if short:
         f.seek(-0x2d, 2); ft = f.read(0x2d); ioff, isz = struct.unpack_from('<QQ', ft, 9)
         enc, methods = ft[0], [LEGACY_METHODS.get(i, f'flags {i}') for i in range(1, 8)]
-    elif ver not in (8, 11): raise ValueError(f'pak version {ver}, only {", ".join(map(str, LEGACY))} and 11 are read')
     else:
         f.seek(-(back + 21), 2); ft = f.read(back + 21); k = 21
         ioff, isz = struct.unpack_from('<QQ', ft, k + 8)
-        enc, methods = ft[k - 1], [ft[k + 44 + 32 * i:k + 76 + 32 * i].rstrip(b'\0').decode('latin1') for i in range(5)]
+        names = k + 44 + (ver == 9)   # v9 adds the frozen index flag before the method names
+        enc, methods = ft[k - 1], [ft[names + 32 * i:names + 32 * (i + 1)].rstrip(b'\0').decode('latin1') for i in range(5)]
     if ioff + isz > f.seek(0, 2): raise ValueError(f'the index ({isz:#x} bytes at {ioff:#x}) runs past the end of the pak')
     return enc, ioff, isz, methods, ver
+
+# A v9 frozen index is a memory image. Its root holds the mount point,
+# entries array and nested directory map, in that order.
+# The relative pointers, array counts and sparse map slots are serialized as follows:
+#   An array or string field is {u64 pointer, i32 num, i32 max}: the pointer packed with bit 0 = frozen and the data's offset from the field itself in the bits above (UE4: >> 1).
+#   A string is TCHAR, UTF-16 on the Switch, num counting its NUL. A frozen FPakEntry is 80 bytes: offset, stored size, raw size (i64), SHA-1 (20) and 4 of padding, its blocks as an
+#   array of {i64 start, i64 end} (relative to the entry since version 5), u32 block size, i32 method (0 none, else the footer's names from 1), u8 flags (1 encrypted, 2 deleted), padding.
+#   A TMap is a TSet: a TSparseArray (data array 16, allocation TBitArray 16, i32 first free, i32 free count) then the hash (pointer 8, i32 size) = 52, 56 with padding; each element of the
+#   data array is the pair padded to 8 plus i32 HashNextId and i32 HashIndex (outer pair 16 + 56 = 72 -> 80 bytes; inner 16 + 4 -> 24 -> 32), live where its allocation bit is set.
+def frozen(f):
+    """Whether a version 9 pak's index is frozen (its bIndexIsFrozen byte, right after the SHA-1); False for every other version"""
+    back, ver = magic_back(f)
+    if ver != 9: return False
+    f.seek(44 - back, 2); return f.read(1) != b'\0'
+
+FROZEN_ENTRY = 80
+def frozen_index(b, methods, what='frozen index'):
+    """The mount point, live entries and deleted paths from a frozen index."""
+    def ptr(o):
+        v = struct.unpack_from('<Q', b, o)[0]
+        if not v & 1: raise ValueError(f'{what}: the pointer at {o:#x} is not a frozen one ({v:#x})')
+        return o + (v >> 1)
+    def arr(o, elem):   # (num, data offset); elem = element size, or 'bits' for a TBitArray (num = bits)
+        if not 0 <= o <= len(b) - 16: raise ValueError(f'{what}: an array header at {o:#x} runs past its end')
+        n, m = struct.unpack_from('<ii', b, o + 8)
+        if n < 0 or m < n or (n != m and elem != 'bits'): raise ValueError(f'{what}: an array at {o:#x} has num {n}, max {m}')
+        if not n: return 0, o
+        at = ptr(o); size = (n + 31) // 32 * 4 if elem == 'bits' else n * elem
+        if not 0 <= at <= len(b) - size: raise ValueError(f'{what}: the data of an array at {o:#x} ({size:#x} bytes at {at:#x}) is not inside it')
+        return n, at
+    def fstr(o):
+        n, at = arr(o, 2)
+        if n <= 1: return ''
+        s = b[at:at + 2 * n]
+        if s[-2:] != b'\0\0': raise ValueError(f'{what}: the string at {o:#x} has no NUL')
+        return s[:-2].decode('utf-16-le')
+    def tmap(o, elem, value):   # [(key, value)] of the live elements
+        n, at = arr(o, elem); nb, bits = arr(o + 16, 'bits')
+        return [(fstr(at + i * elem), value(at + i * elem + 16)) for i in range(n) if i < nb and b[bits + i // 8] >> (i % 8) & 1]
+    mount = fstr(0)
+    n, at = arr(16, FROZEN_ENTRY)
+    entries = []
+    for i in range(n):
+        e = at + i * FROZEN_ENTRY
+        off, size, raw = struct.unpack_from('<qqq', b, e)
+        nblk, bat = arr(e + 48, 16)
+        bsz, meth, flags = struct.unpack_from('<IiB', b, e + 64)
+        if meth < 0 or meth > len(methods) or meth and not methods[meth - 1]: raise ValueError(f'{what}: entry {i} names compression method {meth}, which the footer does not')
+        head = 53 + (4 + 16 * nblk if meth else 0)   # the FPakEntry in front of the data is the serialized one (version 8's), as with an unfrozen index
+        blocks = [(s, t - s) for s, t in (struct.unpack_from('<qq', b, bat + 16 * k) for k in range(nblk))]
+        entries.append(dict(off=off, raw=raw, size=size, method=methods[meth - 1] if meth else '', encrypted=flags & 1, block_size=bsz,
+                            blocks=blocks if meth else [(head, size)], deleted=flags >> 1 & 1))
+    files, deleted = {}, set()
+    for dn, d in tmap(32, 80, lambda o: tmap(o, 32, lambda v: struct.unpack_from('<i', b, v)[0])):
+        for fn, idx in d:
+            if not 0 <= idx < len(entries): raise ValueError(f'{what}: {dn}{fn} names entry {idx} of {len(entries)}')
+            name = (dn + fn).lstrip('/')
+            if entries[idx]['deleted']: deleted.add(name)
+            else: files[name] = entries[idx]
+    return mount, files, deleted
+
 
 def read_range(f, off, n, what):
     """n bytes of the file at off, after checking that they lie inside it: a size from a damaged pak would otherwise be allocated by f.read first (up to 2^64)"""
@@ -322,9 +397,14 @@ def find_key(img, lo, hi, pak, first=()):
     """The AES key that decrypts the index start to a short mount point: one of first (a key another pak of the game opened with), one main's code stores from two 16-byte literals
     (code_keys), else one of main's 32-byte windows (read-only and data segments, 4-aligned, at least 20 distinct bytes)"""
     with open(pak, 'rb') as f:
-        _, ioff, _, _, _ = footer(f); f.seek(ioff); blk = f.read(16)
+        _, ioff, isz, _, version = footer(f)
+        frozen_mount = version == 9 and frozen(f)
+        f.seek(ioff); blk = f.read(16)
     def opens(k):   # the index starts with its mount point, an FString: length with the NUL (< 512), then a path from "." or "/": "../../../", or "/" in the empty paks beside
         d = aes_decrypt(k, blk)   # IoStore containers (DRAGON BALL Sparking! ZERO's pakchunk1-17); the 12 bytes the block holds are printable up to the NUL
+        if frozen_mount:
+            pointer, num, capacity = struct.unpack('<Qii', d)
+            return bool(pointer & 1 and 1 < num == capacity < 512 and 88 <= pointer >> 1 <= isz - 2 * num)
         n = struct.unpack_from('<i', d)[0]
         if not 1 < n < 512 or d[4] not in b'./': return False
         s = d[4:min(4 + n, 16)]
@@ -349,7 +429,7 @@ class Keys:
             enc, _, _, _, ver = footer(f)
             if not enc: return None
             guid = None
-            if ver in (8, 11):
+            if ver in (8, 9, 11):
                 back, _ = magic_back(f)
                 f.seek(-back - 17, 2)
                 guid = f.read(16)
@@ -377,19 +457,36 @@ class Pak:
         enc, ioff, isz, self.methods, self.version = footer(self.f)
         self.boundaries = [ioff]
         self.data_end = ioff
+        self.deleted = set()
+        self.header_size = 18 if self.version == 6 else 53
         if enc and not key: raise ValueError(f'{path}: the index is encrypted and no key was given')
         r = R(self.read_at(ioff, isz, enc), what=f'{path}: the index')
+        if self.version == 9 and frozen(self.f):
+            self.mount, self.files, self.deleted = frozen_index(r.b, self.methods, f'{path}: the frozen index')
+            self.count = len(self.files) + len(self.deleted)
+            self.boundaries = sorted([ioff, *(e['off'] for e in self.files.values())])
+            return
         self.mount = r.fstr(); self.count = r.take('<i')
         if self.count < 0: raise ValueError(f'{path}: negative pak entry count')
         if self.version in LEGACY:   # one FPakEntry per file, kept as parsed
             self.files = {}
             for _ in range(self.count):
-                name = r.fstr(); off, size, raw, meth = r.take('<qqqi'); r.raw(20)
-                blocks = [r.take('<qq') for _ in range(r.take('<i'))] if meth else []
-                e, bsz = r.take('<BI'); head = 53 + (4 + 16 * len(blocks) if meth else 0)
+                name = r.fstr()
+                if self.version == 6:   # compact entry omits its hash and uses fixed 64 KiB blocks
+                    off, size, raw, meth = r.take('<QIIB')
+                    blocks = [r.take('<QQ') for _ in range(r.take('<I'))] if meth else []
+                    e, bsz = r.take('<B'), 0x10000
+                else:
+                    off, size, raw, meth = r.take('<qqqi'); r.raw(20)
+                    blocks = [r.take('<qq') for _ in range(r.take('<i'))] if meth else []
+                    e, bsz = r.take('<BI')
+                if self.version >= 6 and e & 2:
+                    self.deleted.add(name)
+                    continue
+                e &= 1
                 if self.version < 5: blocks = [(s - off, t - s) for s, t in blocks]
                 else: blocks = [(s, t - s) for s, t in blocks]
-                self.files[name] = dict(off=off, raw=raw, size=size, method=(LEGACY_METHODS.get(meth, f'flags {meth}') if self.version < 8 else self.methods[meth - 1] if 0 < meth <= len(self.methods) else f'method {meth}') if meth else '', encrypted=e, block_size=bsz, blocks=blocks if meth else [(head, size)])
+                self.files[name] = dict(off=off, raw=raw, size=size, method=(LEGACY_METHODS.get(meth, f'flags {meth}') if self.version < 8 else self.methods[meth - 1] if 0 < meth <= len(self.methods) else f'method {meth}') if meth else '', encrypted=e, block_size=bsz, blocks=blocks if meth else [(self.header_size, size)])
                 self.boundaries.append(off)
             self.boundaries.sort()
             return
@@ -409,13 +506,16 @@ class Pak:
             dn = d.fstr()
             for _ in range(directory_count(d)):
                 name = (dn + d.fstr()).lstrip('/')
-                if name in self.files: raise ValueError(f'{path}: duplicate full directory entry {name}')
-                self.files[name] = d.take('<i')
+                if name in self.files or name in self.deleted: raise ValueError(f'{path}: duplicate full directory entry {name}')
+                at = d.take('<i')
+                if at == DELETED: self.deleted.add(name)
+                else: self.files[name] = at
         # Encrypted indexes can include AES block padding in the serialized size.
         tail = d.b[d.o:]
         padding = enc and len(tail) == -d.o % 16 and (tail == bytes(len(tail)) or tail == d.b[:len(tail)])
-        if (tail and not padding) or len(self.files) != self.count or len(set(self.files.values())) != self.count:
-            raise ValueError(f'{path}: incomplete full directory index ({len(self.files)} of {self.count} entries, {len(tail)} trailing bytes)')
+        count = len(self.files) + len(self.deleted)
+        if (tail and not padding) or count != self.count or len(set(self.files.values())) != len(self.files):
+            raise ValueError(f'{path}: incomplete full directory index ({count} of {self.count} entries, {len(tail)} trailing bytes)')
         offset = 0
         for name in sorted(self.files, key=self.files.get):
             if self.files[name] != offset: raise ValueError(f'{path}: directory does not cover the encoded entries')
@@ -430,7 +530,7 @@ class Pak:
     def entry(self, path):
         e = self.files[path] if self.version in LEGACY else self._encoded_entry(path)[0]
         if e['method']:
-            head = 57 + 16 * len(e['blocks'])
+            head = self.header_size + 4 + 16 * len(e['blocks'])
             end, packed = head, 0
             for start, size in e['blocks']:
                 if start != end or size <= 0:
@@ -471,7 +571,7 @@ class Pak:
             size = e['size']
             step = stored_chunk or max(1, size)
             for offset in range(0, max(1, size), step):
-                data = self.read_at(e['off'] + 53 + offset, min(step, size - offset), e['encrypted'])
+                data = self.read_at(e['off'] + self.header_size + offset, min(step, size - offset), e['encrypted'])
                 if progress: progress(len(data))
                 yield data
             return
@@ -825,42 +925,56 @@ def inline_in_containers(path):
     tocs = [t for t in io_tocs(folder) if os.path.dirname(t.path) == folder]
     return any(t.export_bundles() for t in tocs) and not any(t.of_type(IO_SHADER_LIBRARY) for t in tocs)
 
-def inline_shaders(path, key=None):
-    """Whether a pak keeps its shaders inline in its cooked packages rather than in shader code archives: every legacy pak (DRAGON QUEST XI S), and a version 11 pak whose directory index
+def inline_shaders(path, key=None, *, hidden=None):
+    """Whether a pak keeps its shaders inline in its cooked packages rather than in shader code archives: versions 4, 7 and 8 default to inline. Versions 6 and 9 also check for
+    shared archives, and version 9 needs cooked packages to count as inline. A version 11 pak whose directory index
     names no .ushaderbytecode and either cooked packages (.uexp; OCTOPATH TRAVELER II: bShareMaterialShaderCode off) or the global shader cache with the cooked packages in the containers beside the pak
     (inline_in_containers; Mario & Luigi: Brothership and Yoshi and the Mysterious Book: the same setting with IoStore on). FINAL FANTASY RESONANCE's pak names the global shader cache too, but its
     shaders are in its container's shader libraries (neither counts). An encrypted index is read with key, main's (Keys; Octopath Traveler 0's holds the archives, DRAGON BALL Sparking! ZERO's
     pakchunk0-Switch.pak the global shader cache, its cooked packages in the encrypted containers beside it); without a key it counts as one with archives, as before keys were tried here.
     None: the pak names no file, so it holds neither (the empty pakchunk1-17-Switch.pak beside Sparking! ZERO's containers, mount point "/")"""
     with open(path, 'rb') as f:
-        enc, ioff, isz, _, ver = footer(f)
-        if ver in LEGACY: return True
-        if enc and not key: return False
+        enc, _, _, _, ver = footer(f)
+        if ver in (4, 7, 8): return True
+        if enc and not key: return ver == 6
     pak = Pak(path, key)
-    if not pak.files: return None
-    return (not any(name.endswith('.ushaderbytecode') for name in pak.files)
-            and (any(name.endswith('.uexp') for name in pak.files)
-                 or any('GlobalShaderCache-' in name for name in pak.files) and inline_in_containers(path)))
+    with pak.f:
+        names = pak.files
+        if hidden is not None:
+            if hidden:
+                names = [n for n in names if posixpath.normpath(pak.mount + n) not in hidden]
+            hidden.update(posixpath.normpath(pak.mount + n) for n in pak.deleted)
+        if any(n.lower().endswith('.ushaderbytecode') for n in names): return False
+        if ver == 6 or any(n.lower().endswith('.uexp') for n in names): return True
+        if ver == 9 or not pak.files: return None
+        if any('GlobalShaderCache-' in n for n in names) and inline_in_containers(path): return True
+        if len(names) < len(pak.files) and not io_shader_tocs(os.path.dirname(path)): return None
+        return False
 
 def unreal_paks(romfs, inline=None, mains=()):
     """The paks under the RomFS that Unreal wrote (its magic in the footer; inline None = any, True = those whose shaders are inline in the cooked packages, False = those with shader code
     archives, inline_shaders; a pak that names no file is neither): the NSP script decodes the shader code archives (decode_ue_shaders); shader_split.py reads the inline ones file by file
     (ue_legacy_jobs). mains: the ExeFS mains whose key opens an encrypted index (Keys); a pak no key opens is read as inline_shaders reads one without a key"""
-    return list(pak_paths(paks(romfs), inline, Keys(mains) if mains else None, strict=False))
+    return sorted(pak_paths(paks(romfs), inline, Keys(mains) if mains else None, strict=False))
 
 def pak_paths(paths, inline, keys, *, strict):
     """Classify paks for profile discovery and the desktop predecode check."""
-    for p in paths:
+    hidden = set()
+    for p in sorted(paths, key=mount_order, reverse=True):
         try:
             try: k = keys(p) if keys else None
-            except NotContainer: continue
+            except NotContainer: raise
             except (OSError, ValueError, struct.error):
                 if strict: raise
                 k = None
-            inl = inline_shaders(p, k)
+            inl = inline_shaders(p, k, hidden=hidden)
+        except UnknownPakFooter as e:
+            print(f'[RED] {p}: the Unreal pak cannot be read ({e}); its shaders are left out', flush=True)
+            continue
         except NotContainer: continue
         except (OSError, ValueError, IndexError, struct.error) as e:
             if strict: raise ValueError(f'{p}: {e}') from e
+            if not isinstance(e, OSError): print(f'[RED] {p}: the Unreal pak cannot be read ({e}); its shaders are left out', flush=True)
             continue
         if inline is None or inl == inline: yield p
 
@@ -890,7 +1004,9 @@ def pak_libraries(paths, keys, taken, *, strict):
         for member in pak.files:
             if member.lower().endswith('.ushaderbytecode'):
                 winners[posixpath.normpath(pak.mount + member)] = (pak, member)
-        if pak.files and all(member.lower().endswith('.ushaderbytecode') for member in pak.files):
+        for member in pak.deleted:
+            winners.pop(posixpath.normpath(pak.mount + member), None)
+        if pak.files and not pak.deleted and all(member.lower().endswith('.ushaderbytecode') for member in pak.files):
             taken.add(path)   # mixed paks still need the ordinary scanner at the original physical offsets
     # Keep the desktop job's order for distinct members.
     return sorted(winners.values(), key=lambda v: (v[0].path, v[1]))
@@ -920,7 +1036,7 @@ def source_digest(romfs, source, groups):
     if len(source) == 2:
         e = owner.entry(index)
         field(os.path.relpath(owner.path, romfs).replace(os.sep, '/'), posixpath.normpath(owner.mount + index), e)
-        for off, size in e['blocks'] if e['method'] else [(53, e['size'])]:
+        for off, size in e['blocks'] if e['method'] else [(owner.header_size, e['size'])]:
             owner.f.seek(e['off'] + off)
             left = (size + 15) & ~15 if e['encrypted'] else size
             while left:
@@ -978,7 +1094,7 @@ def _write_archive(src, b, entries, code, out, what, decode):
         offset += raw
     return True
 
-def _pak_archive(pak, path, target, recs, requests):
+def _pak_archive(pak, path, target, recs, requests, decode):
     """Spool the member in the work directory. Only the tables use the mapping;
     payload reads use the file so a scan need not keep all its pages resident."""
     what = f'{pak.path}: {path}'
@@ -986,7 +1102,7 @@ def _pak_archive(pak, path, target, recs, requests):
         original = os.path.join(tmp, 'original')
         decoded = os.path.join(tmp, 'decoded')
         with open(original, 'wb') as out:
-            pak.copy_to(path, out)
+            pak.copy_to(path, out, decode=decode)
         chosen, how, compressed = original, '', 0
         with open(original, 'rb') as src, mapped_bytes(src) as b:
             tables, code = archive_layout(b, what)
@@ -1012,7 +1128,7 @@ def _pak_archive(pak, path, target, recs, requests):
     return len(entries), compressed, how
 
 
-def job(romfs, main_nso, work, decode=None):
+def job(romfs, main_nso, work, decode=None, pak_decode=None):
     """The shader code archives of every pak under the RomFS into <work>/archives, and one Oodle job (<work>/oodle.job) of every compressed shader in them; <work>/job.json lists them.
     The shader libraries of IoStore containers (Unreal Engine 5.6, FINAL FANTASY RESONANCE: no archive in the pak) go there already decoded: their container blocks and shader groups are
     Oodle-compressed, two layers, so they need decode (OodleHost: the game's decoder over a pipe) rather than the job"""
@@ -1038,7 +1154,7 @@ def job(romfs, main_nso, work, decode=None):
                     listing.append(dict(name=name, pak=os.path.relpath(p.path, romfs), path=f'chunk {p.ids[path].hex()}', shaders=len(archive(b)['shaders']),
                                         compressed=0, compression='IoStore, decoded', groups=groups, source=source_digest(romfs, source, groups)))
                     continue
-                n, compressed, how = _pak_archive(p, path, os.path.join(work, 'archives', name), recs, requests)
+                n, compressed, how = _pak_archive(p, path, os.path.join(work, 'archives', name), recs, requests, pak_decode)
                 listing.append(dict(name=name, pak=os.path.relpath(p.path, romfs), path=path, shaders=n, compressed=compressed, compression=how, groups=[], source=source_digest(romfs, source, [])))
             requests.seek(4)
             requests.write(struct.pack('<I', len(recs)))
@@ -1232,7 +1348,7 @@ if __name__ == '__main__':
             print(f'pak version {p.version}, mount {p.mount}, {len(p.files)} files, compression {used}')
         elif cmd == 'job':
             dec = OodleHost(*sys.argv[5:7]) if len(sys.argv) > 6 else None
-            try: listing, n = job(*sys.argv[2:5], decode=dec)
+            try: listing, n = job(*sys.argv[2:5], decode=dec, pak_decode=dec)
             finally:
                 if dec: dec.close()
             for x in listing: print(f"{x['name']}: {x['shaders']} shaders, {x['compressed']} compressed")

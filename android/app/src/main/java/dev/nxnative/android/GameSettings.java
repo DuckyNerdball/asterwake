@@ -12,7 +12,6 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.Toast;
 import android.widget.TextView;
 
 import java.io.File;
@@ -406,7 +405,7 @@ final class GameSettings {
 
         // ---- Picture ----
         List<ResPresets.Preset> rps = ResPresets.presets(prof);
-        boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced or Dynamic resolution (the Upscaler is there for every game)
+        boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced, and Dynamic resolution only where the profile recommends it (the Upscaler is there for every game)
         if (!rps.isEmpty()) {   // a profile with res_preset rows: one Resolution (window and 3D scene together, ResPresets); Advanced shows the two settings apart
             String rc = Prefs.resolutionChoice(a, id);
             picture.add(track(recRows, Recommend.RES_PRESET, prepared(new Ui.Setting(a, "🖼️", Tx.s(R.string.common_resolution), v -> presets(a, g, again)), presetValue(a, g, rps, rc, simple)).note(ResPresets.NOTE).chevron(a)));
@@ -446,7 +445,10 @@ final class GameSettings {
         // ---- Speed ----
         {   // a game the host found no limiter for (Prefs.ownRateCaps) gets the host's own frame limit, experimental, as a present-only limit
             Ui.Setting cap = speed.add(track(recRows, Recommend.FPS_CAP, new Ui.Setting(a, "⏱️", Tx.s(R.string.common_frame_rate_cap), v -> cap(a, g, again)).value(capLabel(a, id)).chevron(a)));
-            if (Prefs.limited(id) && Prefs.presentOnly(id) || Prefs.ownRateCaps(a, id)) { cap.badge(Tx.s(R.string.game_experimental)); speed.info += " " + Prefs.PRESENT_ONLY_NOTE(); }   // fps_limit_present: the limit paces the presents only
+            if (Prefs.limited(id) && Prefs.presentOnly(id) || Prefs.ownRateCaps(a, id)) {
+                if (Prefs.rec(a, id, Recommend.FPS_CAP) == null) cap.badge(Tx.s(R.string.game_experimental));
+                speed.info += " " + Prefs.PRESENT_ONLY_NOTE();
+            }
         }
         if (Prefs.hasFpsLocker(id))
             speed.add(new Ui.Setting(a, "⏱️", Tx.s(R.string.game_fps_locker), null)
@@ -461,16 +463,16 @@ final class GameSettings {
             full.says(Tx.s(R.string.game_normal_speed_when_the_frame), Tx.s(R.string.game_slows_down_with_the_frame));
             speed.add(full);
         }
-        if (Prefs.drsGame(id) && !simple)   // the host's dynamic resolution slider: testers only for a game with Resolution presets (Quality is the game's own dynamic resolution)
+        if (Prefs.drsGame(id) && (!simple || Prefs.rec(a, id, Recommend.DRS) != null))   // the host's dynamic resolution slider: testers only for a game with Resolution presets (Quality is the game's own dynamic resolution), unless the profile recommends a value on this phone
             speed.add(track(recRows, Recommend.DRS, new Ui.Setting(a, "📏", Tx.s(R.string.common_dynamic_resolution), v -> drs(a, g, again)).value(drsValue(Prefs.drs(a, id))).chevron(a)));
         // The ADPF reports against the game's shortest period with any GPU clock floor (DM_VK_ADPF_SPAN_ANY): fixes a game stuck at a low frame rate after a menu on a phone whose
-        // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat), so off unless the player turns it on
-        speed.add(new Ui.Setting(a, "🌡️", Tx.s(R.string.game_keep_gpu_clock_up), null).toggle(a, Prefs.keepGpuUp(a, id), (b, on) -> Prefs.keepGpuUp(a, id, on))
-                .says(Tx.s(R.string.game_keep_gpu_clock_up_on), Tx.s(R.string.game_keep_gpu_clock_up_off)));
-        // The boot hold's predicted pipelines (DM_VK_PREDICT, vka_prediction.inc), stored as the game's own Advanced value; off: the value removed (Auto, which is off)
-        speed.add(new Ui.Setting(a, "🔮", Tx.s(R.string.game_predict_pipelines), null)
-                .toggle(a, "1".equals(AdvancedSettings.effective(a, "DM_VK_PREDICT", id)), (b, on) -> AdvancedSettings.set(a, "DM_VK_PREDICT", id, on ? "1" : null))
-                .says(Tx.s(R.string.game_predict_pipelines_on), Tx.s(R.string.game_predict_pipelines_off)));
+        // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat)
+        speed.add(track(recRows, Recommend.KEEP_GPU_UP, new Ui.Setting(a, "🌡️", Tx.s(R.string.game_keep_gpu_clock_up), null)
+                .toggle(a, Prefs.keepGpuUp(a, id), (b, on) -> { Prefs.keepGpuUp(a, id, on); refresh[0].run(); })
+                .says(Tx.s(R.string.game_keep_gpu_clock_up_on), Tx.s(R.string.game_keep_gpu_clock_up_off))));
+        speed.add(track(recRows, Recommend.PREDICT_PIPELINES, new Ui.Setting(a, "🔮", Tx.s(R.string.game_predict_pipelines), null)
+                .toggle(a, Prefs.predictPipelines(a, id), (b, on) -> { Prefs.predictPipelines(a, id, on); refresh[0].run(); })
+                .says(Tx.s(R.string.game_predict_pipelines_on), Tx.s(R.string.game_predict_pipelines_off))));
         speed.add(track(recRows, Recommend.DRIVER, new Ui.Setting(a, "🎮", Tx.s(R.string.common_gpu_driver), v -> driver(a, g, again)).value(driverShort(a, id)).chevron(a)));
 
         // ---- Game options: the profile's own switches ----
@@ -482,7 +484,8 @@ final class GameSettings {
         }
         if (Prefs.skipLayersGame(id)) {   // a game whose profile names layers the picture covers anyway (game.tsv skip_layers)
             Ui.Setting hid = new Ui.Setting(a, "🚀", Tx.s(R.string.game_hidden_layers_off), null).toggle(a, Prefs.skipLayers(a, id), (b, on) -> { Prefs.skipLayers(a, id, on); refresh[0].run(); });
-            hid.badge(Tx.s(R.string.game_experimental)).says(Tx.s(R.string.game_skips_layers_drawn_over_later), Tx.s(R.string.game_draws_every_layer));
+            if (Prefs.rec(a, id, Recommend.SKIP_LAYERS) == null) hid.badge(Tx.s(R.string.game_experimental));
+            hid.says(Tx.s(R.string.game_skips_layers_drawn_over_later), Tx.s(R.string.game_draws_every_layer));
             options.add(track(recRows, Recommend.SKIP_LAYERS, hid));
         }
         if (prof != null && !prof.options.isEmpty()) {
@@ -535,6 +538,8 @@ final class GameSettings {
         if (LinkPlay.has(id))
             options.add(new Ui.Setting(a, "🔗", Tx.s(R.string.game_link_play), v -> LinkPlay.dialog(a, g, again)).value(LinkPlay.label(a, id)).chevron(a));
         options.add(Covers.row(a, g, again));
+        if (prof == null || prof.modes() == null)   // Console mode; a game whose Resolution is the two choices Docked and Handheld (Profile.modes) has them there
+            options.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.modeName(modeIndex(a, prof, id))).chevron(a));
         options.add(new Ui.Setting(a, "🌐", Tx.s(R.string.game_game_language), v -> language(a, g, again)).value(GameLanguage.label(Prefs.gameLang(a, id), phoneTag())).chevron(a));   // not a tester's knob: with the game's options, never folded
         if (prof != null && prof.timeOfDay)   // the one global setting (Prefs.timeOverride → DM_TIME), here for a game whose day/night cycle follows the user clock
             options.add(new Ui.Setting(a, "🕒", Tx.s(R.string.common_time_of_day), v -> TimeOfDay.dialog(a, again)).value(TimeOfDay.label(a)).chevron(a));
@@ -566,8 +571,9 @@ final class GameSettings {
                 .says(Tx.s(R.string.game_less_cpu_a_pass_on), Tx.s(R.string.game_dynamic_rendering)));
         advanced.add(new Ui.Setting(a, "⚡", Tx.s(R.string.game_fast_fp16_shader_math), null).toggle(a, Prefs.fp16(a, id), (b, on) -> Prefs.fp16(a, id, on))
                 .says(Tx.s(R.string.game_fp16_on_turnip_faster), Tx.s(R.string.game_fp16_default_precision)));
-        advanced.add(new Ui.Setting(a, "🧵", Tx.s(R.string.game_background_pipelines), null).toggle(a, Prefs.psoAsync(a, id), (b, on) -> Prefs.psoAsync(a, id, on))
-                .says(Tx.s(R.string.game_a_short_pop_in_not), Tx.s(R.string.game_made_when_first_drawn_may)));
+        advanced.add(track(recRows, Recommend.PSO_ASYNC, new Ui.Setting(a, "🧵", Tx.s(R.string.game_background_pipelines), null)
+                .toggle(a, Prefs.psoAsync(a, id), (b, on) -> { Prefs.psoAsync(a, id, on); refresh[0].run(); })
+                .says(Tx.s(R.string.game_a_short_pop_in_not), Tx.s(R.string.game_made_when_first_drawn_may))));
         if (ShaderLibs.layerCovers(id, null)) advanced.add(layerSwitch(a, g, again));
         advanced.add(new Ui.Setting(a, "💾", Tx.s(R.string.game_ram_saver), null).toggle(a, Prefs.ramSaver(a, id), (b, on) -> { Prefs.ramSaver(a, id, on); if (!on) Prefs.ramSaverStrong(a, id, false); })
                 .says(Tx.s(R.string.game_texture_data_in_a_file), Tx.s(R.string.game_texture_data_in_compressed_ram)));
@@ -750,16 +756,13 @@ final class GameSettings {
     /** The GPU driver row's value: System, or the installed driver's name and version */
     /** Titles that run much slower on a Mesa (Turnip) driver than on Qualcomm's: Ocarina of Time, 1.5-2x slower in the phone measurements of 2026-11-12 (dm/games/0400486024DEC000/README.md "Recommended
      *  settings on Qualcomm phones"). Per game on purpose: a warning, not a block; other games are not compared */
-    private static final java.util.Set<String> TURNIP_SLOW = java.util.Collections.singleton("0400486024DEC000");
-    static String TURNIP_SLOW_NOTE() { return Tx.s(R.string.game_turnip_slow_note); }
-    static boolean slowOnTurnip(MainActivity a, String id) { GpuDriver.Info i = GpuDriver.selected(a, id); return i != null && TURNIP_SLOW.contains(id) && GpuDriver.isMesa(i); }
 
     static String driverShort(MainActivity a, String id) { GpuDriver.Info i = GpuDriver.selected(a, id); return i == null ? Tx.s(R.string.common_system) : i.label(); }
 
     /** The Performance tab's chip: the GPU (GLES's renderer, GpuGl) and the driver this game starts with (an installed one's name, else the system driver's from the kept facts) */
     static String chipText(MainActivity a, String id) {
         GpuDriver.Info i = GpuDriver.selected(a, id);
-        String d = i != null ? i.label() + (slowOnTurnip(a, id) ? Tx.s(R.string.game_low_performance_here) : "") : Readiness.driverWord(Prefs.facts(a, Recommend.SYSTEM));
+        String d = i != null ? i.label() : Readiness.driverWord(Prefs.facts(a, Recommend.SYSTEM));
         if (d == null) d = Tx.s(R.string.game_system_driver_2);
         String n = GpuGl.name();
         return n != null ? n + " · " + d : d;
@@ -882,9 +885,18 @@ final class GameSettings {
         try { return pd != null ? Pack.read(pd).scenes : java.util.Map.of(); } catch (java.io.IOException | RuntimeException e) { return java.util.Map.of(); }
     }
 
+    /** Resolution's value for Custom: "Custom · window 1920x1080 · 3D 1440x810" when the window and scene are ones Custom offers */
+    private static String customValue(MainActivity a, Game g, List<ResPresets.Preset> ps) {
+        Profile prof = Profile.of(g.titleId);
+        String win = prof.windowRow(Prefs.startWindow(a, g.titleId)), scene = Prefs.startScene(a, g.titleId), head = Tx.s(R.string.game_res_custom).split("\n")[0];
+        ResPresets.Preset w = ResPresets.windows(ps).stream().filter(p -> p.window.equals(win)).findFirst().orElse(null);
+        ResPresets.Scene s = ResPresets.scenes(ps, SceneRes.presets(prof), n -> true).stream().filter(x -> x.name.equals(scene)).findFirst().orElse(null);
+        return w != null && s != null ? head + " \u00b7 " + ResPresets.customDetail(w, s) : head;
+    }
+
     /** Game settings' value of Resolution: the preset in force with its window and 3D scene, Advanced with its two values; and Prepare again when the pack lacks the overlay */
     private static String presetValue(MainActivity a, Game g, List<ResPresets.Preset> ps, String rc, boolean simple) {
-        if (ResPresets.ADVANCED.equals(rc)) return simple ? "Custom setup (window and 3D scene set apart)" : Tx.s(R.string.game_advanced_window_and_3d_scene);
+        if (ResPresets.ADVANCED.equals(rc)) return simple ? customValue(a, g, ps) : Tx.s(R.string.game_advanced_window_and_3d_scene);
         ResPresets.Preset p = ResPresets.of(ps, rc);
         if (p == null) return "";
         String l = ResPresets.label(ps, rc);
@@ -909,27 +921,83 @@ final class GameSettings {
         boolean simple = Prefs.simpleRes(a, g.titleId);
         box.addView(Ui.small(a, ResPresets.NOTE + " " + Tx.s(R.string.game_window_note_tail)));
         android.widget.RadioGroup rg = new android.widget.RadioGroup(a);
-        for (int k = 0; k <= (simple ? ps.size() - 1 : ps.size()); k++) {   // the tester rows add Advanced after the presets
+        for (int k = 0; k <= (simple ? ps.size() : ps.size() + 1); k++) {   // Custom after the presets; the tester rows add Advanced after it
             android.widget.RadioButton rb = new android.widget.RadioButton(a);
-            if (k < ps.size()) {
-                ResPresets.Preset p = ps.get(k);
-                boolean missing = p.overlay() && SceneRes.overlay(rows, pd, p.id) == null;
-                rb.setText(ResPresets.itemText(p, k == 0, p.id.equals(recPreset)) + (missing ? Tx.s(R.string.game_needs_prepare_again) : ""));
-            } else rb.setText(Tx.s(R.string.game_advanced_for_testers_nwindow_and));
+            if (k == ps.size()) {   // a click, not a check: Custom may already be the checked row, and it opens its sliders again
+                rb.setText(Tx.s(R.string.game_res_custom)); rb.setId(CUSTOM_ID);
+                rb.setOnClickListener(v -> { d[0].dismiss(); custom(a, g, done); });
+                rg.addView(rb); continue;
+            }
+            if (k > ps.size()) { rb.setText(Tx.s(R.string.game_advanced_for_testers_nwindow_and)); rb.setId(ps.size() + 1); rg.addView(rb); continue; }
+            ResPresets.Preset p = ps.get(k);
+            boolean missing = p.overlay() && SceneRes.overlay(rows, pd, p.id) == null;
+            rb.setText(ResPresets.itemText(p, k == 0, p.id.equals(recPreset)) + (missing ? Tx.s(R.string.game_needs_prepare_again) : ""));
             rb.setId(k + 1);
             rg.addView(rb);
         }
         String rc = Prefs.resolutionChoice(a, g.titleId);
         ResPresets.Preset cur = ResPresets.of(ps, rc);
         if (cur != null) rg.check(ps.indexOf(cur) + 1);
-        else if (!simple) rg.check(ps.size() + 1);   // Advanced; a player's saved custom setup shows none checked
+        else rg.check(simple ? CUSTOM_ID : ps.size() + 1);   // Advanced and Custom store the same (window and 3D scene apart): testers see Advanced
         rg.setOnCheckedChangeListener((x, w) -> {
-            Prefs.resPreset(a, g.titleId, w <= ps.size() ? ps.get(w - 1).id : ResPresets.ADVANCED);
+            if (w == CUSTOM_ID) return;   // its click opens the sliders
             d[0].dismiss();
+            Prefs.resPreset(a, g.titleId, w <= ps.size() ? ps.get(w - 1).id : ResPresets.ADVANCED);
             done.run();
         });
         Ui.add(box, rg, 8);
         d[0] = Ui.sheet(a, Tx.s(R.string.game_title_for, Tx.s(R.string.common_resolution), g.name), box).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
+    }
+
+    private static final int CUSTOM_ID = 1000;   // the Resolution list's Custom row (presets are 1..n, Advanced n+1)
+
+    /**
+     * Resolution › Custom: the window (the windows the presets use) and the 3D scene (every overlay the pack has, then the game's own palette) on two sliders, with the
+     * result written under them; OK stores both apart as Advanced does. Nothing new is made at Prepare: the pack's overlays are palette scales that fit any window
+     */
+    private static void custom(MainActivity a, Game g, Runnable done) {
+        Profile prof = Profile.of(g.titleId);
+        List<ResPresets.Preset> wins = ResPresets.windows(ResPresets.presets(prof));
+        if (wins.isEmpty()) return;
+        java.util.Map<String, String> rows = packScenes(g);
+        File pd = g.packDir != null ? new File(g.packDir) : null;
+        List<ResPresets.Scene> scenes = ResPresets.scenes(ResPresets.presets(prof), SceneRes.presets(prof), n -> SceneRes.overlay(rows, pd, n) != null);
+        String startWin = prof.windowRow(Prefs.startWindow(a, g.titleId)), startScene = Prefs.startScene(a, g.titleId);
+        int[] pos = {0, scenes.size() - 1};
+        for (int k = 0; k < wins.size(); k++) if (wins.get(k).window.equals(startWin)) pos[0] = k;
+        for (int k = 0; k < scenes.size(); k++) if (scenes.get(k).name.equals(startScene)) pos[1] = k;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(a, 20); box.setPadding(pad, pad / 2, pad, 0);
+        android.widget.TextView result = Ui.small(a, "");
+        Runnable show = () -> result.setText(ResPresets.customDetail(wins.get(pos[0]), scenes.get(pos[1])));
+        box.addView(Ui.small(a, Tx.s(R.string.game_window)));
+        box.addView(slider(a, wins.size(), pos[0], v -> { pos[0] = v; show.run(); }));
+        box.addView(Ui.small(a, Tx.s(R.string.game_3d_scene)));
+        box.addView(slider(a, scenes.size(), pos[1], v -> { pos[1] = v; show.run(); }));
+        box.addView(result);
+        show.run();
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.game_res_custom_title), g.name)).setView(box)
+                .setPositiveButton(android.R.string.ok, (x, w) -> {
+                    Prefs.gameWindow(a, g.titleId, wins.get(pos[0]).window);
+                    ResPresets.Scene sc = scenes.get(pos[1]);
+                    Prefs.sceneRes(a, g.titleId, sc.name.isEmpty() ? null : sc.name);
+                    Prefs.resPreset(a, g.titleId, ResPresets.ADVANCED);
+                    done.run();
+                }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
+    }
+
+    private static android.widget.SeekBar slider(MainActivity a, int stops, int at, java.util.function.IntConsumer moved) {
+        android.widget.SeekBar sb = new android.widget.SeekBar(a);
+        sb.setMax(Math.max(0, stops - 1));
+        sb.setProgress(at);
+        sb.setEnabled(stops > 1);
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int v, boolean user) { moved.accept(v); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) {}
+        });
+        return sb;
     }
 
     /** Game settings' value of Advanced › 3D scene: the choice's label, and when the pack has no overlay for it (made before the option, or the pack step refused the palette), what to do */
@@ -1051,14 +1119,17 @@ final class GameSettings {
     private static void cap(MainActivity a, Game g, Runnable done) {
         if (Prefs.limited(g.titleId) || Prefs.ownRateCaps(a, g.titleId)) {   // a frame limit, no locking (Prefs.PACE_CAPS); default: the game's own rate for a game the host found no limiter for
             int[] list = Prefs.paceCaps(a, g.titleId);
-            String[] labels = new String[list.length + 1];
+            boolean timing = Prefs.fpsProfile(g.titleId);
+            String[] labels = new String[list.length + (timing ? 2 : 1)];
             int pl = Prefs.profileLimit(g.titleId);   // the profile's own default (fps_limit), else the main screen's
             Integer rc = Prefs.recCap(a, g.titleId);
             labels[0] = Prefs.ownRateCaps(a, g.titleId) ? Tx.s(R.string.game_this_game_picks_its_own) : rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(rc)) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(Prefs.paceOf(Prefs.fpsCap(a))));
-            int checked = 0, cur = Prefs.paceCap(a, g.titleId);
+            int cur = Prefs.paceCap(a, g.titleId);
+            int checked = timing && cur == 0 ? labels.length - 1 : 0;
+            if (timing) labels[labels.length - 1] = Tx.s(R.string.game_the_game_s_own);
             for (int k = 0; k < list.length; k++) { labels[k + 1] = Prefs.paceLabel(list[k]); if (Prefs.ownFpsCap(a, g.titleId) && list[k] == cur) checked = k + 1; }
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_frame_rate_cap), g.name)).setSingleChoiceItems(labels, checked, (x, w) -> {
-                Prefs.fpsCap(a, g.titleId, w == 0 ? null : list[w - 1]);
+                Prefs.fpsCap(a, g.titleId, w == 0 ? null : timing && w == labels.length - 1 ? -1 : list[w - 1]);
                 x.dismiss(); done.run();
             }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;
@@ -1099,7 +1170,6 @@ final class GameSettings {
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_gpu_driver), g.name)).setSingleChoiceItems(labels.toArray(new String[0]), checked, (x, w) -> {
             GpuDriver.choice(a, g.titleId, w == 0 ? null : w == 1 ? GpuDriver.SYSTEM : inst.get(w - 2).dir.getName());
             x.dismiss();
-            if (slowOnTurnip(a, g.titleId)) Toast.makeText(a, TURNIP_SLOW_NOTE(), Toast.LENGTH_LONG).show();
             done.run();
         }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
@@ -1133,6 +1203,18 @@ final class GameSettings {
         System.arraycopy(items, 0, labels, 1, items.length);
         new PadFocus.Builder(a).setTitle(title).setSingleChoiceItems(labels, own ? cur + 1 : 0, (x, w) -> { set.accept(w == 0 ? null : w - 1); x.dismiss(); done.run(); })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
+    }
+
+    /** Console mode as a choice: 0 docked, 1 handheld (Profile.modeName); the game's own value, else the mode its Resolution starts it in (Profile.startMode) */
+    private static int modeIndex(MainActivity a, Profile p, String id) { int m = Prefs.opMode(a, id); return m >= 0 ? 1 - m : defaultModeIndex(a, p, id); }
+    private static int defaultModeIndex(MainActivity a, Profile p, String id) { return p == null ? 0 : 1 - p.startMode(Prefs.startWindow(a, id)); }
+
+    private static void consoleMode(MainActivity a, Game g, Runnable done) {   // DM_OPMODE at the next start (Prefs.opMode); the first choice goes back to the profile's mode
+        Profile p = Profile.of(g.titleId);
+        int own = Prefs.opMode(a, g.titleId);
+        choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_console_mode), g.name), new String[] {Profile.modeName(0), Profile.modeName(1)},
+               Tx.s(R.string.game_default_value, Profile.modeName(defaultModeIndex(a, p, g.titleId))), own >= 0, own >= 0 ? 1 - own : 0,
+               v -> Prefs.opMode(a, g.titleId, v == null ? -1 : 1 - v), done);
     }
 
     private static void upscaler(MainActivity a, Game g, Runnable done) {   // the Upscaler (GameUpscaler: DM_VK_NDSR and the present's scaling); the in-game panel changes it live

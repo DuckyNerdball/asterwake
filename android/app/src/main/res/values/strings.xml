@@ -123,6 +123,10 @@
     <string name="home_hide_defaults_for_all_games">Hide defaults for all games</string>
     <string name="home_import_save">Import save</string>
     <string name="home_keep_both">Keep both</string>
+    <string name="home_added_to_name">Added to %1$s</string>
+    <string name="home_companion_added">%1$s stays a file of its own beside the game, as its update and DLC. The game plays the version it is prepared for until you prepare it again: that builds the newest version’s code and reuses the shaders already translated. Saves stay.</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · stock Mesa</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, no query waits (risky)</string>
     <string name="home_lossless_dll_installed">Lossless.dll installed</string>
     <string name="home_more">More</string>
     <string name="home_needed_to_read_a_dump">Needed to read a dump folder where it is. A .nup file works without it, and a dump folder can be copied into the app instead.</string>
@@ -272,6 +276,8 @@
     <string name="game_a_game_s_pack_and">A game\'s pack and shaders are kept while it is in your list. Remove game data… shows what it takes first.</string>
     <string name="game_a_short_pop_in_not">A short pop-in, not a stutter</string>
     <string name="game_advanced_for_testers_nwindow_and">Advanced (for testers)\nwindow and 3D scene set apart</string>
+    <string name="game_res_custom">Custom\nwindow and 3D scene on sliders</string>
+    <string name="game_res_custom_title">Custom resolution</string>
     <string name="game_advanced_switches">Advanced switches</string>
     <string name="game_android_places_the_threads">Android places the threads</string>
     <string name="game_aspect_ratio">Aspect ratio</string>
@@ -915,6 +921,7 @@
     <string name="game_the_base_game">the base game</string>
     <string name="game_handheld">Handheld</string>
     <string name="game_docked">Docked</string>
+    <string name="game_console_mode">Console mode</string>
     <string name="game_changed">Changed</string>
     <string name="game_no_path">no path</string>
     <string name="game_the_game_s_pack_with">The game\'s pack with its shaders, temporary files, logs and DLC links. Play then needs Prepare again; saves stay.</string>
@@ -1154,7 +1161,6 @@
     <!-- second sweep: labels with values -->
     <string name="game_needs_prepare_again_tail">" · needs Prepare again"</string>
     <string name="game_drs_between">Between %1$s and 100%% of the window</string>
-    <string name="game_low_performance_here">" (low performance here)"</string>
     <string name="game_as_in_settings">As in Settings: %1$s</string>
     <string name="game_default_settings_value">Default (Settings: %1$s)</string>
     <string name="game_game_default_dot">Game default · %1$s</string>
@@ -1256,7 +1262,6 @@
     <string name="game_put_dll_in_documents">. Put it in Documents/Emulation/bios or Switch2, or pick it.</string>
     <string name="game_by_touch_swipe_or_back">. By touch: swipe in from the right edge, or Back</string>
     <string name="prepare_copying_progress">Copying %1$s: %2$s of %3$s GiB (%4$d %%)\n%5$s\n\nKeep the app open. The copy goes to the app\'s own storage, so it needs no All files access.</string>
-    <string name="game_turnip_slow_note">Turnip drivers run this game slowly (low performance). A Qualcomm driver, such as 891.14, or System is faster.</string>
     <string name="game_aspect_native_laid_out">" (native: cameras and menus laid out for %1$s)"</string>
     <string name="game_hold60_text">Off: the game drops to 30 fps when it cannot keep 60, as on the console. On: the game always runs its 60 fps mode and Asterwake does not hold frames, so it never drops to 30; the frame rate is less even and the game runs a little slower while under 60. Only with the 60 fps cap</string>
     <string name="game_present_only_note">Experimental for this game: the cap only limits how often the picture is shown, not the game itself. Expect bugs (for example the game running slower or faster).</string>
@@ -1310,6 +1315,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Your dump's shaders are not the ones this app expects for this game version. If you dumped the game again, tap Retry."</string>
     <string name="prepare_some_shaders_could_not_be">" Some shaders could not be translated, so no shader library was made. Try anyway makes it without them (those parts may not show)."</string>
     <string name="prepare_the_storage_is_full_free">" The storage is full. Free some space, then tap Retry."</string>
+    <string name="prepare_your_game_file_is_damaged">" Your game file is damaged: part of it is missing, most likely from a copy that did not finish. Copy it to this device again and tap Retry, or Try anyway to prepare without the damaged parts (the game may crash where it needs them)."</string>
+    <string name="prepare_some_files_of_your_game">" Some files of your game could not be read. Try anyway prepares without their shaders (those parts may not show)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" The game's own decoder stopped on part of your game. Tap Retry, or Try anyway to prepare without that part (it may not show)."</string>
     <string name="prepare_the_phone_ran_out_of">" The phone ran out of memory. Close other apps, then tap Retry."</string>
     <string name="prepare_and_the_game_may_not">and the game may not start or may crash. Bug reports for it can\'t be fixed. Your dump and saves are not changed.</string>
     <string name="prepare_it_has_not_been_tested">It has not been tested this way. Your dump and saves are not changed.</string>

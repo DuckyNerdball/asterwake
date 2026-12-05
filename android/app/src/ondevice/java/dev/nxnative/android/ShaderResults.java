@@ -4,6 +4,9 @@ import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -24,6 +27,55 @@ final class ShaderResults {
     private static final Pattern ERR = Pattern.compile("\"err\":\"((?:[^\"\\\\]|\\\\.)*)\"");
 
     private ShaderResults() {}
+
+    /** The file a seeded step folder holds (seed): it is seeded once, and a rerun of the step goes on with what the folder has */
+    static final String SEEDED = ".seeded";
+
+    /**
+     * A generated profile's next version is a build of its own with its own Prepare cache folder ({@code <cache>/prepare/<title ID>-<build key>}, Job.cacheKey), so its
+     * split and shaders steps started empty: every shader was decoded and translated again. The step's folder starts instead as the newest other build's of the same
+     * game, hard-linked (copied where links are refused). Both caches check each entry by content (prepare_split.py: the decoded bytes and its tools; prepare_shaders.py:
+     * each record's proof, retagging a kept result to the new inputs), so only the shaders that changed are done again. The other build's folder stays as it was: the
+     * tools replace a file by rename, never in place. A step folder this build began without a seed (an app before this one, a step paused early) is replaced when it
+     * holds fewer files than the other build's; its own results go, as the other build's proofs cannot vouch for them.
+     * A file count stands for progress; an unseeded run that got further than the other build is kept as it is.
+     * → the line to log, null when nothing was seeded
+     */
+    static String seed(File cache, String titleId, String step) throws IOException {
+        File mine = new File(cache, step), parent = cache.getParentFile();
+        if (new File(mine, SEEDED).exists() || parent == null) return null;
+        File from = null;
+        File[] others = parent.listFiles(f -> f.isDirectory() && !f.equals(cache) && (f.getName().equals(titleId) || f.getName().startsWith(titleId + "-"))
+                && new File(f, step).isDirectory());
+        if (others != null) for (File o : others)
+            if (from == null || new File(o, step).lastModified() > new File(from, step).lastModified()) from = o;
+        if (from == null) return null;
+        File[] files = new File(from, step).listFiles(f -> f.isFile() && !f.getName().endsWith(".tmp") && !f.getName().equals(SEEDED));
+        String[] own = mine.list();
+        if (files == null || files.length == 0 || own != null && own.length >= files.length) return null;
+        Path tmp = new File(cache, "." + step + ".seed").toPath(), old = new File(cache, "." + step + ".old").toPath();   // whole or not at all
+        clear(tmp);
+        Files.createDirectories(tmp);
+        int linked = 0;
+        for (File f : files) {
+            Path to = tmp.resolve(f.getName());
+            try { Files.createLink(to, f.toPath()); linked++; }
+            catch (IOException | UnsupportedOperationException e) { Files.copy(f.toPath(), to); }
+        }
+        Files.createFile(tmp.resolve(SEEDED));
+        clear(old);
+        if (own != null) Files.move(mine.toPath(), old, StandardCopyOption.ATOMIC_MOVE);
+        Files.move(tmp, mine.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        clear(old);
+        return step + " cache starts from " + from.getName() + ": " + files.length + " files, " + linked + " linked" + (own != null ? ", replacing " + own.length + " of its own" : "");
+    }
+
+    /** A flat folder (a step's cache) and its files gone */
+    private static void clear(Path dir) throws IOException {
+        File[] l = dir.toFile().listFiles();
+        if (l != null) for (File f : l) Files.deleteIfExists(f.toPath());
+        Files.deleteIfExists(dir);
+    }
 
     /** One removed result: the shader's key, its status and the tool's reason */
     static final class Failed {

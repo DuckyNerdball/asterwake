@@ -24,6 +24,7 @@ TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/ResPresetsJvmTe
 GRADLE = REPO / 'android/app/build.gradle'
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
+    public static final String NX_FPS_PLANS = "";
     public static final String NX_PROFILES = "";
     public static final String NX_DMSH_VK_CHAIN = "c0ffee000001", NX_DMSH_VK_ABI = "abc123abc123", NX_DMSH_VK_ABI_COMPAT = "";
     public static final String NX_DMSH_VK_ABI_SAME = "";
@@ -83,7 +84,7 @@ class Wiring(unittest.TestCase):
 
     def test_start_and_settings(self):
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('prof.resolutionEnv(Prefs.startWindow(this, id))', act)
+        self.assertIn('prof.resolutionEnv(prof.inMode(Prefs.startWindow(this, id), opMode))', act)   # Console mode moves the start window onto a row of its mode (Profile.inMode)
         self.assertIn('SceneRes.overlay(pack.scenes, packDir, rp.id)', act)
         self.assertLess(act.index('SceneRes.envLine(ov)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
         gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
@@ -92,7 +93,7 @@ class Wiring(unittest.TestCase):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         self.assertIn('"res_preset"', prefs.split('GAME_SETTINGS')[1].split(';')[0], 'Reset to defaults forgets it')
         side = (SRC / 'SidePanel.java').read_text(encoding='utf-8')
-        self.assertIn('p.resolutionLive(Prefs.startWindow(act, game()))', side, 'the in-game panel changes the preset\'s window live')
+        self.assertIn('p.resolutionLive(p.inMode(Prefs.startWindow(act, game()), Prefs.opMode(act, game())))', side, 'the in-game panel changes the preset\'s window live')
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

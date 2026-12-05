@@ -110,6 +110,10 @@
     <string name="home_hide_defaults_for_all_games">Nascondi i predefiniti per tutti i giochi</string>
     <string name="home_import_save">Importa salvataggio</string>
     <string name="home_keep_both">Tieni entrambi</string>
+    <string name="home_added_to_name">Aggiunto a %1$s</string>
+    <string name="home_companion_added">%1$s resta un file a sé accanto al gioco, come suo aggiornamento e DLC. Il gioco usa la versione per cui è preparato finché non lo prepari di nuovo: così si crea il codice della versione più recente e si riutilizzano gli shader già tradotti. I salvataggi restano.</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · Mesa originale</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, senza attese delle query (rischioso)</string>
     <string name="home_lossless_dll_installed">Lossless.dll installata</string>
     <string name="home_more">Altro</string>
     <string name="home_needed_to_read_a_dump">Serve per leggere una cartella di dump dov\'è. Un file .nup funziona anche senza, e una cartella di dump può invece essere copiata nell\'app.</string>
@@ -256,6 +260,8 @@
     <string name="game_a_game_s_pack_and">Il pacchetto e gli shader di un gioco restano finché è nel tuo elenco. «Rimuovi dati di gioco…» mostra prima cosa comporta.</string>
     <string name="game_a_short_pop_in_not">Un breve pop-in, non uno scatto</string>
     <string name="game_advanced_for_testers_nwindow_and">Avanzate (per i tester)\nfinestra e scena 3D separate</string>
+    <string name="game_res_custom">Personalizzato\nfinestra e scena 3D con cursori</string>
+    <string name="game_res_custom_title">Risoluzione personalizzata</string>
     <string name="game_advanced_switches">Interruttori avanzati</string>
     <string name="game_android_places_the_threads">Android assegna i thread</string>
     <string name="game_aspect_ratio">Proporzioni</string>
@@ -867,6 +873,7 @@
     <string name="game_the_base_game">il gioco base</string>
     <string name="game_handheld">Portatile</string>
     <string name="game_docked">Modalità TV</string>
+    <string name="game_console_mode">Modalità console</string>
     <string name="game_changed">Modificato</string>
     <string name="game_no_path">nessun percorso</string>
     <string name="game_the_game_s_pack_with">Il pacchetto del gioco con i suoi shader, file temporanei, log e collegamenti DLC. Poi «Gioca» richiede di nuovo Prepara; i salvataggi restano.</string>
@@ -1098,7 +1105,6 @@
     <string name="game_for_every_game_without_its">Per ogni gioco senza una propria mappatura, dal suo prossimo avvio.</string>
     <string name="game_needs_prepare_again_tail">" · richiede di nuovo Prepara"</string>
     <string name="game_drs_between">Tra %1$s e il 100 %% della finestra</string>
-    <string name="game_low_performance_here">" (prestazioni basse qui)"</string>
     <string name="game_as_in_settings">Come nelle Impostazioni: %1$s</string>
     <string name="game_default_settings_value">Predefinito (Impostazioni: %1$s)</string>
     <string name="game_game_default_dot">Predefinito del gioco · %1$s</string>
@@ -1193,7 +1199,6 @@
     <string name="game_put_dll_in_documents">. Mettila in Documents/Emulation/bios o Switch2, oppure sceglila.</string>
     <string name="game_by_touch_swipe_or_back">. Con il tocco: scorri dal bordo destro, oppure Indietro</string>
     <string name="prepare_copying_progress">Copia di %1$s: %2$s di %3$s GiB (%4$d %%)\n%5$s\n\nTieni aperta l\'app. La copia va nell\'archiviazione propria dell\'app, quindi non richiede l\'accesso a tutti i file.</string>
-    <string name="game_turnip_slow_note">I driver Turnip eseguono questo gioco lentamente (prestazioni basse). Un driver Qualcomm, come 891.14, o Sistema è più veloce.</string>
     <string name="game_aspect_native_laid_out">" (nativo: camere e menu impostati per %1$s)"</string>
     <string name="game_hold60_text">No: il gioco scende a 30 fps quando non riesce a mantenere i 60, come su console. Sì: il gioco usa sempre la sua modalità a 60 fps e Asterwake non trattiene fotogrammi, quindi non scende mai a 30; il frame rate è meno regolare e il gioco va un po\' più lento sotto i 60. Solo con il limite a 60 fps</string>
     <string name="game_present_only_note">Sperimentale per questo gioco: il limite regola solo la frequenza con cui l\'immagine viene mostrata, non il gioco stesso. Aspettati dei bug (per esempio il gioco più lento o più veloce).</string>
@@ -1243,6 +1248,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Gli shader del tuo dump non sono quelli che questa app si aspetta per questa versione del gioco. Se hai rifatto il dump del gioco, tocca «Riprova»."</string>
     <string name="prepare_some_shaders_could_not_be">" Alcuni shader non sono stati tradotti, quindi non è stata creata nessuna libreria di shader. «Prova comunque» la crea senza di essi (quelle parti potrebbero non comparire)."</string>
     <string name="prepare_the_storage_is_full_free">" L'archiviazione è piena. Libera dello spazio, poi tocca «Riprova»."</string>
+    <string name="prepare_your_game_file_is_damaged">" Il file del gioco è danneggiato: ne manca una parte, probabilmente per una copia non terminata. Copialo di nuovo su questo dispositivo e tocca «Riprova», oppure «Prova comunque» per preparare senza le parti danneggiate (il gioco può bloccarsi dove ne ha bisogno)."</string>
+    <string name="prepare_some_files_of_your_game">" Alcuni file del gioco non sono stati letti. «Prova comunque» lo prepara senza i loro shader (quelle parti potrebbero non vedersi)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" Il decodificatore del gioco si è fermato su una parte del gioco. Tocca «Riprova», oppure «Prova comunque» per preparare senza quella parte (potrebbe non vedersi)."</string>
     <string name="prepare_the_phone_ran_out_of">" Al telefono è finita la memoria. Chiudi le altre app, poi tocca «Riprova»."</string>
     <string name="prepare_and_the_game_may_not">e il gioco potrebbe non avviarsi o andare in crash. Le segnalazioni di bug a riguardo non possono essere risolte. Il tuo dump e i tuoi salvataggi non vengono modificati.</string>
     <string name="prepare_it_has_not_been_tested">Non è stato testato in questo modo. Il tuo dump e i tuoi salvataggi non vengono modificati.</string>

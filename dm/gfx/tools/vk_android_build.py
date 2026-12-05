@@ -558,7 +558,13 @@ def facts_of(key, stage, m, job, res):
     fn = spv.functions_named(m)
     if 'dmsh_hmma16816_f16' in fn: f |= VK['F_HMMA']
     if job.get('no_facts'): f |= VK['F_NO_FACTS']
-    vin = {loc: t for loc, (_, t) in m.io(spv.SC_INPUT).items()} if stage == 'vs' else {}
+    vin = {}
+    if stage == 'vs':
+        for loc, (_, t) in m.io(spv.SC_INPUT).items():
+            # Indexed vertex attributes are declared as one array at a base location.
+            # Vulkan binds each element as a separate vertex attribute.
+            element, count = m.strip_arrays(t)
+            vin.update((loc + i, element) for i in range(count))
     fout = {loc: t for loc, (_, t) in m.io(spv.SC_OUTPUT).items()} if stage == 'ps' else {}
     def ty(t):
         it = m.int_type(m.scalar_of(t))

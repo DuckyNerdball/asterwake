@@ -9,6 +9,7 @@ import java.util.List;
  */
 public final class ShaderResultsJvmTest {
     public static void main(String[] a) throws Exception {
+        if (a[0].equals("seed")) { System.out.println("seed " + ShaderResults.seed(new File(a[1]), a[2], a[3])); return; }   // seed <cache folder> <title ID> <step>
         List<ShaderResults.Failed> l = ShaderResults.dropFailed(new File(a[0]));
         for (ShaderResults.Failed f : l) System.out.println("dropped " + f.key + "\t" + f.status + "\t" + f.reason);
     }

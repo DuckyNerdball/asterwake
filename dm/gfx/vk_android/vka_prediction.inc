@@ -144,6 +144,15 @@ static void pred_files_load(void) {
     if (d) munmap((void *)d, size);
     if (d && n < 0) VLOGQ(pso, "pipeline predictions: %s is of another build or damaged: not read (replaced at the next save)", g_progs_path);
     g_decl_saved = n > 0 ? (uint32_t)n : 0;
+    // The game's lists of its other drivers (vka_pso.c game_list_next) of this title and game build: the union is saved to <cache>.progs at the next save
+    uint32_t others = 0;
+    { DIR *dd = NULL; char p[1200];
+      while (game_list_next(&dd, g_progs_path, ".progs", p, sizeof p)) {
+          size_t on = 0; const uint8_t *od = vka_cache_map(p, &on);
+          int64_t m = *dm_main_build() ? vkpr_progs_check(od, on, &want) : -1;
+          for (int64_t i = 0; i < m; i++) { uint64_t k[5]; memcpy(k, od + sizeof want + i * sizeof k, sizeof k); others += (uint32_t)vkpr_declare(&g_decls, k); }
+          if (od) munmap((void *)od, on);
+      } }
     // The profile's list after the device's own: any game build (vka_predict.h); the union is saved to <cache>.progs at the next save
     vkpr_progs_hdr bw; vkpr_progs_header(&bw, DM_GAME_ID, NULL);
     int64_t nb = dm_vk_progs_seed_len ? vkpr_progs_read(dm_vk_progs_seed, dm_vk_progs_seed_len, &bw, 1) : 0;
@@ -160,7 +169,8 @@ static void pred_files_load(void) {
     for (int i = 0; i < busy.n; i++) VRED("pipeline prediction with shader %016llx was still compiling when the process ended: never predicted again on this driver (%s)",
                                          (unsigned long long)busy.k[i], g_punf_path);
     atomic_store(&g_pred_loaded, 1);
-    VLOGQ(pso, "pipeline predictions: %u declared programs (%u more from the profile's list) read", vkpr_decl_count(&g_decls), g_decl_bundled);
+    VLOGQ(pso, "pipeline predictions: %u declared programs (%u more from the game's lists of other drivers, %u from the profile's list) read", vkpr_decl_count(&g_decls),
+          others, g_decl_bundled);
 }
 static pthread_once_t g_pred_load_once = PTHREAD_ONCE_INIT;
 static void pred_files_load_locked(void) { pthread_mutex_lock(&g_save_mu); pred_files_load(); pthread_mutex_unlock(&g_save_mu); }
@@ -171,14 +181,22 @@ static int pred_unf_has(uint64_t k) { pthread_mutex_lock(&g_unf_mu); int r = vkp
 static int pred_busy_take(uint64_t k) {
     pthread_mutex_lock(&g_unf_mu);
     int mine = vkpb_add(&g_pbusy, k);
-    if (mine) unf_write(g_pbusy_path, &g_pbusy);
+    if (mine && !g_spec_exiting) unf_write(g_pbusy_path, &g_pbusy);
     pthread_mutex_unlock(&g_unf_mu);
     return mine;
 }
 static void pred_busy_give(uint64_t k, int late) {
     pthread_mutex_lock(&g_unf_mu);
-    if (late && vkpb_add(&g_punf, k)) unf_write(g_punf_path, &g_punf);
-    if (vkpb_del(&g_pbusy, k)) { if (g_pbusy.n) unf_write(g_pbusy_path, &g_pbusy); else unlink(g_pbusy_path); }
+    if (!g_spec_exiting && late && vkpb_add(&g_punf, k)) unf_write(g_punf_path, &g_punf);
+    if (vkpb_del(&g_pbusy, k) && !g_spec_exiting) { if (g_pbusy.n) unf_write(g_pbusy_path, &g_pbusy); else unlink(g_pbusy_path); }
+    pthread_mutex_unlock(&g_unf_mu);
+}
+// A deliberate exit can kill a worker inside the driver. Its next prepare may retry the shader.
+void vka_pso_clean_exit(void) {
+    pthread_mutex_lock(&g_unf_mu);
+    g_spec_exiting = 1;
+    if (g_busy.n) { unlink(g_busy_path); g_busy.n = 0; }
+    if (g_pbusy.n) unlink(g_pbusy_path);
     pthread_mutex_unlock(&g_unf_mu);
 }
 // Under g_save_mu (save_now, the saver), before pw_save: the declarations when there are new ones (the store is written as it is made, ps_append)
@@ -337,7 +355,9 @@ static int pred_one(uint32_t i) {
         if (!pred_live()) { pred_busy_give(key, 0); hw_leave(tok); return -1; }
         usleep(50000);
     }
-    if (!pred_enter()) { pred_heavy_give(heavy); pred_busy_give(key, 0); hw_leave(tok); return -1; }
+    if (prep_low_memory(g_prep_floor ? mem_avail_mb() : 0) || !pred_enter()) {
+        pred_heavy_give(heavy); pred_busy_give(key, 0); hw_leave(tok); return -1;
+    }
     VkPipelineCacheCreateInfo cci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
     VkPipelineCache c = VK_NULL_HANDLE; VkPipeline p = VK_NULL_HANDLE; uint8_t *blob = NULL; size_t blen = 0;
     vka_shader_trial(1);
@@ -370,8 +390,9 @@ static void pred_phase(void) {
     uint64_t reserve = (uint64_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048);
     for (;;) {
         pause_point();
-        uint64_t av = reserve ? mem_avail_mb() : 0;
-        if (!pred_live() || (av && av < reserve) || atomic_load(&g_pred_next) >= g_pred_n) break;
+        if (!pred_live() || atomic_load(&g_pred_next) >= g_pred_n) break;
+        uint64_t av = reserve || g_prep_floor ? mem_avail_mb() : 0;
+        if (prep_low_memory(av) || (av && av < reserve)) break;
         uint32_t i = atomic_fetch_add(&g_pred_next, 1);
         if (i >= g_pred_n) break;
         int r = pred_one(i);

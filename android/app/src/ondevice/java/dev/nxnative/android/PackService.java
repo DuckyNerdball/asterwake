@@ -102,12 +102,20 @@ public final class PackService extends Service {
     private volatile String stopReason;   // user, timeout: the job pauses and the service stops
     private volatile String autoReason;   // battery, play: the job waits and goes on by itself
     private volatile OodleService.Session decoder;
+    private java.util.function.Supplier<OodleService.Session> decoderSession;   // used on the split's worker thread
 
     // Called by embedded Python on the split worker's first decoder request.
     static String openOodle(String modules, String build, int logFd) {
         PackService service = live;
-        OodleService.Session session = service == null ? null : service.decoder;
-        if (session == null || service.autoReason != null || service.stopReason != null) return "split is no longer active";
+        if (service == null || service.decoderSession == null) return "split is no longer active";
+        OodleService.Session previous = service.decoder;
+        if (previous != null) {
+            // A rejected native split starts the game decoder in a fresh process on the same socket.
+            try { previous.finish(); } catch (IOException e) { return e.getMessage(); }
+        }
+        OodleService.Session session = service.decoderSession.get();
+        service.decoder = session;
+        if (service != live || service.autoReason != null || service.stopReason != null) return "split is no longer active";
         return session.open(modules, build, logFd);
     }
 
@@ -1006,9 +1014,14 @@ public final class PackService extends Service {
         // a profile with a selected set: the split keeps the code of only those shaders (and their pixel shaders), as the shaders step builds only them; a full
         // package of Pokopia held 4.3 GB and its scan ran out of memory (docs/reference/memory.md, A shader split that keeps every shader's code in memory)
         PackEngine.setenv("DM_SPLIT_SELECTED", s.equals("split") && selection(j) != null ? "1" : "0");
+        // Try anyway: the split publishes without the files and parts it could not read (shader_split.py DM_SPLIT_INCOMPLETE), as a copy of Pokémon Legends: Z-A
+        // with 72 MB of zeros over its French text needs; without it such a split stops (PrepareText.toolStopped offers Try anyway)
+        PackEngine.setenv("DM_SPLIT_INCOMPLETE", s.equals("split") && j.tryAnyway() ? "1" : "0");
         // the split reads only the files the profile's shader_map.tsv names when the dump's build is the profile's, and keeps that result only when its tables are the
         // profile's; otherwise it scans every file (android/SHADERS.md, Targeted split)
         PackEngine.setenv("DM_SPLIT_TARGETED", "1");
+        PackEngine.setenv("DM_OODLE_OOZ_LIB", "libunoodle.so");
+        PackEngine.setenv("DM_OODLE_STATS", "");
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);   // pack.tsv's packer: no repository on the phone to ask
         PackEngine.setenv("NX_PACK_WORK", od.getPath());
         PackEngine.setenv("NX_PACK_VERSION", v);
@@ -1082,6 +1095,14 @@ public final class PackService extends Service {
         }
         if (!j.codeOnly() && !engine.simulated()) {
             File cache = new File(new File(getCacheDir(), "prepare"), splitScan.getName());
+            if (prepareReuse.equals("1") && (s.equals("split") || s.equals("shaders"))) {
+                try {   // a new version of a generated game: only the shaders that changed are done again
+                    String seeded = ShaderResults.seed(cache, j.titleId(), s);
+                    if (seeded != null) Log.i(TAG, "prepare: " + seeded);
+                } catch (IOException e) {
+                    Log.w(TAG, "prepare: the " + s + " cache does not start from another build's: " + e);
+                }
+            }
             if (s.equals("split")) {
                 int count = 1;
                 if (requestedSplitWorkers > 1) {
@@ -1106,29 +1127,32 @@ public final class PackService extends Service {
         if (s.equals("shaders")) j.shadersMissing(0, 0);   // the step's own count (Tail), not an earlier run's
         Tail tail = new Tail(j, s, log);
         int code;
-        OodleService.Session session = s.equals("split") && !engine.simulated()
-                ? new OodleService.Session(this, j.titleId(), pack, profileDir) : null;
         tail.start();
         inTool = true;
         try {
-            decoder = session;
-            if (session != null) {
+            if (s.equals("split") && !engine.simulated()) {
+                String socket = "nxoodle." + java.util.UUID.randomUUID();
+                decoderSession = () -> new OodleService.Session(this, j.titleId(), pack, profileDir, socket);
                 PackEngine.setenv("J", "1");   // one Python worker owns the decoder session and stream
-                PackEngine.setenv("DM_OODLE_SOCKET", session.socket);
+                PackEngine.setenv("DM_OODLE_SOCKET", socket);
             }
             if (autoReason != null || stopReason != null) return "interrupted";
             if (s.equals("split")) PackEngine.setenv("DM_GLSLC_CAPTURE", capturePath == null ? "" : capturePath);
             code = engine.run(tool, argv, log.getPath());
         } finally {
+            OodleService.Session session = decoder;
+            decoderSession = null;
             decoder = null;
             inTool = false;
             try {
-                if (s.equals("split")) PackEngine.setenv("DM_GLSLC_CAPTURE", "");
-                if (session != null) {
+                if (s.equals("split")) {
+                    PackEngine.setenv("DM_GLSLC_CAPTURE", "");
                     PackEngine.setenv("DM_OODLE_SOCKET", "");
-                    session.finish();
                 }
-            } finally { tail.finish(); }
+            } finally {
+                try { if (session != null) session.finish(); }
+                finally { tail.finish(); }
+            }
         }
         Log.i(TAG, s + ": exit " + code);
         if (code == PackEngine.INTERRUPTED) return "interrupted";
@@ -1139,9 +1163,11 @@ public final class PackService extends Service {
             return "interrupted";
         }
         if (code != 0) {
-            if (generated && s.equals("split") && !splitSkipped(log).isEmpty()) Job.deleteTree(splitScan);
             String why = tail.reason();   // the last [RED] line, or a traceback's last line after it (PrepareText.StopReason)
             failure = PrepareText.toolStopped(Job.stepText(i), code, why, log.getPath());
+            // a split that offers Try anyway (a damaged dump, files that did not read) keeps its scan: Try anyway publishes it and reads again only what did not read
+            // (ScanCache keeps no unreadable result), not the whole game a second time (Yoshi and the Mysterious Book: 21 GB)
+            if (generated && s.equals("split") && !splitSkipped(log).isEmpty() && !PrepareText.FIX_ANYWAY.equals(failure.fix)) Job.deleteTree(splitScan);
             return s + " stopped with code " + code + (why != null ? ": " + why.replaceFirst("^\\[RED\\] ", "") : "") + " (log: " + log + ")";
         }
         if (generated && s.equals("rewrite") && !new File(profileDir, "game.tsv").isFile())
@@ -1381,8 +1407,9 @@ public final class PackService extends Service {
             return "the phone ran out of memory while finding the shaders in " + mem.replaceFirst(":.*", "") + " (its shaders were left out). Close other apps, then Retry";
         }
         if (!skipped.isEmpty()) {
+            // Try anyway splits again and takes the result without the profile's check (splitMatchesProfile), the files that did not read left out
             failure = new PrepareText.Failure("The app could not read " + skipped.size() + (skipped.size() == 1 ? " file" : " files") + " of your dump. The file may be damaged: "
-                    + "dump the game again, then tap Retry.", "Not read: " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_RETRY);
+                    + "copy or dump the game again and tap Retry, or Try anyway to prepare without them.", "Not read: " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_ANYWAY);
             return "the split could not read " + skipped.size() + (skipped.size() == 1 ? " file" : " files") + " of the dump (" + skipped.get(0)
                     + "), so its shaders are not the ones this app knows for " + j.name() + ". The file may be damaged: dump the game again, then Retry";
         }

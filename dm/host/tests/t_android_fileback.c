@@ -5,6 +5,7 @@
 // after the handler opens it, a part taken by a placement is cut out and its file blocks punched, and the rest goes back to anonymous memory with its bytes
 #define _GNU_SOURCE 1
 #include "../../gfx/vk_android/vka_fileback.h"
+#include "../../gfx/vk_android/vka_giveback.h"
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -126,6 +127,34 @@ int main(void) {
         CHECK(ok, "kept move: bytes after it");
         munmap(k, KP * PG);
     }
+    {   // A queued segment still has its bytes, then a write during copying retries on the published backing.
+        size_t n = NP * PG;
+        int ae = 0, alias_fd = vkfb_open(dir, &ae);
+        if (alias_fd < 0 || ftruncate(alias_fd, (off_t)n)) return 1;
+        uint8_t *driver = vkfb_mmap(NULL, n, MAP_SHARED, alias_fd, 0);
+        if (driver == MAP_FAILED || vkfb_mmap(g_lo, n, MAP_SHARED | MAP_FIXED, alias_fd, 0) != g_lo) return 1;
+        close(alias_fd);
+        uint8_t *stage = vkfb_mmap(NULL, n, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (stage == MAP_FAILED) return 1;
+        driver[0] = 0x79;
+        driver[n - 1] = 0x93;
+        g_lo[5 * PG + 100] = 0x61;   // an immediate write before the worker freezes the old map
+        if (mprotect(g_lo, n, PROT_READ)) return 1;
+        int before = atomic_load(&g_faults);
+        atomic_store(&g_swap, 1);
+        pthread_t th;
+        if (pthread_create(&th, NULL, writer, NULL)) return 1;
+        while (atomic_load(&g_faults) == before) sched_yield();
+        CHECK(g_lo[0] == 0x79 && g_lo[5 * PG + 100] == 0x61, "read on the frozen original");
+        CHECK(vkg_copy(stage, g_lo, n) == 3, "copy only nonzero pages");
+        if (vkg_publish(stage, n, (uintptr_t)g_lo) != g_lo) return 1;
+        atomic_store(&g_swap, 0);
+        pthread_join(th, NULL);
+        CHECK(driver[5 * PG + 100] == 0x61, "the CPU's retried write landed only in anonymous memory");
+        munmap(driver, n);
+        CHECK(g_lo[0] == 0x79 && g_lo[n - 1] == 0x93 && g_lo[PG] == 0, "publish staged bytes and zeros");
+        CHECK(g_lo[5 * PG + 100] == 0xAB, "faulted CPU write retried on the returned mapping");
+    }
     // the table's cut: an edge, the middle, a cut over two pieces, the whole
     vkfb_tab u = {0}; vkfb_tab_add(&u, 0x10000, 0x20000, 0); vkfb_tab_add(&u, 0x30000, 0x40000, 0x100000);
     vkfb_piece o[4];
@@ -134,6 +163,7 @@ int main(void) {
     CHECK(vkfb_cut(&u, 0x12000, 0x13000, o, 4) == 1 && u.n == 3 && u.p[1].lo == 0x13000 && u.p[1].off == 0x3000, "a middle cut splits: n %d", u.n);
     CHECK(vkfb_cut(&u, 0, 0x100000, o, 4) == 3 && u.n == 0, "everything");
     free(u.p); free(tab.p);
+    munmap(g_lo, NP * PG);
     close(fd); if (pm >= 0) close(pm);
     printf("t_android_fileback: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

@@ -1129,13 +1129,18 @@ def decode_ue_shaders(repo, dirs, pkg_ver, patched, work, env, logs, g):
         rmtree(jd); rmtree(rd)
         for s in ('save', 'temp'): (rd / s).mkdir(parents=True)
         dec = None
-        if uepak.io_shader_tocs(str(rfs.source(d))):
-            if not host:
-                PROG.set(step='building the Mac host')
-                host = build_mac_host(repo, work / 'tools/dmhost', env, logs, g)
-            dec = uepak.OodleHost(host, patched, env)
-        PROG.set(step=f'{v}: shader archives out of the paks' + (' and IoStore containers' if dec else ''))
-        try: listing, n = uepak.job(str(rfs.source(d)), str(d / 'ExeFS/main'), str(jd), decode=dec)
+        def decode_block(data, raw):
+            nonlocal dec, host
+            if dec is None:
+                if not host:
+                    PROG.set(step='building the Mac host')
+                    host = build_mac_host(repo, work / 'tools/dmhost', env, logs, g)
+                dec = uepak.OodleHost(host, patched, env)
+            return dec(data, raw)
+        romfs = str(rfs.source(d))
+        iostore = bool(uepak.io_shader_tocs(romfs))
+        PROG.set(step=f'{v}: shader archives out of the paks' + (' and IoStore containers' if iostore else ''))
+        try: listing, n = uepak.job(romfs, str(d / 'ExeFS/main'), str(jd), decode=decode_block if iostore else None, pak_decode=decode_block)
         except ValueError as e: raise BuildError(str(e)) from e   # a damaged pak, archive or main (uepak's errors name it)
         finally:
             if dec: dec.close()

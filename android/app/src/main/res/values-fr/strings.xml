@@ -110,6 +110,10 @@
     <string name="home_hide_defaults_for_all_games">Masquer les valeurs par défaut pour tous les jeux</string>
     <string name="home_import_save">Importer une sauvegarde de jeu</string>
     <string name="home_keep_both">Garder les deux</string>
+    <string name="home_added_to_name">Ajouté à %1$s</string>
+    <string name="home_companion_added">%1$s reste un fichier à part à côté du jeu, comme sa mise à jour et son DLC. Le jeu lance la version pour laquelle il est préparé jusqu’à une nouvelle préparation : elle construit le code de la version la plus récente et réutilise les shaders déjà traduits. Les sauvegardes restent.</string>
+    <string name="thor_driver_stock">Turnip 944ddb8 · Mesa d’origine</string>
+    <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, sans attente des requêtes (risqué)</string>
     <string name="home_lossless_dll_installed">Lossless.dll installé</string>
     <string name="home_more">Plus</string>
     <string name="home_needed_to_read_a_dump">Nécessaire pour lire un dossier de dump sur place. Un fichier .nup fonctionne sans, et un dossier de dump peut être copié dans l\'app à la place.</string>
@@ -256,6 +260,8 @@
     <string name="game_a_game_s_pack_and">Le pack et les shaders d\'un jeu sont conservés tant qu\'il est dans votre liste. Retirer les données du jeu… montre d\'abord ce que cela supprime.</string>
     <string name="game_a_short_pop_in_not">Une brève apparition d\'objets, pas une saccade</string>
     <string name="game_advanced_for_testers_nwindow_and">Avancé (pour les testeurs)\nfenêtre et scène 3D séparées</string>
+    <string name="game_res_custom">Personnalisé\nfenêtre et scène 3D avec des curseurs</string>
+    <string name="game_res_custom_title">Résolution personnalisée</string>
     <string name="game_advanced_switches">Interrupteurs avancés</string>
     <string name="game_android_places_the_threads">Android place les threads</string>
     <string name="game_aspect_ratio">Format d\'image</string>
@@ -867,6 +873,7 @@
     <string name="game_the_base_game">le jeu de base</string>
     <string name="game_handheld">Portable</string>
     <string name="game_docked">TV</string>
+    <string name="game_console_mode">Mode de la console</string>
     <string name="game_changed">Modifié</string>
     <string name="game_no_path">aucun chemin</string>
     <string name="game_the_game_s_pack_with">Le pack du jeu avec ses shaders, fichiers temporaires, journaux et liens de DLC. Jouer demandera ensuite Préparer à nouveau ; les sauvegardes de jeu sont conservées.</string>
@@ -1098,7 +1105,6 @@
     <string name="game_for_every_game_without_its">Pour tous les jeux sans mappage propre, dès leur prochain démarrage.</string>
     <string name="game_needs_prepare_again_tail">" · nécessite Préparer à nouveau"</string>
     <string name="game_drs_between">Entre %1$s et 100%% de la fenêtre</string>
-    <string name="game_low_performance_here">" (faibles performances ici)"</string>
     <string name="game_as_in_settings">Comme dans Paramètres : %1$s</string>
     <string name="game_default_settings_value">Par défaut (Paramètres : %1$s)</string>
     <string name="game_game_default_dot">Par défaut du jeu · %1$s</string>
@@ -1193,7 +1199,6 @@
     <string name="game_put_dll_in_documents">. Mettez-la dans Documents/Emulation/bios ou Switch2, ou choisissez-la.</string>
     <string name="game_by_touch_swipe_or_back">. Au toucher : balayez depuis le bord droit, ou Retour</string>
     <string name="prepare_copying_progress">Copie de %1$s : %2$s sur %3$s GiB (%4$d %%)\n%5$s\n\nGardez l\'app ouverte. La copie va dans le stockage propre de l\'app, elle n\'a donc pas besoin de l\'accès à tous les fichiers.</string>
-    <string name="game_turnip_slow_note">Les pilotes Turnip font tourner ce jeu lentement (faibles performances). Un pilote Qualcomm, comme 891.14, ou Système est plus rapide.</string>
     <string name="game_aspect_native_laid_out">" (natif : caméras et menus disposés pour %1$s)"</string>
     <string name="game_hold60_text">Désactivé : le jeu descend à 30 ips quand il ne peut pas tenir 60, comme sur la console. Activé : le jeu tourne toujours en mode 60 ips et Asterwake ne retient pas d\'images, il ne descend donc jamais à 30 ; la cadence est moins régulière et le jeu va un peu plus lentement sous 60. Seulement avec la limite de 60 ips</string>
     <string name="game_present_only_note">Expérimental pour ce jeu : la limite ne restreint que la fréquence d\'affichage de l\'image, pas le jeu lui-même. Attendez-vous à des bugs (par exemple le jeu plus lent ou plus rapide).</string>
@@ -1243,6 +1248,9 @@
     <string name="prepare_your_dump_s_shaders_are_2">" Les shaders de votre dump ne sont pas ceux que cette app attend pour cette version du jeu. Si vous avez refait le dump du jeu, touchez Réessayer."</string>
     <string name="prepare_some_shaders_could_not_be">" Certains shaders n'ont pas pu être traduits, aucune bibliothèque de shaders n'a donc été créée. Essayer quand même la crée sans eux (ces parties peuvent ne pas s'afficher)."</string>
     <string name="prepare_the_storage_is_full_free">" Le stockage est plein. Libérez de l'espace, puis touchez Réessayer."</string>
+    <string name="prepare_your_game_file_is_damaged">" Le fichier du jeu est endommagé : une partie manque, sans doute à cause d'une copie inachevée. Copiez-le à nouveau sur cet appareil et touchez Réessayer, ou touchez Essayer quand même pour préparer sans les parties endommagées (le jeu peut planter là où il en a besoin)."</string>
+    <string name="prepare_some_files_of_your_game">" Certains fichiers du jeu n'ont pas pu être lus. Essayer quand même prépare sans leurs shaders (ces parties peuvent ne pas s'afficher)."</string>
+    <string name="prepare_the_game_s_decoder_stopped">" Le décodeur du jeu s'est arrêté sur une partie du jeu. Touchez Réessayer, ou Essayer quand même pour préparer sans cette partie (elle peut ne pas s'afficher)."</string>
     <string name="prepare_the_phone_ran_out_of">" Le téléphone a manqué de mémoire. Fermez d'autres apps, puis touchez Réessayer."</string>
     <string name="prepare_and_the_game_may_not">et le jeu peut ne pas démarrer ou planter. Les rapports de bugs à son sujet ne peuvent pas être corrigés. Votre dump et vos sauvegardes de jeu ne sont pas modifiés.</string>
     <string name="prepare_it_has_not_been_tested">Il n\'a pas été testé ainsi. Votre dump et vos sauvegardes de jeu ne sont pas modifiés.</string>

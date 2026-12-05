@@ -4,6 +4,11 @@
 #include "pack_modules.h"
 #include "game_args.h"
 #include "../gfx/nvn/dmsh_chain.h"
+#if PLAT_ANDROID
+#include "../gfx/vk_android/vk_android.h"
+#else
+#include "hle.h"
+#endif
 #include <stdatomic.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -89,6 +94,11 @@ static void host_preload(int argc, char **argv) {
         rlim_t was = rl.rlim_cur; rl.rlim_cur = rl.rlim_max < 4096 ? rl.rlim_max : 4096;
         if (setrlimit(RLIMIT_NOFILE, &rl)) LOG("open file limit %llu could not be raised", (unsigned long long)was);
     }
+#if PLAT_ANDROID
+    crash_watch_stalls(nxhost_game_present, svc_thread_stall_dump);
+#else
+    crash_watch_stalls(dm_guest_frame, svc_thread_stall_dump);
+#endif
     crash_install();
     {   // Which build this is: the commit the packer stamped into the app (DMCommit; a run outside an app has none), the shader chain the host loads, the profile
         char cs[64] = "not recorded"; plat_build_commit(cs, sizeof cs);

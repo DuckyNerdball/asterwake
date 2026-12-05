@@ -1,14 +1,18 @@
 #!/bin/sh
-# build.sh <mesa checkout> <work dir>: the Thor's bundled Turnip (NX_THOR_DRIVER). Mesa at MESA_COMMIT with quickcap.patch (pipeline libraries holding one
+# build.sh <mesa checkout> <work dir> [plain|oq]: the Thor's bundled Turnip (NX_THOR_DRIVER). Mesa at MESA_COMMIT with quickcap.patch (pipeline libraries holding one
 # shader half, the step a draw waits on, stop the shader optimizer after 2 rounds; whole pipelines get every round), a KGSL release build tuned for
-# Cortex-X3, stripped and zipped with meta.json as <work dir>/turnip-944ddb8-aw.zip.
+# Cortex-X3, stripped and zipped with meta.json as <work dir>/turnip-944ddb8-aw.zip. With plain: the same build without the patch (meta-plain.json,
+# <work dir>/turnip-944ddb8.zip), bundled beside it to compare against (NX_THOR_DRIVER_PLAIN). With oq: the patched build plus oqnowfi.patch, no wait for idle after
+# each occlusion query end (meta-oq.json, <work dir>/turnip-944ddb8-oq.zip, NX_THOR_DRIVER_OQ; a risky test build). The checkout must be clean.
 # Needs ANDROID_NDK_HOME (r28), meson, ninja and bison 3 or newer on PATH. A rebuild does not reproduce the zip byte for byte: put its SHA-256 in build.gradle.
 set -eu
 MESA_COMMIT=944ddb88a181fdc2b9545e17356b00854f2f2518
-src=$1 work=$2 here=$(cd "$(dirname "$0")" && pwd)
+src=$1 work=$2 plain=${3:-} here=$(cd "$(dirname "$0")" && pwd)
+case $plain in plain) meta=meta-plain.json out=turnip-944ddb8.zip ;; oq) meta=meta-oq.json out=turnip-944ddb8-oq.zip ;; *) meta=meta.json out=turnip-944ddb8-aw.zip ;; esac
 bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64/bin
 git -C "$src" checkout -q --detach "$MESA_COMMIT"
-git -C "$src" apply "$here/quickcap.patch"
+[ "$plain" = plain ] || git -C "$src" apply "$here/quickcap.patch"
+[ "$plain" != oq ] || git -C "$src" apply "$here/oqnowfi.patch"
 mkdir -p "$work/zip"
 cat > "$work/cross.ini" <<EOF
 [binaries]
@@ -32,7 +36,7 @@ meson setup "$work/build" "$src" --cross-file="$work/cross.ini" -Dbuildtype=rele
   -Dexpat=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dperfetto=false -Dc_args=-mtune=cortex-x3 "-Dcpp_args=-Wno-c++11-narrowing -mtune=cortex-x3"
 ninja -C "$work/build" src/freedreno/vulkan/libvulkan_freedreno.so
 "$bin/llvm-strip" -o "$work/zip/libvulkan_freedreno.so" "$work/build/src/freedreno/vulkan/libvulkan_freedreno.so"
-cp "$here/meta.json" "$work/zip/"
-rm -f "$work/turnip-944ddb8-aw.zip"
-(cd "$work/zip" && zip -q -X ../turnip-944ddb8-aw.zip libvulkan_freedreno.so meta.json)
-shasum -a 256 "$work/turnip-944ddb8-aw.zip"
+cp "$here/$meta" "$work/zip/meta.json"
+rm -f "$work/$out"
+(cd "$work/zip" && zip -q -X "../$out" libvulkan_freedreno.so meta.json)
+shasum -a 256 "$work/$out"

@@ -1,5 +1,6 @@
 // The Vulkan shader library reader (vka_shlib.h). Every offset in the file is checked once at open, so lookups afterwards index the tables without further checks
 #include "vka_shlib.h"
+#include <stdatomic.h>
 #ifdef NX_PROFILE_EDITS
 #include "plat/plat.h"
 #include "../../host/dm.h"   // LOG_ON (log groups)
@@ -82,6 +83,7 @@ int vka_shlib_open(vka_shlib *L, const char *path, const char *chain, const char
     if (p == MAP_FAILED) return fail(err, errn, "%s: mmap failed", path);
     if (!vka_shlib_check(L, p, (size_t)st.st_size, chain, vk_chain, game, abi, err, errn)) { munmap(p, (size_t)st.st_size); return 0; }
     L->mapped = 1;
+    L->hash = calloc(L->h->entry_count, sizeof *L->hash);
     return 1;
 }
 int vka_shlib_empty(vka_shlib *L, dmsh_vk_header *h, const char *chain, const char *vk_chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *err, size_t errn) {
@@ -122,6 +124,7 @@ int vka_shlib_extract(vka_shlib *out, const vka_shlib *L, const dmsh_vk_entry *e
     return 1;
 }
 void vka_shlib_close(vka_shlib *L) {
+    free(L->hash);
     if (L->mapped == 2 && L->base) free((void *)L->base);
     else if (L->mapped && L->base) munmap((void *)L->base, L->size);
     memset(L, 0, sizeof *L);
@@ -146,6 +149,11 @@ static uint64_t eh_mix(const void *p, size_t n, uint64_t h) {   // 8 bytes a ste
     return h;
 }
 uint64_t vka_shlib_entry_hash(const vka_shlib *L, const dmsh_vk_entry *e) {
+    _Atomic uint64_t *cached = L->hash ? &L->hash[e - L->ent] : NULL;
+    if (cached) {
+        uint64_t h = atomic_load_explicit(cached, memory_order_relaxed);
+        if (h) return h;
+    }
     dmsh_vk_entry z = *e; z.mod = 0; z.bind = 0; z.c1_off = 0; z.c1_off_hi = 0;
     uint64_t h = eh_mix("DMVKPC1", 8, 1469598103934665603ull);
     h = eh_mix(&z, sizeof z, h);
@@ -157,7 +165,9 @@ uint64_t vka_shlib_entry_hash(const vka_shlib *L, const dmsh_vk_entry *e) {
         h = eh_mix(&m, sizeof m, h); h = eh_mix(src, m.stored, h);
     }
     h ^= h >> 32;
-    return h ? h : 1;
+    if (!h) h = 1;
+    if (cached) atomic_store_explicit(cached, h, memory_order_relaxed);
+    return h;
 }
 const dmsh_vk_module *vka_shlib_module(const vka_shlib *L, const dmsh_vk_entry *e, int variant) {
     for (unsigned i = 0; i < e->mod_count; i++) if (L->mod[e->mod + i].variant == variant) return &L->mod[e->mod + i];
