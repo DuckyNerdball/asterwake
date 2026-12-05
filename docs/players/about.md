@@ -25,10 +25,9 @@ nx2android; a few shader translator fixes are adapted from nx2android (MIT), cre
 
 ## The only official place
 
-**[git.eden-emu.dev/moceure/BananaNative](https://git.eden-emu.dev/moceure/BananaNative) is the official place for Banana Native** (the GitHub repository is not available at the moment). The
-project has no Discord server, subreddit, Telegram group, X / social media account or website, and nobody speaks for it
-anywhere else. Download the APK only from [Releases](https://git.eden-emu.dev/moceure/BananaNative/releases): a copy from
-anywhere else may be modified or malicious. Nobody connected to the project will ask you for money, keys, game files or
-account details. To reach the developer, use [issues](https://git.eden-emu.dev/moceure/BananaNative/issues).
+**[github.com/Link-248/asterwake](https://github.com/Link-248/asterwake) is the official place for Asterwake.** Download the APK
+only from its [Releases](https://github.com/Link-248/asterwake/releases): a copy from anywhere else may be modified or
+malicious. Nobody connected to the project will ask you for money, keys, game files or account details. To report a
+problem, use [issues](https://github.com/Link-248/asterwake/issues).
 
 Licence and credits: [README](../../README.md#licence-and-credits).

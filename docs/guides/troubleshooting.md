@@ -32,15 +32,15 @@ Each game start writes a log. To send it:
 
 ## Opening an issue
 
-Open an [issue](https://git.eden-emu.dev/moceure/BananaNative/issues/new/choose) with the form. It asks for:
+Open an [issue](https://github.com/Link-248/asterwake/issues/new/choose) with the form. It asks for:
 
 - what happened, and what you did just before;
 - the phone, its chip and RAM, and the Android version;
 - the GPU driver (Settings › **GPU driver**) and its version if it is a custom one;
-- the game's title ID and version, and the Banana Native release;
+- the game's title ID and version, and the Asterwake release;
 - the Readiness check result (**Copy report**);
 - the log (**Share log**).
 
 Screenshots or a short video help for a wrong picture. Questions and "it runs on my phone" reports go to
-[issues](https://git.eden-emu.dev/moceure/BananaNative/issues). Please don't attach, offer or link game files, keys
+[issues](https://github.com/Link-248/asterwake/issues). Please don't attach, offer or link game files, keys
 or firmware.

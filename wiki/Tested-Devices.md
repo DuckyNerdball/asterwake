@@ -1,10 +1,10 @@
 # Tested devices
 
-Banana Native is developed on one phone and reported on by players with many others. This page says which phones the project itself tests on, and which devices players have reported so far. For each report in detail, see [Device reports](Device-Reports).
+Asterwake is developed on one device. This page says which device the project itself tests on, and which devices players reported on the app it is forked from, before the fork. For each report in detail, see [Device reports](Device-Reports).
 
 ## What the project tests on
 
-- The maintainers' test phone is a Snapdragon 8 Elite Gen 5 (Adreno 840) with 16 GB of RAM. The performance numbers in the guides are from it.
+- The project's test device is an AYN Thor (Adreno 740) with 16 GB of RAM. Guide numbers from a Snapdragon 8 Elite Gen 5 (Adreno 840) were measured before the fork.
 - It is tested with the phone's own Qualcomm (system) driver and with the latest Turnip. Other drivers may not work ([GPU drivers](GPU-Drivers)).
 - The guide asks for Android 13 or newer, a 64-bit phone with a Snapdragon (Adreno) GPU, and at least 12 GB of RAM (16 GB for Mario Kart World). See [Installation](Installation).
 - Frame rates for other phones are "not measured yet" unless a player reported them.

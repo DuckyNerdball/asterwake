@@ -70,12 +70,12 @@ When a game stops the way a row below says, the notice "The game stopped unexpec
 
 ## Opening an issue
 
-Open an [issue](https://git.eden-emu.dev/moceure/BananaNative/issues/new/choose) with the form. It asks for:
+Open an [issue](https://github.com/Link-248/asterwake/issues/new/choose) with the form. It asks for:
 
 - what happened, and what you did just before;
 - the phone, its chip and RAM, and the Android version;
 - the GPU driver (Settings > **GPU driver**) and its version if it is custom;
-- the game's title ID and version, and the Banana Native release;
+- the game's title ID and version, and the Asterwake release;
 - the Readiness check result (**Copy report**);
 - the log (**Share log**).
 

@@ -4,9 +4,9 @@ Short answers, with links to the page that has the detail.
 
 **What is Asterwake?** An Android app that runs Switch 2 games from your own dumps. Like Wine, it emulates no hardware: the game's code runs on the phone's CPU and the system services and graphics are supplied by the app. It is a fork of Banana Native, an Android port of nxnative by seedds.
 
-**Does it include games, keys or firmware?** No. It contains no Nintendo code, firmware or keys and decrypts nothing. It reads only a dump folder (or a `.nup` file of one) from your own console. This project does not explain how to get games; please don't ask.
+**Does it include games, keys or firmware?** No. It contains no Nintendo code, firmware or keys. It reads a dump folder or a game file (NUP, NSP, XCI, NSZ or XCZ) made from your own console. A dump folder or `.nup` file needs no keys; an encrypted file opens only with your own console's `prod.keys` or `title.keys`, imported once. This project does not explain how to get games; please don't ask.
 
-**Which phones work?** Android 13+, 64-bit, Snapdragon (Adreno) GPU, 12 GB RAM or more (16 GB for Mario Kart World). Tested on a Snapdragon 8 Elite Gen 5 only by the author; other reports are in [Tested devices](Tested-Devices). See [Installation](Installation).
+**Which phones work?** Android 13+, 64-bit, Snapdragon (Adreno) GPU, 12 GB RAM or more (16 GB for Mario Kart World). Tested on an AYN Thor (Adreno 740) with 16 GB by the author; other reports are in [Tested devices](Tested-Devices). See [Installation](Installation).
 
 **Which games work?** See [Games](Games). Donkey Kong Bananza (`040074A01BF12000`), Fire Emblem Fortune's Weave (`04007EF01F8AE000`), Mario Kart World (`0400C3F00006E000`) and Pokémon Pokopia (`0400A3A01EE4C000`) are supported; several others are experimental.
 
@@ -24,7 +24,7 @@ Short answers, with links to the page that has the detail.
 
 **Where are my saves, and are they safe when I uninstall?** [Saves and storage](Saves-and-Storage). Back up first.
 
-**Where do I download the app?** Only from the [official releases](https://git.eden-emu.dev/moceure/BananaNative/releases). The project has no Discord, subreddit or social media, and nobody will ask for money, keys or game files.
+**Where do I download the app?** Only from the [official releases](https://github.com/Link-248/asterwake/releases). Nobody connected to the project will ask for money, keys or game files.
 
 **Is there a Linux version?** An experimental aarch64 Linux host is in the repository's `linux/` folder (community change #335 by titooo7, tested by the author on an AYN Odin 2 Pro). It is not part of the APK and not run by the maintainers.
 

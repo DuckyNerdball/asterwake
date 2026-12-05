@@ -4,7 +4,7 @@ How the app updates itself, what happens to your game's shaders afterwards, and 
 
 ## Updating the app
 
-Since v0.1.4 the app offers a newer release at start (**Update** or **Later**), downloads it from the project's [releases](https://git.eden-emu.dev/moceure/BananaNative/releases) and installs it after you confirm. Settings > **Updates** > **Check for updates** checks at any time. Updates download from the official site only.
+Since v0.1.4 the app offers a newer release at start (**Update** or **Later**), downloads it from the project's [releases](https://github.com/Link-248/asterwake/releases) and installs it after you confirm. Settings > **Updates** > **Check for updates** checks at any time. Updates download from the official site only.
 
 An update keeps the app's storage, so your saves, packs and copied games stay.
 
