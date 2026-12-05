@@ -854,6 +854,15 @@ public final class MainActivity extends Activity {
                 }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
         lay.value(Tx.arr(R.array.arr_home_layout)[HomeLayout.mode(this)]);
         look.addView(lay.view);
+        Ui.Setting shape = new Ui.Setting(this, "\uD83C\uDCCF", Tx.s(R.string.settings_card_style), null).chevron(this);
+        shape.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_card_style))
+                .setSingleChoiceItems(Tx.arr(R.array.arr_card_style), HomeLayout.style(this), (d, w) -> {
+                    d.dismiss();
+                    Prefs.cardStyle(this, w);
+                    shape.value(Tx.arr(R.array.arr_card_style)[w]);   // Home is built again when Settings closes
+                }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
+        shape.value(Tx.arr(R.array.arr_card_style)[HomeLayout.style(this)]);
+        look.addView(shape.view);
         look.addView(new Ui.Setting(this, "🔊", Tx.s(R.string.settings_ui_sounds), null).toggle(this, Prefs.uiSounds(this), (b, on) -> { Prefs.uiSounds(this, on); if (on) UiSound.select(this); })
                 .value(Tx.s(R.string.settings_a_tick_when_the_focus)).view);
         Ui.Setting snd = new Ui.Setting(this, "🎵", Tx.s(R.string.settings_my_sound), null).chevron(this);
@@ -1500,7 +1509,7 @@ public final class MainActivity extends Activity {
             }
     }
 
-    /** Home's row: a sideways scroll over a line of tiles, in gameBox; returns the line. The tiles are squares as high as the row leaves room for (the selected one grows) */
+    /** Home's row: a sideways scroll over a line of tiles, in gameBox; returns the line. The tiles are as high as the row leaves room for, in the Card style's shape (the selected one grows) */
     private LinearLayout tileRow() {
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
@@ -1541,15 +1550,17 @@ public final class MainActivity extends Activity {
             };
             hs.setOnScrollChangeListener((v, x, y, ox, oy) -> { hs.removeCallbacks(snap[0]); hs.postDelayed(snap[0], 140); });
         } else gameBox.addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        final int style = HomeLayout.style(this);
         hs.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int h = b - t, side = tall ? tallSide : Math.min(dp(180), Math.round(h * 0.68f));   // room above and below for the selected tile's growth
+            int[] wh = HomeLayout.size(style, side);   // the card's shape (Card style): square, portrait or wide
             for (int k = 0; k < row.getChildCount(); k++) {
                 View c = row.getChildAt(k);
                 if (!(c.getTag() instanceof TileInfo)) continue;
                 ViewGroup.LayoutParams p = c.getLayoutParams();
-                if (p.width != side || p.height != side) { p.width = side; p.height = side; c.setLayoutParams(p); }
+                if (p.width != wh[0] || p.height != wh[1]) { p.width = wh[0]; p.height = wh[1]; c.setLayoutParams(p); }
             }
-            int pad = Math.max(dp(14), (r - l - side) / 2);   // room at both ends so the first and the last tile can stand in the middle
+            int pad = Math.max(dp(14), (r - l - wh[0]) / 2);   // room at both ends so the first and the last tile can stand in the middle
             if (row.getPaddingLeft() != pad || row.getPaddingRight() != pad) row.setPadding(pad, 0, pad, 0);
         });
         return row;
@@ -1581,7 +1592,8 @@ public final class MainActivity extends Activity {
 
     private void addTile(ViewGroup row, View v) {
         if (layoutNow != HomeLayout.ROW) { HomeLayout.add(this, row, layoutNow, (FrameLayout) v); return; }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(150), dp(150));
+        int[] wh = HomeLayout.size(HomeLayout.style(this), dp(150));   // until the row's first layout sizes it
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(wh[0], wh[1]);
         if (row.getChildCount() > 0) lp.setMarginStart(dp(16));
         row.addView(v, lp);
     }

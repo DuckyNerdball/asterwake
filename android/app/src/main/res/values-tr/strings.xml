@@ -1419,6 +1419,12 @@
         <item>İsimli ızgara</item>
         <item>Liste</item>
     </string-array>
+    <string name="settings_card_style">Kart stili</string>
+    <string-array name="arr_card_style">
+        <item>Kare</item>
+        <item>Dikey</item>
+        <item>Geniş</item>
+    </string-array>
     <string name="home_move_game">Taşı</string>
     <string name="home_rename_game">Oyunu yeniden adlandır</string>
     <string name="home_reset_name">Adı sıfırla</string>

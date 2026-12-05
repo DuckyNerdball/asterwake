@@ -244,7 +244,7 @@ final class Ui {
         Context c = t.getContext();
         if (b == null) { t.setTextColor(col(c, R.color.bn_on_banana)); t.setBackground(round(col(c, R.color.bn_banana), dp(c, 22), 0, 0)); return; }
         if (b.hasAlpha()) b = visibleBox(b);   // a picture with a clear margin (rounded corners, an inset) is cut to what it shows, so it fills the tile
-        android.graphics.drawable.Drawable d = new android.graphics.drawable.BitmapDrawable(c.getResources(), b);
+        android.graphics.drawable.Drawable d = new CoverDrawable(c.getResources(), b);   // cropped to the card's shape (Card style), never stretched
         if (b.hasAlpha()) d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(iconBase(b)), d});   // a picture with clear parts sits on its own colour, not on the page
         t.setBackground(d);
         t.setTextColor(android.graphics.Color.TRANSPARENT);   // only hidden, so the letter is still there if the tile is reused for another game
@@ -252,6 +252,21 @@ final class Ui {
             @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(c, 22)); }
         });
         t.setClipToOutline(true);
+    }
+
+    /** A picture that fills its bounds without stretching: scaled to cover them, centred, the overflow cut (a square icon on a portrait or wide card) */
+    static final class CoverDrawable extends android.graphics.drawable.BitmapDrawable {
+        private final android.graphics.Rect src = new android.graphics.Rect();
+        CoverDrawable(android.content.res.Resources r, android.graphics.Bitmap b) { super(r, b); }
+        @Override public void draw(android.graphics.Canvas cv) {
+            android.graphics.Bitmap b = getBitmap();
+            android.graphics.Rect r = getBounds();
+            if (b == null || r.isEmpty()) return;
+            float s = Math.max(r.width() / (float) b.getWidth(), r.height() / (float) b.getHeight());
+            int w = Math.min(b.getWidth(), Math.round(r.width() / s)), h = Math.min(b.getHeight(), Math.round(r.height() / s));
+            src.set((b.getWidth() - w) / 2, (b.getHeight() - h) / 2, (b.getWidth() + w) / 2, (b.getHeight() + h) / 2);
+            cv.drawBitmap(b, src, r, getPaint());
+        }
     }
 
     // ---- Containers ----

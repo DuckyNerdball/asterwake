@@ -17,6 +17,7 @@ How to start a game, stop it, start it from a launcher or frontend, and where it
 - **Rename game** gives the game your own name on Home and on its page (up to 60 characters). **Reset name** (in the same menu once you renamed it) brings back the game's own name. The name stays when you add the same game again.
 - **Remove game…** takes the game off your list and deletes what the app made for it inside its own storage (the pack and shaders, Prepare's work files, logs, a copy made with Copy into the app, your cover). It first lists every folder with its size and asks. It never deletes your dump folder or a `.nup`, and never a save.
 - **Home layout**: Settings > Appearance > **Home layout** picks a row of tiles (the default), a **grid with the game's name under each tile**, or a **list**.
+- **Card style**: Settings > Appearance > **Card style** picks the shape of the game cards in every layout: **Square** (the default), **Portrait** (3:4, a box's shape) or **Wide** (16:9). The picture fills the card and is cropped to its shape, never stretched.
 - With no game added, Home shows "Add a game to start" and the round **+** button stays at the bottom right.
 - **App language**: Settings > Appearance > Language (the app's own text; the game's language is set per game).
 - **Settings** (the gear at the top of Home) holds the defaults for every game: overlay, on-screen controls, resolution, frame rate cap, frame generation, button mapping and more.

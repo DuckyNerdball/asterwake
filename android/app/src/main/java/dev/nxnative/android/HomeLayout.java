@@ -25,6 +25,17 @@ final class HomeLayout {
 
     static int mode(Context c) { return Math.max(ROW, Math.min(LIST, Prefs.homeLayout(c))); }
 
+    /** The shape of a game's card (Settings › Appearance › Card style, {@link Prefs#cardStyle}), in all three layouts: square, portrait 3:4 (a box's shape) or wide 16:9.
+     *  The picture fills the card without stretching (Ui.tileIcon crops it to the card's shape) */
+    static final int SQUARE = 0, PORTRAIT = 1, WIDE = 2;
+
+    static int style(Context c) { return Math.max(SQUARE, Math.min(WIDE, Prefs.cardStyle(c))); }
+
+    /** A card's width and height for a square card of side s: portrait keeps the height and narrows, wide is a 16:9 card three quarters as high */
+    static int[] size(int style, int s) {
+        return style == PORTRAIT ? new int[]{Math.round(s * 0.75f), s} : style == WIDE ? new int[]{Math.round(s * 4f / 3f), Math.round(s * 0.75f)} : new int[]{s, s};
+    }
+
     /** One game in the grid or the list: takes every touch itself and passes a tap or a long press to its tile (a tile with something to do does it) */
     static final class Item extends LinearLayout {
         Item(Context c) { super(c); }
@@ -49,21 +60,23 @@ final class HomeLayout {
             g.setClipChildren(false);
             g.setPadding(Ui.dp(a, 8), Ui.dp(a, 4), Ui.dp(a, 8), bottom);
             sv.addView(g, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
+            final int style = style(a), aim = Ui.dp(a, style == WIDE ? 220 : style == PORTRAIT ? 120 : 150), most = Ui.dp(a, style == WIDE ? 280 : style == PORTRAIT ? 160 : 190);
             sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 int avail = (r - l) - g.getPaddingLeft() - g.getPaddingRight();
-                int cols = Math.max(2, (avail + gap) / (Ui.dp(a, 150) + gap));   // tiles about 150 dp: two across upright, more on a wide window
-                int side = Math.min(Ui.dp(a, 190), (avail - gap * cols) / cols);
+                int cols = Math.max(2, (avail + gap) / (aim + gap));   // cards about 150 dp wide (120 portrait, 220 wide): two across upright, more on a wide window
+                int side = Math.min(most, (avail - gap * cols) / cols);
+                int high = style == PORTRAIT ? Math.round(side * 4f / 3f) : style == WIDE ? Math.round(side * 9f / 16f) : side;
                 if (g.getColumnCount() != cols) g.setColumnCount(cols);
                 for (int k = 0; k < g.getChildCount(); k++) {
                     View it = g.getChildAt(k);
                     GridLayout.LayoutParams p = (GridLayout.LayoutParams) it.getLayoutParams();
                     View tile = ((ViewGroup) it).getChildAt(0);
                     ViewGroup.LayoutParams tp = tile.getLayoutParams();
-                    if (p.width != side || tp.height != side) {
+                    if (p.width != side || tp.height != high) {
                         p.width = side;
                         p.setMargins(gap / 2, gap / 2, gap / 2, gap / 2);
                         it.setLayoutParams(p);
-                        tp.height = side;
+                        tp.height = high;
                         tile.setLayoutParams(tp);
                     }
                 }
@@ -108,7 +121,9 @@ final class HomeLayout {
         tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         if (list) {
             compact(a, ti);
-            it.addView(tile, new LinearLayout.LayoutParams(Ui.dp(a, 56), Ui.dp(a, 56)));
+            int[] cover = size(style(a), Ui.dp(a, 56));   // the row's cover in the card's shape: 56 dp square, 42 x 56 portrait, 75 x 42 wide
+            ((TextView) tile.getChildAt(0)).setTextSize(24);   // a game with no picture: its letter fits the narrowest cover (42 dp)
+            it.addView(tile, new LinearLayout.LayoutParams(cover[0], cover[1]));
         } else it.addView(tile, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 140)));
         LinearLayout words = new LinearLayout(a);
         words.setOrientation(LinearLayout.VERTICAL);
@@ -137,7 +152,7 @@ final class HomeLayout {
         ((LinearLayout.LayoutParams) it.getLayoutParams()).topMargin = box.getChildCount() > 1 ? Ui.dp(a, 8) : 0;
     }
 
-    /** A 56 dp cover has no room for the veil's words or the bar: the ring and the small corner ring only; the state is in the row's second line */
+    /** A list cover (56 dp high at most) has no room for the veil's words or the bar: the ring and the small corner ring only; the state is in the row's second line */
     private static void compact(MainActivity a, MainActivity.TileInfo ti) {
         if (ti.ot.getParent() == ti.ov) ((ViewGroup) ti.ov).removeView(ti.ot);
         if (ti.pb.getParent() == ti.ov) ((ViewGroup) ti.ov).removeView(ti.pb);

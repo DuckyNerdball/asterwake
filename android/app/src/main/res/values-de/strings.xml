@@ -1419,6 +1419,12 @@
         <item>Raster mit Namen</item>
         <item>Liste</item>
     </string-array>
+    <string name="settings_card_style">Kartenform</string>
+    <string-array name="arr_card_style">
+        <item>Quadratisch</item>
+        <item>Hochformat</item>
+        <item>Breit</item>
+    </string-array>
     <string name="home_move_game">Verschieben</string>
     <string name="home_rename_game">Spiel umbenennen</string>
     <string name="home_reset_name">Name zurücksetzen</string>

@@ -1427,6 +1427,12 @@
         <item>Cuadrícula con nombres</item>
         <item>Lista</item>
     </string-array>
+    <string name="settings_card_style">Estilo de tarjeta</string>
+    <string-array name="arr_card_style">
+        <item>Cuadrada</item>
+        <item>Vertical</item>
+        <item>Ancha</item>
+    </string-array>
     <string name="home_move_game">Mover</string>
     <string name="home_rename_game">Renombrar juego</string>
     <string name="home_reset_name">Restablecer nombre</string>

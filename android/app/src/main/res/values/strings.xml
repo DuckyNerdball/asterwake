@@ -1502,6 +1502,12 @@
         <item>Grid with names</item>
         <item>List</item>
     </string-array>
+    <string name="settings_card_style">Card style</string>
+    <string-array name="arr_card_style">
+        <item>Square</item>
+        <item>Portrait</item>
+        <item>Wide</item>
+    </string-array>
     <string name="home_move_game">Move</string>
     <string name="home_rename_game">Rename game</string>
     <string name="home_reset_name">Reset name</string>

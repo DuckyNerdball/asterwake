@@ -64,6 +64,9 @@ final class Prefs {
     /** Home's layout (HomeLayout): 0 the sideways row of tiles (default), 1 a grid with the names, 2 a list */
     static int homeLayout(Context c) { return of(c).getInt("home_layout", 0); }
     static void homeLayout(Context c, int v) { of(c).edit().putInt("home_layout", v).commit(); }
+    /** Settings › Appearance › Card style: the shape of Home's game cards in every layout (HomeLayout.SQUARE, PORTRAIT, WIDE) */
+    static int cardStyle(Context c) { return of(c).getInt("card_style", 0); }
+    static void cardStyle(Context c, int v) { of(c).edit().putInt("card_style", v).commit(); }
 
     /** The bananas popped on the launcher's background (BananaBackgroundView), all time; shown in Settings › About */
     static long bananasPopped(Context c) { return of(c).getLong("bananas_popped", 0); }

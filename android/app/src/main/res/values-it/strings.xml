@@ -1427,6 +1427,12 @@
         <item>Griglia con nomi</item>
         <item>Elenco</item>
     </string-array>
+    <string name="settings_card_style">Stile delle schede</string>
+    <string-array name="arr_card_style">
+        <item>Quadrate</item>
+        <item>Verticali</item>
+        <item>Larghe</item>
+    </string-array>
     <string name="home_move_game">Sposta</string>
     <string name="home_rename_game">Rinomina gioco</string>
     <string name="home_reset_name">Ripristina nome</string>
