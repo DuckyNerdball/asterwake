@@ -60,7 +60,6 @@ dm/host/hle_os.c	clang-analyzer-unix.Malloc	1
 dm/host/hle_render.c	clang-analyzer-core.CallAndMessage	1
 dm/host/hle_sdk16.c	bugprone-not-null-terminated-result	4
 dm/host/hle_thread.c	bugprone-sizeof-expression	1
-dm/host/loader.c	clang-analyzer-unix.StdCLibraryFunctions	1
 dm/host/main.c	clang-analyzer-unix.Malloc	1
 dm/host/pad_join.h	bugprone-signed-char-misuse	2
 dm/host/save_sync.c	clang-analyzer-unix.StdCLibraryFunctions	1
