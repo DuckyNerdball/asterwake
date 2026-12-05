@@ -51,7 +51,10 @@ final class GpuDriver {
             this.dir = dir;
             name = m.optString("name", dir.getName()); version = m.optString("driverVersion", ""); vendor = m.optString("vendor", ""); library = m.optString("libraryName", "");
         }
-        String label() { return name + (version.isEmpty() ? "" : " (" + version + ")"); }
+        String label() {
+            String bundled = ThorProfile.label(dir.getName());
+            return bundled != null ? bundled : name + (version.isEmpty() ? "" : " (" + version + ")");
+        }
     }
 
     static File root(Context c) { return new File(c.getFilesDir(), "gpu_drivers"); }

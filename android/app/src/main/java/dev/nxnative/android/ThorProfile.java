@@ -17,28 +17,55 @@ final class ThorProfile {
      *  bundled driver was Turnip v27.0.0-20261117-r3 (Mesa 01638af): Ocarina's Hyrule Field ran about 16 fps on that Mesa against 18-20 on 944ddb8
      *  (2026-11-30) */
     static final String DRIVER = "Turnip_944ddb8_aw";
-    private static boolean supportsBundledDriver(String title) {
-        return (OOT.equals(title) || KIRBY_AIR_RIDERS.equals(title)) && "AYN Thor".equals(Build.MODEL)
-                && ("QCS8550".equalsIgnoreCase(Build.SOC_MODEL) || "SM8550".equalsIgnoreCase(Build.SOC_MODEL));
+    /** The same Mesa without our patch (android/tools/thor-turnip/build.sh plain, NX_THOR_DRIVER_PLAIN): in every game's driver picker to compare against, never a default */
+    static final String PLAIN = "Turnip_944ddb8";
+    /** DRIVER without the wait for idle after each occlusion query end (build.sh oq, NX_THOR_DRIVER_OQ): a risky test pick, it hung the GPU in an Ocarina walk */
+    static final String OQ = "Turnip_944ddb8_aw_oqnowfi";
+    /** Kirby Air Riders' default (NX_THOR_DRIVER_R3): Turnip v27.0.0-20261117-r3 (Mesa 01638af, the bundled driver until 0.3.51-aw186). Its menus' one-time lighting
+     *  bake comes out faded on the Mesa 944ddb8 builds and right on this one (2026-12-05); no host or profile cause found, the host's pool fixes check no driver */
+    static final String R3 = "Mesa_Turnip_v27.0.0-20261117-r3";
+    /** The bundled driver a game starts on when nothing is picked: R3 for Kirby when the APK has it, DRIVER otherwise */
+    static String driverFor(String title) { return KIRBY_AIR_RIDERS.equals(title) && BuildConfig.NX_THOR_DRIVER_R3 ? R3 : DRIVER; }
+    private static String assetOf(String name) { return R3.equals(name) ? "thor/turnip-r3.zip" : "thor/turnip.zip"; }
+    /** What the driver picker shows for the builds bundled beside DRIVER, null for any other folder (DRIVER keeps its own name). Their folders stay the IDs a game's pick stores */
+    static String label(String folder) {
+        return PLAIN.equals(folder) ? Tx.s(R.string.thor_driver_stock) : OQ.equals(folder) ? Tx.s(R.string.thor_driver_oq) : null;
     }
-    private static boolean present(Context c) {
-        File driver = new File(GpuDriver.root(c), DRIVER);
+    private static boolean onThor() {
+        return "AYN Thor".equals(Build.MODEL) && ("QCS8550".equalsIgnoreCase(Build.SOC_MODEL) || "SM8550".equalsIgnoreCase(Build.SOC_MODEL));
+    }
+    private static boolean supportsBundledDriver(String title) {
+        return (OOT.equals(title) || KIRBY_AIR_RIDERS.equals(title)) && onThor();
+    }
+    private static boolean present(Context c, String name) {
+        File driver = new File(GpuDriver.root(c), name);
         return new File(driver, "meta.json").isFile() && new File(driver, "libvulkan_freedreno.so").isFile();
     }
     static boolean needsDriver(Context c, String title) {
         return BuildConfig.NX_THOR_DRIVER && supportsBundledDriver(title) && GpuDriver.choice(c, title) == null
-                && !Prefs.of(c).contains("gpu_driver") && !present(c);
+                && !Prefs.of(c).contains("gpu_driver") && !present(c, driverFor(title));
     }
     static boolean bundledSelected(Context c, String title) {
-        return supportsBundledDriver(title) && !Prefs.of(c).contains("gpu_driver") && present(c);
+        return supportsBundledDriver(title) && !Prefs.of(c).contains("gpu_driver") && present(c, driverFor(title));
     }
     // The importer and game run in separate processes and may first request the same archive concurrently.
     static synchronized void ensureDriver(Context c, String title) throws IOException {
-        if (!needsDriver(c, title)) return;
+        if (needsDriver(c, title)) installOnce(c, driverFor(title), assetOf(driverFor(title)));
+    }
+    /** The bundled builds on the Thor, so every game's driver picker lists them (Ocarina picks DRIVER by default, Kirby R3); a removed one comes back at
+     *  the next start, as the bundled companions do. Reads files: off the UI thread */
+    static synchronized void ensureBundled(Context c) throws IOException {
+        if (!onThor()) return;
+        if (BuildConfig.NX_THOR_DRIVER) installOnce(c, DRIVER, "thor/turnip.zip");
+        if (BuildConfig.NX_THOR_DRIVER_PLAIN) installOnce(c, PLAIN, "thor/turnip-plain.zip");
+        if (BuildConfig.NX_THOR_DRIVER_OQ) installOnce(c, OQ, "thor/turnip-oq.zip");
+        if (BuildConfig.NX_THOR_DRIVER_R3) installOnce(c, R3, assetOf(R3));
+    }
+    private static void installOnce(Context c, String name, String asset) throws IOException {
         try (RandomAccessFile lock = new RandomAccessFile(new File(c.getFilesDir(), "thor-driver-install.lock"), "rw");
              FileLock held = lock.getChannel().lock()) {
-            if (needsDriver(c, title)) try (InputStream in = c.getAssets().open("thor/turnip.zip")) {
-                GpuDriver.install(c, in, DRIVER);
+            if (!present(c, name)) try (InputStream in = c.getAssets().open(asset)) {
+                GpuDriver.install(c, in, name);
             }
         }
     }
