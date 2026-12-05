@@ -162,6 +162,8 @@ public final class ThorLowerScreen extends Activity {
     void companionUnavailable() {
         companion = null;
         if (game == null) return;
+        // With Quiet lower screen off the cover was only there for the companion (GameActivity.onStart): the lower screen goes back to the player
+        if (!Prefs.of(this).getBoolean(Prefs.gameKey("quiet_lower_screen", game.titleId()), true)) { release(game); return; }
         showMode(Prefs.lowerScreen(this));
         startWorker();
     }

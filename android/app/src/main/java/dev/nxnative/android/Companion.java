@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
 import java.io.File;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 
 /** One session per running game. Runtime calls, including package discovery and guest reads,
@@ -13,30 +14,49 @@ final class Companion {
     private static Companion session;
     private final HandlerThread thread = new HandlerThread("companion");
     private final Handler worker;
-    private final String path, data, build;
+    private final String path, data;
+    private volatile String build;   // main's build ID: the pack's 32 hex digits, then the module's whole one (fullBuild) before the first open
     private final long title;
     private int width, height, state;
     private boolean visible;
     private long deadline;
     private volatile boolean failed;
 
-    private Companion(Context c, File dir, String id, String build) {
+    private Companion(Context c, File dir, String id, String build, File game, Pack pack) {
         this.path = dir.getPath();
         this.data = new File(c.getNoBackupFilesDir(), "companion-data/" + id).getPath();
         this.title = Long.parseUnsignedLong(id, 16);
         this.build = build;
         thread.start();
         worker = new Handler(thread.getLooper());
+        worker.post(() -> this.build = fullBuild(game, pack, build));
         arm();
     }
 
-    static void start(GameActivity owner, String id, Pack pack) {
-        if (session != null || ThorLowerScreen.presentationDisplay(owner) == null
-                || !Prefs.of(owner).getBoolean(Prefs.gameKey("quiet_lower_screen", id), true)) return;
-        File dir = CompanionFile.active(owner, id);
-        if (dir != null && Prefs.companionMode(owner, id) == Prefs.LOWER_COMPANION)
-            session = new Companion(owner, dir, id, BuildCheck.builds(pack).getOrDefault("main", ""));
+    /** main's whole build ID (64 hex digits) from the game's own module header: the pack keeps its first 16 bytes, and a package names its load plan and checks the build by the
+     *  whole ID (Z-A 2.0.2's 20-byte ID lost its last 4 bytes: its package found no load plan and its module refused the build). The pack's when the module cannot be read */
+    private static String fullBuild(File game, Pack pack, String part) {
+        try {
+            BuildCheck.Mod m = BuildCheck.mod(game, pack.gameVersion(game), "main");
+            if (m.error == null && m.exists()) {
+                String full = BuildCheck.nsoBuildId(m.head(0x60), m.label);
+                if (full.startsWith(part)) return full;
+                android.util.Log.w("companion", "the game's main (" + full + ") is not the pack's (" + part + "): its build ID is passed as the pack has it");
+            }
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.w("companion", "main's whole build ID not read (" + e.getMessage() + "): its first 16 bytes are passed");
+        }
+        return part;
     }
+
+    static void start(GameActivity owner, String id, Pack pack, File game) {
+        if (session != null || !wanted(owner, id)) return;
+        if (ThorLowerScreen.presentationDisplay(owner) == null) { android.util.Log.i("companion", "not started: no lower screen to show it on"); return; }
+        session = new Companion(owner, CompanionFile.active(owner, id), id, BuildCheck.builds(pack).getOrDefault("main", ""), game, pack);
+    }
+
+    /** A companion installed for the game with its lower-screen mode chosen: it starts, and the lower screen's cover (its page is in it) shows even with Quiet lower screen off */
+    static boolean wanted(android.content.Context c, String id) { return CompanionFile.active(c, id) != null && Prefs.companionMode(c, id) == Prefs.LOWER_COMPANION; }
 
     static void finish() {
         Companion s = session;

@@ -969,6 +969,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String id = getIntent().getStringExtra("title_id"), name = getIntent().getStringExtra("name");
         bootName = name != null && !name.isEmpty() ? name : String.valueOf(id);
         File game = new File(getIntent().getStringExtra("game")), packDir = new File(getIntent().getStringExtra("pack"));
+        OrigFill.startIfNeeded(this, id, game, packDir);   // a companion needs main's original code at the rewriter's runs: older packs lack the file
         File files = getExternalFilesDir(null);
         try {
             Pack pack = Pack.read(packDir);
@@ -1108,7 +1109,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // Read once the game has run a while (the host finds the game's limiter after it starts); the in-game panel updates it too
             ui.postDelayed(this::noteOwnRate, 30000);
             hostRunning = true;
-            Companion.start(this, id, pack);
+            Companion.start(this, id, pack, game);
             runIntent = new Intent(getIntent());
             if ("java".equals(testCrash)) { Native.note("[RED] DM_TEST_CRASH=java: an exception on the main thread in 10 s"); ExitWatch.testCrash(ui); }   // =native: nxlaunch.c
             if (readinessLine != null) Native.note(readinessLine + (triedAnyway ? "; the player chose Try anyway" : ""));   // the readiness check (readinessHold)
@@ -1307,8 +1308,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * for a frontend's game, whose end shows no Home to do it. Twice (end(), then its onDestroy) is harmless
      */
     private void endProcess() {
-        Companion.finish();
         ThorLowerScreen.release(this);   // (an end through onDestroy: the cover goes first, as at end())
+        Companion.finish();
         ExitWatch.stopped();   // once per process: the player's end, not one to tell as unexpected
         GameReturn.homeInRecents(this, true);
         // On its own handler: onDestroy clears ui's callbacks. The delay lets Android take the finish first, as end() always did; the kill then waits up to END_COVER_MS
@@ -1324,9 +1325,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }, 300);
     }
 
-    private static final long END_SAVE_MS = 3000;
     private static final long END_COVER_MS = 2000;
 
+    private static final long END_SAVE_MS = 3000;
     /**
      * The host's background step before the kill, off screen: graphics drained and the pipeline cache saved (vka_pso_save(1)). onStop may not come before the kill, and a
      * cache over 32 MiB is not saved on a schedule in play (DM_VK_PCACHE_SAVE_BIG_S: a 376 MB save stalled 4 frames), so without it Stop kept none of the pipelines made in
@@ -1601,7 +1602,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private boolean paused, stopped;
     private TextView pausedView;
 
-    private String titleId() { return String.valueOf(getIntent().getStringExtra("title_id")); }
+    String titleId() { return String.valueOf(getIntent().getStringExtra("title_id")); }
 
     /**
      * Once per install: how the in-game panel opens, now that it has no visible button (a pill at the right edge for 8 s, touches pass through it). Settings ›
@@ -1718,7 +1719,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override protected void onStart() {
         super.onStart();
         if (ThorLowerScreen.supported()
-                && Prefs.of(this).getBoolean(Prefs.gameKey("quiet_lower_screen", titleId()), true)) {
+                && (Prefs.of(this).getBoolean(Prefs.gameKey("quiet_lower_screen", titleId()), true) || Companion.wanted(this, titleId()))) {   // (the companion's page is in the cover)
             ThorLowerScreen.showFor(this);
         }
         if (!started) return;

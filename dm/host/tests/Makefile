@@ -817,6 +817,10 @@ $(B)/t_android_pkp_ui43: t_android_pkp_ui43.c ../android/pkp_ui43.c ../android/p
 $(B)/t_oodle_stream: t_oodle_stream.c ../oodle_stream.h | $(B)
 	$(CLANG) -Wall -Wextra -o $@ $<
 
+# The stop of every game thread, built for an Android arm64 device (t_stopworld.c says how to run it): NDK_CC = the NDK's clang
+.PHONY: stopworld-thor
+stopworld-thor: t_stopworld.c ../hle_thread.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(NDK_CC) --target=aarch64-linux-android33 -O1 -Wno-unused-function -I.. $(GINC) -o $(B)/t_stopworld t_stopworld.c -lm
 .PHONY: companion
 companion: $(B)/t_companion
 	$(B)/t_companion

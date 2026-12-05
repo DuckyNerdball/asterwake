@@ -386,8 +386,10 @@ std::optional<s64> ModRuntime::FindPlayerNode(const PlayerFind& spec) const {
     // own access path), then read the positions with the next ones prefetched. A position that
     // spills over a page edge, or a page without a host pointer, keeps the checked reads below.
     // Same values, same order, same bookkeeping as reading each one through Read32.
+    // AWRT: a page's host pointer is the host's copy of that page, held only until this thread asks for the next one, so each position is copied while its page is held
     const size_t candidates = player_at.size();
     player_host.resize(candidates);
+    std::vector<u64> player_xy(candidates);
     {
         VAddr cached_page = ~VAddr{0};
         const u8* cached_host = nullptr;
@@ -404,19 +406,16 @@ std::optional<s64> ModRuntime::FindPlayerNode(const PlayerFind& spec) const {
                 cached_host = memory.GetPointerSilent(page);
             }
             player_host[i] = cached_host != nullptr ? cached_host + in_page : nullptr;
+            if (player_host[i] != nullptr) {
+                std::memcpy(&player_xy[i], player_host[i], sizeof(u64));
+            }
         }
     }
-    constexpr size_t PrefetchAhead = 16;
     for (size_t i = 0; i < candidates; ++i) {
-#if defined(__GNUC__) || defined(__clang__)
-        if (i + PrefetchAhead < candidates && player_host[i + PrefetchAhead] != nullptr) {
-            __builtin_prefetch(player_host[i + PrefetchAhead]);
-        }
-#endif
         f32 x{}, y{};
-        if (const u8* const host = player_host[i]; host != nullptr) {
-            std::memcpy(&x, host, sizeof(x));
-            std::memcpy(&y, host + 4, sizeof(y));
+        if (player_host[i] != nullptr) {
+            std::memcpy(&x, &player_xy[i], sizeof(x));
+            std::memcpy(&y, reinterpret_cast<const u8*>(&player_xy[i]) + 4, sizeof(y));
         } else {
             const VAddr px = player_at[i] + static_cast<VAddr>(spec.pos_offset);
             if (!AddressIsSane(px, 8)) {
