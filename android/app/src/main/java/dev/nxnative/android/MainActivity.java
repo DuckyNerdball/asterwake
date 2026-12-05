@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
     private File pendingGame;   // a game folder (or .nup) waiting for its pack folder
     private String pendingId;
     private static boolean bundledCompanions;   // CompanionFile.installBundled started in this process
+    private static boolean bundledDrivers;   // ThorProfile.ensureBundled started in this process
     private File pendingPackPick;   // the pack folder the user just picked (remembered in Prefs once it is accepted)
 
     @Override protected void onCreate(Bundle saved) {
@@ -78,6 +79,14 @@ public final class MainActivity extends Activity {
             bundledCompanions = true;
             android.content.Context app = getApplicationContext();
             new Thread(() -> CompanionFile.installBundled(app), "companion-bundled").start();
+        }
+        if (!bundledDrivers) {   // once per process: the APK's Turnip builds on the Thor (ThorProfile.ensureBundled)
+            bundledDrivers = true;
+            android.content.Context app = getApplicationContext();
+            new Thread(() -> {
+                try { ThorProfile.ensureBundled(app); }
+                catch (IOException e) { android.util.Log.e("nxnative", "Bundled drivers: " + e); }
+            }, "thor-drivers").start();
         }
         if (saved != null && saved.getString("nsp_input") != null) pendingNsp = new File(saved.getString("nsp_input"));
         if (saved != null) settingsPage = saved.getBoolean("settings");
@@ -2306,6 +2315,7 @@ public final class MainActivity extends Activity {
         DumpLayout.Found found;   // without a pack: the version Prepare would start from, or why it cannot (DumpLayout.find)
         String key;               // its game build (Game.key: title, version, main's build ID), null when it cannot be told
         final List<Game> others = new ArrayList<>();   // Home's entries of the same title that are another dump (GameList.others): the user decides
+        Game owner;               // the listed game this update or DLC file is beside (ownerOf): it is that game's, not a game of its own
 
         Pick(File game) { this.game = game; name = game.getName(); }
     }
@@ -2328,6 +2338,7 @@ public final class MainActivity extends Activity {
                 Pick k = new Pick(g);
                 out.add(k);
                 if (Nup.wrongCase(g)) { k.error = Tx.s(R.string.err_nup_rename, g.getName()); continue; }
+                if ((k.owner = ownerOf(g)) != null) continue;
                 try { k.id = Pack.playableIdOf(g); } catch (IOException e) {   // playableIdOf: program 0, else a program n > 0 this APK runs (a Switch 2 Edition)
                     k.error = e.getMessage();
                     if (e instanceof Nsp.Refused) k.plain = ((Nsp.Refused) e).plain;
@@ -2364,6 +2375,7 @@ public final class MainActivity extends Activity {
     private void added(List<Pick> picks, boolean single) {
         if (single) {
             Pick k = picks.get(0);
+            if (k.owner != null) { attached(k.game, k.owner); return; }
             if (k.error != null) {
                 if (Nsp.CONVERT.equals(k.plain)) {
                     nspImport = NspImport.start(this, k.game);
@@ -2404,6 +2416,7 @@ public final class MainActivity extends Activity {
         }
         List<String> ok = new ArrayList<>(), unsupported = new ArrayList<>(), prepare = new ArrayList<>(), noPack = new ArrayList<>(), failed = new ArrayList<>(), twice = new ArrayList<>();
         for (Pick k : picks) {
+            if (k.owner != null) continue;   // an update or DLC beside its game: the game finds it there (Nup.companions)
             if (k.unsupported) { unsupported.add(k.game.getName() + " (" + k.id + ")"); continue; }
             if (k.error != null) { failed.add(k.plain != null ? k.game.getName() + ": " + k.plain : k.error); continue; }
             if (k.pack != null) {
@@ -2426,6 +2439,30 @@ public final class MainActivity extends Activity {
         if (!twice.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append(Tx.s(R.string.home_both_cards_kept, TextUtils.join(", ", twice)));
         Logs.i("nxnative", "Add game: " + m.toString().replace("\n\n", " | "));
         new PadFocus.Builder(this).setTitle(ok.isEmpty() && prepare.isEmpty() ? Tx.s(R.string.home_no_game_added) : Tx.s(R.string.home_games_added)).setMessage(m).setPositiveButton(android.R.string.ok, null).show();
+    }
+
+    /**
+     * The listed game whose .nup a .nup with no base package (an update or DLC, as Import makes from an update or DLC NSP) is beside (Nup.companions), null when
+     * none. Such a file stays a file of its own, as an emulator installs an update or DLC beside the game, instead of a card that would replace the game's
+     */
+    private Game ownerOf(File f) {
+        try { if (!Nup.isNup(f) || Nup.open(f).base() != null) return null; } catch (IOException | RuntimeException e) { return null; }
+        File me = f.getAbsoluteFile(), dir = me.getParentFile();
+        for (Game g : Game.load(this)) {
+            File gf = new File(g.gameDir).getAbsoluteFile();
+            if (gf.equals(me) || !gf.getParentFile().equals(dir)) continue;
+            for (Nup c : Nup.companions(gf)) if (c.file.getAbsoluteFile().equals(me)) return g;
+        }
+        return null;
+    }
+
+    /** An update or DLC file added beside its game (ownerOf): the card plays the version its pack is of; Prepare builds the newest version, reusing translated shaders */
+    private void attached(File file, Game g) {
+        Logs.i("nxnative", "Add game: update or DLC kept beside its game " + g.gameDir + ": " + file);
+        refresh();
+        new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_added_to_name, g.name)).setMessage(Tx.s(R.string.home_companion_added, file.getName()))
+                .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepare(this, new File(g.gameDir), true))
+                .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
     /**

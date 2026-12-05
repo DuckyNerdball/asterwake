@@ -1095,6 +1095,14 @@ public final class PackService extends Service {
         }
         if (!j.codeOnly() && !engine.simulated()) {
             File cache = new File(new File(getCacheDir(), "prepare"), splitScan.getName());
+            if (prepareReuse.equals("1") && (s.equals("split") || s.equals("shaders"))) {
+                try {   // a new version of a generated game: only the shaders that changed are done again
+                    String seeded = ShaderResults.seed(cache, j.titleId(), s);
+                    if (seeded != null) Log.i(TAG, "prepare: " + seeded);
+                } catch (IOException e) {
+                    Log.w(TAG, "prepare: the " + s + " cache does not start from another build's: " + e);
+                }
+            }
             if (s.equals("split")) {
                 int count = 1;
                 if (requestedSplitWorkers > 1) {
