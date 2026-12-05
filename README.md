@@ -31,12 +31,16 @@ Adreno 740) with The Legend of Zelda: Ocarina of Time and Kirby Air Riders.
   yet.
 - **Shaders while playing.** Shaders a game asks for and lacks are translated while you play, so a game can start
   before its shaders step is done.
+- **Background pipelines** (on by default). A pipeline a game needs and the cache lacks is built on background
+  threads, so a first sight gives a brief pop-in instead of a freeze; a pass into a texture the game keeps still waits.
+  Turn it off for a game to wait for every pipeline.
 - **Tuned for the Thor.** A Turnip driver built for the Thor (Mesa 944ddb8) is bundled and picked for the games that
   need it. On an Adreno 740 each tested game shows its measured settings as **Recommended** options: one tap applies
   them, and your own choices stay.
 - **The second screen.** **Lower screen** shows live stats (game and presented frame rate, frame and GPU time, a
-  60-second frame-time graph, temperatures, battery and driver), the game's cover, or nothing.
+  60-second frame-time graph, temperatures, battery and driver), the game's cover, its companion, or nothing.
 - **Frame rate.** Caps of 20 to 60 fps, and 90 or 120 on screens that have them, for games that pick their own rate.
+  A cap is a ceiling, and a game whose rate the host limits but does not pace can also run **Uncapped**.
   **Frame clock** keeps Super Mario Bros. Wonder 1.2.1 and The Hundred Line 1.2.1 at the right speed at any rate.
 
 **Your games**
@@ -53,22 +57,25 @@ Adreno 740) with The Legend of Zelda: Ocarina of Time and Kirby Air Riders.
 - **Mods** for every game: data mods (text, textures, translations) apply at the next start; code mods (`exefs/` or
   IPS patches) apply after **Build with mods**. **Cheats** import as Atmosphère `.txt` files.
 - **Miis**: create and edit them, or import another emulator's Mii database. User pictures can be cropped.
-- **Companions** (experimental): per-game second-screen packages, 28 bundled for Switch 1 titles.
+- **Companions** (experimental): per-game second-screen packages, 28 bundled for Switch 1 titles. A package with a
+  load plan patches the game to read live data, as Pokémon Legends: Z-A 2.0.2's lower screen does.
 
 ## Games
 
 ### On the Thor
 
-Asterwake 1.0.0 on the AYN Thor with the bundled Turnip. The Switch 1 results are short play tests, not full
-playthroughs.
+Results on the AYN Thor with the bundled Turnip, from Asterwake 1.0.0 to 1.0.5. The Switch 1 results are short play
+tests, not full playthroughs.
 
 | Game | Profile | Status on the Thor |
 |---|---|---|
 | The Legend of Zelda: Ocarina of Time (`0400486024DEC000`) | Bundled | Plays with full foliage; about 22–23 fps on the Castle Town walk; the goal is a steady 30 ([notes](dm/games/0400486024DEC000/README.md)) |
 | Kirby Air Riders (`040077201BE50000`) | Bundled, experimental | Boot, menus and a race at 30 fps with the correct picture; its Thor settings are now Recommended options ([notes](dm/games/040077201BE50000/README.md)) |
+| Pokémon Legends: Z-A (`0100F43008C44000`) | Switch 1, bundled | 2.0.2 holds a 30 fps cap; its lower-screen companion shows live data ([notes](dm/games/0100F43008C44000/README.md)) |
 | DRAGON BALL: Sparking! ZERO (`010035F022078000`) | Switch 1, generated | Prepares on the phone; menus at 30 fps, battles 55–60 with characters, lighting and ground drawn |
 | STAR WARS: The Force Unleashed (`0100153014544000`) | Switch 1, generated | Opening crawl and about six minutes of Kashyyyk at 60 fps |
 | Metroid Dread (`010093801237C000`) | Switch 1, generated | Early gameplay at 60 fps |
+| Metroid Prime 4: Beyond - Nintendo Switch 2 Edition (`010019A01E2F2000`) | Switch 2 Edition, generated | About 60 fps over a 17-minute session; the Facility's window and wall fixes are in 1.0.3 and 1.0.4 |
 
 Other games may start with a generated profile, untested.
 
