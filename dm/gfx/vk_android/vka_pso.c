@@ -28,6 +28,7 @@
 #include <errno.h>
 #include <time.h>
 #include <malloc.h>
+#include <dirent.h>
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 // Suspend (mtl_drain, the app going to the background): the prewarm and optimizer threads stop between pipelines until the game submits again (vka_pso_pause(0) at the next
@@ -206,8 +207,8 @@ static void pc_open_once(void) {
         if (!unlink(old)) VLOGQ(pso, "pipeline cache %s of the generation before " VKA_PCACHE_GEN " (compiled with the game's FPCR) removed", old);
         unlink(olds);
     }
-    // The prewarm list (pw_*): the pipeline keys of earlier runs on this driver, a file per driver as the cache (vka_fpenv.h vka_pwlist_name), so a run on one driver
-    // does not make another's keys ahead and a profile's seed can be made from one driver's runs. DM_VK_PREWARM_FILE overrides; with DM_VK_PCACHE, <that file>.keys
+    // The prewarm list (pw_*): the pipeline keys of earlier runs on this driver, a file per driver as the cache (vka_fpenv.h vka_pwlist_name), so a profile's seed can be
+    // made from one driver's runs; the game's lists of its other drivers are taken as starters (game_list_next). DM_VK_PREWARM_FILE overrides; with DM_VK_PCACHE, <that file>.keys
     const char *pf = getenv("DM_VK_PREWARM_FILE");
     g_pw_shared[0] = 0;
     if (pf && *pf) snprintf(g_pw_path, sizeof g_pw_path, "%s", pf);
@@ -1610,6 +1611,11 @@ static int pw_take(const uint8_t *d, size_t len, uint32_t *skipped, const char *
         n++;
         if (!ok) { (*skipped)++; continue; }
         if (r.kind == VKA_PW_CS && r.klen == VKA_PW_CS_MASKS) r.kind = VKA_PW_CS_IMAGE;   // upstream's record of a retyped compute pipeline: the same two masks, kept as ours
+        if (starter && !vka_pw_is_compute(r.kind)) {   // a starter of the other vertex input mode is never made here, and its program would read as known to the predictor (vkpr_train)
+            uint32_t vs = 0;
+            if (r.klen >= offsetof(vka_gkey, vin_static) + sizeof vs) memcpy(&vs, kb + offsetof(vka_gkey, vin_static), sizeof vs);
+            if (vs != (uint32_t)!V.vin_dyn) continue;
+        }
         uint64_t hash = vka_pw_hash(&r, kb);
         size_t offset = g_pw_len;
         r.bad = starter ? 2 : 0;   // eligible for replay; exclude from local saves until requested in gameplay
@@ -1646,6 +1652,24 @@ static int pw_pack_seed(void) {
     return added > 0 ? added : 0;
 }
 
+// The game's lists beside own (in its directory, the game's): every vk_pipelines*<suffix> file there but own, one per driver met. What a game draws is the same on
+// every driver, so a driver takes the others' lists too (pw_load: recorded keys, pred_files_load: declared programs), and a scene played on another driver is made
+// ahead instead of first met on the frame path (Zora's River on a driver new to it: 62 pipelines first met, 50 of them declared on another driver). The compiled
+// pipelines (<cache>, .pstore) stay the driver's own. The next path into out, 0 at the end (*dd opened on the first call, closed at the end)
+static int game_list_next(DIR **dd, const char *own, const char *suffix, char *out, size_t n) {
+    const char *slash = strrchr(own, '/'), *t = getenv("DM_TEMP");
+    if (!slash || !g_pw_shared[0] || !t || !*t) return 0;   // only the default names in DM_TEMP, the game's own folder (.keys name no title; HOME may be every game's)
+    int dl = (int)(slash - own); size_t sl = strlen(suffix);
+    if (!*dd) { char dir[1100]; snprintf(dir, sizeof dir, "%.*s", dl, own); if (!(*dd = opendir(dir))) return 0; }
+    for (struct dirent *de; (de = readdir(*dd)); ) {
+        size_t l = strlen(de->d_name);
+        if (strncmp(de->d_name, "vk_pipelines", 12) || l < sl || strcmp(de->d_name + l - sl, suffix)) continue;
+        if (snprintf(out, n, "%.*s/%s", dl, own, de->d_name) >= (int)n || !strcmp(out, own)) continue;
+        return 1;
+    }
+    closedir(*dd); *dd = NULL;
+    return 0;
+}
 // The run's list: this device's own (<cache>.keys, the keys of its earlier runs, in the order they were first made), then the profile's seed list for those it lacks
 // (vka_pwlist.h; DM_VK_PREWARM_SEED=0 leaves it out). On a first start the seed is the whole list: the prewarm threads make the pipelines the game's first scenes need
 // while the game plays its logos and menus, where before every one was made on the frame path at the first 3D frame (Ocarina of Time: 128 pipelines, 79 s)
@@ -1671,6 +1695,15 @@ static void pw_load(void) {
         else if (seed) g_pw_dirty = 1;   // (kept in this device's list from now on: the next save writes them)
     }
     int pack = VKA_ENV("DM_VK_PREWARM_SEED", 1) ? pw_pack_seed() : 0;
+    // The game's lists of its other drivers (game_list_next), taken as the pack starter's: made ahead, in this driver's list once a draw needs one
+    int others = 0;
+    { DIR *dd = NULL; char p[1200];
+      while (game_list_next(&dd, g_pw_path, ".keys", p, sizeof p)) {
+          size_t n = 0; const uint8_t *od = vka_cache_map(p, &n); uint32_t sk = 0; const char *ow = NULL;
+          int t = od ? pw_take(od, n, &sk, &ow, 1) : -1;
+          if (od) munmap((void *)od, n);
+          if (t > 0) others += t;
+      } }
     pw_cost_load();
     g_pw_load = malloc(g_pw_len ? g_pw_len : 1); if (g_pw_load) { memcpy(g_pw_load, g_pw_buf, g_pw_len); g_pw_load_len = g_pw_len; g_pw_load_n = g_pw_n; }
     pthread_mutex_unlock(&g_pw_mu);
@@ -1681,8 +1714,8 @@ static void pw_load(void) {
         if (r.kind == VKA_PW_GFX && vka_pw_rec_ok(&r, g_pw_load + o + sizeof r)) la_learn(r.key, g_pw_load + o + sizeof r, r.klen, pw_on);
         o += pw_size(&r);
     }
-    VLOGQ(pso, "prewarm list %s: %u pipeline keys (%d local, %d from the compiled seed, %d additional from the pack starter)",
-         g_pw_path, g_pw_load_n, own > 0 ? own : 0, seed > 0 ? seed : 0, pack);
+    VLOGQ(pso, "prewarm list %s: %u pipeline keys (%d local, %d from the compiled seed, %d additional from the pack starter, %d from the game's lists of other drivers)",
+         g_pw_path, g_pw_load_n, own > 0 ? own : 0, seed > 0 ? seed : 0, pack, others);
 }
 static int pw_save(void) {   // the saver thread or a forced save: the list when it changed; -1 = not written
     if (!g_pw_path[0]) return 0;

@@ -144,6 +144,15 @@ static void pred_files_load(void) {
     if (d) munmap((void *)d, size);
     if (d && n < 0) VLOGQ(pso, "pipeline predictions: %s is of another build or damaged: not read (replaced at the next save)", g_progs_path);
     g_decl_saved = n > 0 ? (uint32_t)n : 0;
+    // The game's lists of its other drivers (vka_pso.c game_list_next) of this title and game build: the union is saved to <cache>.progs at the next save
+    uint32_t others = 0;
+    { DIR *dd = NULL; char p[1200];
+      while (game_list_next(&dd, g_progs_path, ".progs", p, sizeof p)) {
+          size_t on = 0; const uint8_t *od = vka_cache_map(p, &on);
+          int64_t m = *dm_main_build() ? vkpr_progs_check(od, on, &want) : -1;
+          for (int64_t i = 0; i < m; i++) { uint64_t k[5]; memcpy(k, od + sizeof want + i * sizeof k, sizeof k); others += (uint32_t)vkpr_declare(&g_decls, k); }
+          if (od) munmap((void *)od, on);
+      } }
     // The profile's list after the device's own: any game build (vka_predict.h); the union is saved to <cache>.progs at the next save
     vkpr_progs_hdr bw; vkpr_progs_header(&bw, DM_GAME_ID, NULL);
     int64_t nb = dm_vk_progs_seed_len ? vkpr_progs_read(dm_vk_progs_seed, dm_vk_progs_seed_len, &bw, 1) : 0;
@@ -160,7 +169,8 @@ static void pred_files_load(void) {
     for (int i = 0; i < busy.n; i++) VRED("pipeline prediction with shader %016llx was still compiling when the process ended: never predicted again on this driver (%s)",
                                          (unsigned long long)busy.k[i], g_punf_path);
     atomic_store(&g_pred_loaded, 1);
-    VLOGQ(pso, "pipeline predictions: %u declared programs (%u more from the profile's list) read", vkpr_decl_count(&g_decls), g_decl_bundled);
+    VLOGQ(pso, "pipeline predictions: %u declared programs (%u more from the game's lists of other drivers, %u from the profile's list) read", vkpr_decl_count(&g_decls),
+          others, g_decl_bundled);
 }
 static pthread_once_t g_pred_load_once = PTHREAD_ONCE_INIT;
 static void pred_files_load_locked(void) { pthread_mutex_lock(&g_save_mu); pred_files_load(); pthread_mutex_unlock(&g_save_mu); }
