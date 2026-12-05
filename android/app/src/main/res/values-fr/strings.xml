@@ -258,7 +258,7 @@
     <string name="game_3d_scene">Scène 3D</string>
     <string name="game_a_game_s_data">Les données d\'un jeu</string>
     <string name="game_a_game_s_pack_and">Le pack et les shaders d\'un jeu sont conservés tant qu\'il est dans votre liste. Retirer les données du jeu… montre d\'abord ce que cela supprime.</string>
-    <string name="game_a_short_pop_in_not">Une brève apparition d\'objets, pas une saccade</string>
+    <string name="game_a_short_pop_in_not">Créés en arrière-plan : une brève apparition tardive, moins de saccades</string>
     <string name="game_advanced_for_testers_nwindow_and">Avancé (pour les testeurs)\nfenêtre et scène 3D séparées</string>
     <string name="game_res_custom">Personnalisé\nfenêtre et scène 3D avec des curseurs</string>
     <string name="game_res_custom_title">Résolution personnalisée</string>
@@ -320,7 +320,7 @@
     <string name="game_less_cpu_a_pass_on">Moins de CPU par passe sur le pilote de Qualcomm</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">Analyse du stockage de l\'app…</string>
-    <string name="game_made_when_first_drawn_may">Créés au premier affichage : peut saccader</string>
+    <string name="game_made_when_first_drawn_may">Seuls les effets en arrière-plan : les nouveaux pipelines peuvent saccader</string>
     <string name="game_lsfg_quality">Qualité</string>
     <string name="game_lsfg_shaders">Shaders (Qualité : plus de détails dans les images générées, environ quatre fois le temps GPU)</string>
     <string name="game_lsfg_screen_limit">L\'écran fonctionne à %1$d Hz au plus (réglages d\'affichage d\'Android) : les cibles plus rapides et plus d\'images par image du jeu ne sont pas proposées</string>
@@ -640,6 +640,7 @@
     <string name="game_menu_gpu_driver">Pilote GPU : %1$s</string>
     <string name="game_menu_system_driver">Système</string>
     <string name="game_n_fps">%1$d ips</string>
+    <string name="game_uncapped">Illimité</string>
     <string name="game_size_percent">Taille %1$d %%</string>
     <string name="game_button_mapping_applies">Mappage des boutons : %1$s, s\'applique au prochain démarrage</string>
     <string name="game_whole_frames">Ce jeu avance par images entières : %1$d ips tourne à %2$d ips, à pleine vitesse de jeu.</string>

@@ -13,9 +13,6 @@ def section(text, first, end):
     return text[start:text.index(end, start)]
 
 
-# ponytail: the patch pipeline side (patch_draw_ok, tessellation stages in pstate_fill) is not in this tree; patch draws are skipped, a known issue.
-# Remove the skip when that code comes back.
-@unittest.skipUnless('static int patch_draw_ok(' in (VK / 'vka_draw.c').read_text(), 'patch draws are skipped in this tree: no tessellation pipelines yet')
 class PatchPipelines(unittest.TestCase):
     def test_patch_state(self):
         draw = (VK / 'vka_draw.c').read_text()
@@ -78,7 +75,9 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
         source += section(pso, 'typedef struct {\n    VkDynamicState dl[NLIB]', '// 1 = both shader parts')
         source += r'''
 int main(void) {
-    vka_shlib lib = {0};
+    dmsh_vk_header hdr = {0};
+    memcpy(hdr.abi, "0123456789ab", sizeof hdr.abi);
+    vka_shlib lib = {.h = &hdr};
     dmsh_vk_entry entries[5] = {0};
     vka_shader stages[5], *sh[VKA_NSTAGE] = {0};
     for (int i = 0; i < 5; i++) {
@@ -142,6 +141,7 @@ int main(void) {
     d.patch_size = -1; assert(!patch_draw_ok(&d, sh, 0));
     d.patch_size = 4; d.restart.on = 1; assert(!patch_draw_ok(&d, sh, 1) && patch_draw_ok(&d, sh, 0));
     lib.by_abi = 1; assert(!patch_draw_ok(&d, sh, 0));
+    lib.by_abi = 0; hdr.abi[0] = 0; assert(!patch_draw_ok(&d, sh, 0));  // a library made before the ABI field
     nvn2 = 1; assert(patch_draw_ok(&d, sh, 0));
     vka_gkey tri = {.samples = 1};
     key_topology(&tri, topology(NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, &expand), &d);

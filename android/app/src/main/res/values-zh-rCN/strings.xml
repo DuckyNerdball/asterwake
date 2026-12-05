@@ -256,7 +256,7 @@
     <string name="game_3d_scene">3D 场景</string>
     <string name="game_a_game_s_data">游戏数据</string>
     <string name="game_a_game_s_pack_and">游戏仍在你的列表中时，其游戏包和着色器会保留。“移除游戏数据…”会先显示将要删除的内容。</string>
-    <string name="game_a_short_pop_in_not">短暂的画面延迟出现，而非卡顿</string>
+    <string name="game_a_short_pop_in_not">后台生成：短暂延迟出现，卡顿更少</string>
     <string name="game_advanced_for_testers_nwindow_and">高级（供测试人员使用）\n窗口与 3D 场景分开设置</string>
     <string name="game_res_custom">自定义\n用滑块选择窗口和 3D 场景</string>
     <string name="game_res_custom_title">自定义分辨率</string>
@@ -318,7 +318,7 @@
     <string name="game_less_cpu_a_pass_on">在 Qualcomm 驱动上每个通道减少 CPU 占用</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">正在查看应用存储…</string>
-    <string name="game_made_when_first_drawn_may">首次绘制时生成：可能卡顿</string>
+    <string name="game_made_when_first_drawn_may">仅特效在后台生成：新管线可能卡顿</string>
     <string name="game_lsfg_quality">质量</string>
     <string name="game_lsfg_shaders">着色器（质量：生成帧细节更多，GPU 时间约为四倍）</string>
     <string name="game_lsfg_screen_limit">屏幕最高以 %1$d Hz 运行（Android 显示设置）：不提供更快的目标和每个游戏帧更多的帧</string>
@@ -634,6 +634,7 @@
     <string name="game_menu_gpu_driver">GPU 驱动：%1$s</string>
     <string name="game_menu_system_driver">系统</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_uncapped">不限</string>
     <string name="game_size_percent">大小 %1$d %%</string>
     <string name="game_button_mapping_applies">按键映射：%1$s，下次启动生效</string>
     <string name="game_whole_frames">此游戏以整帧运行：%1$d fps 将以 %2$d fps 运行，保持完整游戏速度。</string>

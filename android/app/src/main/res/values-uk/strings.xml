@@ -259,7 +259,7 @@
     <string name="game_3d_scene">3D-сцена</string>
     <string name="game_a_game_s_data">Дані гри</string>
     <string name="game_a_game_s_pack_and">Пак і шейдери гри зберігаються, доки вона є у вашому списку. «Видалити дані гри…» спершу покаже, скільки місця вони займають.</string>
-    <string name="game_a_short_pop_in_not">Коротка підгрузка об\'єктів замість мікрофризів</string>
+    <string name="game_a_short_pop_in_not">Створюються у фоні: коротка підгрузка об\'єктів, менше мікрофризів</string>
     <string name="game_advanced_for_testers_nwindow_and">Розширені (для тестувальників)\nвікно та 3D-сцена окремо</string>
     <string name="game_res_custom">Власне\nвікно і 3D-сцена повзунками</string>
     <string name="game_res_custom_title">Власна роздільність</string>
@@ -321,7 +321,7 @@
     <string name="game_less_cpu_a_pass_on">Менше навантаження на CPU за прохід на драйвері Qualcomm</string>
     <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">Перевірка сховища додатка…</string>
-    <string name="game_made_when_first_drawn_may">Створюються при першому відмальовуванні: можливі мікрофризи</string>
+    <string name="game_made_when_first_drawn_may">У фоні лише ефекти: нові конвеєри можуть спричиняти мікрофризи</string>
     <string name="game_lsfg_quality">Якість</string>
     <string name="game_lsfg_shaders">Шейдери (Якість: більше деталей у згенерованих кадрах, приблизно вчетверо більше часу GPU)</string>
     <string name="game_lsfg_screen_limit">Екран працює з частотою до %1$d Гц (налаштування дисплея Android): швидші цілі та більше кадрів на кадр гри не пропонуються</string>
@@ -643,6 +643,7 @@
     <string name="game_menu_gpu_driver">Драйвер GPU: %1$s</string>
     <string name="game_menu_system_driver">Системний</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_uncapped">Без обмеження</string>
     <string name="game_size_percent">Розмір %1$d %%</string>
     <string name="game_button_mapping_applies">Призначення кнопок: %1$s, набуде чинності з наступного запуску</string>
     <string name="game_whole_frames">Ця гра рухається цілими кадрами: %1$d fps працює як %2$d fps із повною швидкістю гри.</string>

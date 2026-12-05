@@ -193,6 +193,10 @@ void guest_clock_read_wait(void);     // A guest read of the system counter: wai
 void dm_guest_suspend(int on);         // The application suspended as Horizon suspends it (hle_os.c): guest threads stop at their next SVC, spin gate or sleep (dm_guest_suspend_wait)
 void dm_guest_suspend_wait(void);      // where a guest thread stops while suspended (not inside host work)
 int dm_guest_suspended(void);
+int dm_guest_stop_all(uint64_t timeout_ns);   // every game thread stopped for a companion's code writes (hle_thread.c): 0 = stopped, G held until dm_guest_resume_all; -1 timeout, -2 another stop
+void dm_guest_resume_all(void);
+int dm_guest_stopped_in(uint64_t lo, uint64_t hi);   // between the two: how many game threads may be running in [lo, hi) or return into it
+void dm_guest_code_range(uint64_t lo, uint64_t hi);   // game code outside the modules (a companion's helper): the pause signal stops a thread there as in game code
 int dm_is_guest_thread(void);          // hle_thread.c: the calling thread has a guest thread record (host threads running guest code do not stop at the suspend gate)
 void crash_watch_hold(int on);         // crash.c: the watchdog counts no stall while the app is suspended (paused, background)
 void dm_guest_frame_tick(void);        // Called on every present (hle_nvn.c): when DM_DETCLOCK is on, advances the guest clock by one fixed step
@@ -233,6 +237,7 @@ typedef struct { uintptr_t base; size_t size; } dm_guest_span;
 typedef struct { dm_guest_span tls, tlr, main_stack; uintptr_t caller_sp; } dm_guest_local_memory;
 extern __thread dm_guest_local_memory dm_guest_local;
 int dm_guest_copy_checked(uint64_t addr, void *local, size_t len, int write, const dm_guest_local_memory *thread);
+int dm_guest_copy_checked_nowait(uint64_t addr, void *local, size_t len, int write, const dm_guest_local_memory *thread);   // -1 also when the memory lock is taken
 static inline int dm_guest_read_checked(uint64_t addr, void *dst, size_t len) {
     return dm_guest_copy_checked(addr, dst, len, 0, &dm_guest_local);
 }

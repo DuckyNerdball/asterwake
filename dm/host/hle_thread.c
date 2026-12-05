@@ -81,6 +81,8 @@ typedef struct thr {
     // Pausing (SetThreadActivity, used by IL2CPP's garbage collector to stop the world): pause_req = requested, paused = stopped; when stopped inside an SVC the context comes from the gate frame svc_regs (registered on SVC entry),
     // when stopped in guest code the signal handler saves it into ctx_*; pcv lets the requester wait for "stopped" and the paused thread wait for "resume"
     _Atomic int pause_req; int paused;
+    int world;                 // this pause_req was set by dm_guest_stop_all (every game thread stopped for a companion's code writes), not by the game's SetThreadActivity; under G
+    uint64_t nat_sp, nat_lr;   // at the entry into the outermost native HLE wait (nat_where): where dm_guest_stopped_in scans the thread's stack from, 0 outside one; under G
     uint64_t *_Atomic svc_regs; uint64_t svc_pc, svc_x18;   // svc_x18: the guest's x18 at SVC entry (its thread slot; the gate frame holds the Apple platform register)
     // SVC exit without G: bit 0 = inside an SVC, bit 1 = a pause was requested. The exit clears bit 0 with one compare-and-swap when bit 1 is clear, and takes G only otherwise;
     // the requester sets bit 1 and treats the thread as stopped only if bit 0 was set, so a thread it counts as stopped in an SVC cannot leave the SVC without G (svc_regs stays valid for GetThreadContext3)
@@ -147,7 +149,8 @@ void dm_thread_mark_host(void) { thr_t *t = pthread_getspecific(g_keythr); if (t
 // Holding G. wake() clears wkind before the pthread resumes; it must already count as runnable in that window, even if Mach still reports WAITING / STOPPED.
 // Explicit host GPU work and contended native codec locks do not occupy a guest core. Ordinary host dispatch delays and HLE calls do, until a guest wait / sleep / exit or a service request (dm_thread_service_request) says otherwise.
 static int thr_runnable(const thr_t *t) {
-    return !t->wkind && !t->sleeping && !t->native_wait && !t->pause_req && !(t->host_work && *t->host_work);
+    // A thread held by a stop of every game thread (world, dm_guest_stop_all) still counts as runnable: it has not blocked, and whatever would wake it is stopped with it
+    return !t->wkind && !t->sleeping && !t->native_wait && !(t->pause_req && !t->world) && !(t->host_work && *t->host_work);
 }
 // Holding G. Whether t was made runnable for self's current handoff (by self, or by a thread that was) and has not blocked since
 static int thr_in_handoff(const thr_t *t, const thr_t *self) {
@@ -205,12 +208,20 @@ void dm_thread_service_request(void) {
 // Called with the HLE's condition mutex held: the waiter cannot miss a signal
 // between publishing its blocked state and pthread_cond_wait releasing that
 // mutex. On return it is runnable before it goes back to guest code.
+__attribute__((weak)) int dm_bigstack_guest_sp(uintptr_t cur_sp, uint64_t *sp, uint64_t *lr) { return 0; }   // hle_bigstack.c's; the unit tests that link this file without it run on no big stack
+// Holding G, at the entry into the outermost native wait: where the thread's game frames are, for dm_guest_stopped_in. Inside a call that switched to the host's big stack
+// they are on the game's own stack, whose sp and return address the switch kept; otherwise they lie above this frame on the stack the thread runs on
+static void nat_where(thr_t *t) {
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0); uint64_t sp = 0, lr = 0;
+    if (dm_bigstack_guest_sp(here, &sp, &lr)) { t->nat_sp = sp; t->nat_lr = lr; }
+    else { t->nat_sp = here; t->nat_lr = 0; }
+}
 void dm_thread_native_wait(int entering) {
     thr_t *t = pthread_getspecific(g_keythr);
     if (!t) return;
     pthread_mutex_lock(&G);
-    if (entering) { if (!t->native_wait++) t->gnat_t0 = now_ns(); hand_leave(t); }
-    else { if (!t->native_wait) die("unbalanced native HLE wait"); if (!--t->native_wait) t->gnat_ns += now_ns() - t->gnat_t0; }
+    if (entering) { if (!t->native_wait++) { t->gnat_t0 = now_ns(); nat_where(t); } hand_leave(t); }
+    else { if (!t->native_wait) die("unbalanced native HLE wait"); if (!--t->native_wait) { t->gnat_ns += now_ns() - t->gnat_t0; t->nat_sp = t->nat_lr = 0; } }
     pthread_mutex_unlock(&G);
 }
 
@@ -392,7 +403,7 @@ static uint64_t running_lock_owner(uint32_t tag, thr_t *self) {
         owner = t;
         break;
     }
-    if (!owner || owner == self || !owner->entered || owner->wkind || owner->sleeping || owner->native_wait || owner->pause_req) return 0;
+    if (!owner || owner == self || !owner->entered || owner->wkind || owner->sleeping || owner->native_wait || (owner->pause_req && !owner->world)) return 0;
     return owner->id;
 }
 
@@ -551,12 +562,18 @@ void dm_thread_returned(void) { die("guest thread entry function returned (Horiz
 //   · running guest code: send SIGUSR2; the handler saves the ucontext and waits there for the resume (guest code holds no host locks, so the handler may take G);
 //   · inside host code (HLE functions etc.): the handler does not stop it; the requester resends every 100 µs until the thread is back in guest code or enters an SVC.
 module_t *module_of(const void *p);
+// Game code outside the modules: a companion's helper code (its load plan, the companion runtime's load_plan_helper.cpp), which a patched call of the game runs on the
+// game's own thread, in pages beside main that belong to no module. A thread in it holds no host lock and stops there as in game code; without this the pause signal took it
+// for one in host code, and a stop asked for while the helper waited (for one of the game's locks, say) never completed. One range, set once before any thread can be in it
+static _Atomic uint64_t g_xcode_lo, g_xcode_hi;
+void dm_guest_code_range(uint64_t lo, uint64_t hi) { atomic_store(&g_xcode_hi, hi); atomic_store(&g_xcode_lo, lo); }
+static int guest_code_extra(uint64_t pc) { uint64_t lo = atomic_load(&g_xcode_lo); return lo && pc >= lo && pc < atomic_load(&g_xcode_hi); }
 static void on_pause_sig(int sig, siginfo_t *si, void *uc_) {
     (void)sig; (void)si;
     thr_t *t = pthread_getspecific(g_keythr);
     if (!t || !atomic_load(&t->pause_req) || atomic_load(&t->svc_regs)) return;
     ucontext_t *uc = uc_;
-    if (!module_of((void *)PLAT_UC_PC(uc))) return;   // in host code: do not stop; the requester resends
+    if (!module_of((void *)PLAT_UC_PC(uc)) && !guest_code_extra(PLAT_UC_PC(uc))) return;   // in host code: do not stop; the requester resends
     pthread_mutex_lock(&G);
     if (t->pause_req) {
         for (int i = 0; i < 29; i++) t->ctx_x[i] = PLAT_UC_X(uc, i);
@@ -594,6 +611,87 @@ static void pause_install(void) {
     struct sigaction sa = {.sa_sigaction = on_pause_sig, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
     sigemptyset(&sa.sa_mask);
     sigaction(SIGUSR2, &sa, NULL);
+}
+// Every game thread stopped, for a companion's writes "with the guest stopped" (dm/host/companion.c: a package's write batch, its load plan's code patches, which must not
+// run beside the game). Built on the pause above (SetThreadActivity), so a stopped thread is where that leaves it:
+//   - in game code (or a companion helper's), between two instructions, held in the pause signal's handler: it holds no host lock;
+//   - inside an SVC: it may still finish the SVC's host work, but cannot return to game code (thr_svc_leave needs G, which the caller of dm_guest_stop_all holds);
+//   - in a native HLE wait: it cannot come back from it for the same reason (dm_thread_native_wait takes G).
+// A thread in other host code is not stopped there: the signal is sent again every 100 us until it is back in game code or enters an SVC, as for SetThreadActivity. An SVC
+// that copies into the game's memory without G (a file read into a game buffer) may still do so during the stop.
+// Not stopped: the calling thread, threads the host made for itself (host_owned) and every host thread (audio output, GPU workers). A thread the game itself pauses is the
+// game's: this waits for that pause to be complete like for its own, and does not resume it. Threads are looked at again on every pass, G being given up between passes.
+// 0: all are stopped and G IS HELD until dm_guest_resume_all (the caller must not call anything that takes G); -1: not all stopped within timeout_ns; -2: another stop was
+// under way for all of timeout_ns. After -1 and -2 every thread runs again and nothing is held. One stop at a time (g_world_mu)
+static pthread_mutex_t g_world_mu = PTHREAD_MUTEX_INITIALIZER;
+static void world_release(void) {   // holding G: the threads this stop paused run again
+    for (thr_t *t = g_all; t; t = t->all) if (t->world) {
+        // (paused of a thread held in the signal handler is the handler's to clear when it leaves)
+        t->world = 0; if (!t->ctx_ok) t->paused = 0; atomic_store(&t->pause_req, 0); atomic_fetch_and(&t->svc_state, ~2); pthread_cond_broadcast(&t->pcv);
+    }
+}
+int dm_guest_stop_all(uint64_t timeout_ns) {
+    thr_t *me = pthread_getspecific(g_keythr);
+    uint64_t t0 = now_ns();
+    while (pthread_mutex_trylock(&g_world_mu)) {
+        if (now_ns() - t0 >= timeout_ns) return -2;
+        struct timespec ts = {0, 100000}; nanosleep(&ts, 0);
+    }
+    pthread_mutex_lock(&G);
+    for (;;) {
+        int pending = 0;
+        for (thr_t *t = g_all; t; t = t->all) {
+            if (t == me || !t->started || t->exited || t->host_owned) continue;
+            if (!t->world && !atomic_load(&t->pause_req)) {   // not asked yet (also: started since the last pass)
+                t->world = 1; atomic_store(&t->pause_req, 1);
+                // Inside an SVC, or still in the handler of the stop before this one: stopped as far as game code goes
+                t->paused = (atomic_fetch_or(&t->svc_state, 2) & 1) != 0 || t->ctx_ok;
+            }
+            // A native wait needs no signal: this stop holds G, so the thread cannot leave the wait for game code meanwhile
+            if (!t->paused && !t->native_wait) { pending++; pthread_kill(t->pt, SIGUSR2); }
+        }
+        if (!pending) return 0;   // G and g_world_mu stay held
+        if (now_ns() - t0 >= timeout_ns) break;
+        pthread_mutex_unlock(&G);   // the handlers and the SVC gates need G to report
+        { struct timespec ts = {0, 100000}; nanosleep(&ts, 0); }
+        pthread_mutex_lock(&G);
+    }
+    world_release();
+    pthread_mutex_unlock(&G); pthread_mutex_unlock(&g_world_mu);
+    return -1;
+}
+void dm_guest_resume_all(void) { world_release(); pthread_mutex_unlock(&G); pthread_mutex_unlock(&g_world_mu); }
+// Between dm_guest_stop_all and dm_guest_resume_all: how many game threads may be executing in [lo, hi) of code or come back into it, for a writer of several instructions
+// there. Conservative: a thread counts when its pc, its link register, any of its general registers or any 8-byte word of its stack from the saved sp up lies in the range.
+// A wrong hit costs the writer a retry; a miss would let a thread run half of an old sequence and half of a new one. A thread in a native wait is looked at from where
+// nat_where put it (less 1 KiB); one of which nothing is known counts as inside. Threads the host made for itself run on and are not looked at
+static int in_range(uint64_t v, uint64_t lo, uint64_t hi) { return v >= lo && v < hi; }
+static int stack_in_range(uint64_t sp, uint64_t top, uint64_t lo, uint64_t hi) {
+    // Read through the kernel page by page, ended by the first page that cannot be read: the thread may stand on a stack it was not created with (a game's fibers). To the
+    // thread's own top when sp lies under it within 8 MB, else 1 MB up from sp
+    sp &= ~7ull;
+    uint64_t end = top > sp && top - sp <= (8ull << 20) ? top : sp + (1ull << 20), buf[512];
+    for (uint64_t p = sp; p < end; ) {
+        size_t n = 4096 - (size_t)(p & 4095); if (n > end - p) n = (size_t)(end - p);
+        if (plat_mem_read(p, buf, n)) break;
+        for (size_t i = 0; i + 8 <= n; i += 8) if (in_range(buf[i / 8], lo, hi)) return 1;
+        p += n;
+    }
+    return 0;
+}
+int dm_guest_stopped_in(uint64_t lo, uint64_t hi) {
+    thr_t *me = pthread_getspecific(g_keythr); int n = 0;
+    for (thr_t *t = g_all; t; t = t->all) {
+        if (t == me || !t->started || t->exited || t->host_owned) continue;
+        const uint64_t *r = atomic_load(&t->svc_regs); int hit = 0; uint64_t sp = 0;
+        if (r) { hit = in_range(t->svc_pc, lo, hi); for (int i = 0; i < 31 && !hit; i++) hit = in_range(r[i], lo, hi); sp = r[99]; }
+        else if (t->ctx_ok) { hit = in_range(t->ctx_pc, lo, hi) || in_range(t->ctx_lr, lo, hi) || in_range(t->ctx_fp, lo, hi); for (int i = 0; i < 29 && !hit; i++) hit = in_range(t->ctx_x[i], lo, hi); sp = t->ctx_sp; }
+        else if (t->native_wait && t->nat_sp) { hit = in_range(t->nat_lr, lo, hi); sp = t->nat_sp - 1024; }
+        else hit = 1;
+        if (!hit && sp) hit = stack_in_range(sp, t->stack_top, lo, hi);
+        n += hit;
+    }
+    return n;
 }
 // Horizon svc::ThreadContext (arm64, 0x320 bytes)
 typedef struct { uint64_t r[29], fp, lr, sp, pc; uint32_t pstate, pad; __uint128_t v[32]; uint32_t fpcr, fpsr; uint64_t tpidr; } hz_ctx_t;
@@ -1297,8 +1395,11 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         else if (t == me) r = R_BAD_STATE;
         else if (act == 1) {
             atomic_store(&t->pause_req, 1);
+            t->world = 0;   // the game's own pause takes the thread over from a stop of every thread under way (dm_guest_stop_all), whose end then leaves it paused
             int st = atomic_fetch_or(&t->svc_state, 2);
-            if (!t->started || t->exited || (st & 1)) t->paused = 1;
+            // Set from what holds now, not left as an earlier pause had it: an SVC's exit clears it only on its slow path (thr_svc_leave), so after "paused inside an SVC,
+            // resumed before the SVC ended" it stayed 1 and the next pause took a running thread for a stopped one. ctx_ok: still held in the pause signal's handler
+            t->paused = !t->started || t->exited || (st & 1) || t->ctx_ok;
             uint64_t t0 = now_ns(); int warned = 0;
             while (!t->paused && !t->exited) {
                 pthread_mutex_unlock(&G); pthread_kill(t->pt, SIGUSR2); pthread_mutex_lock(&G);
@@ -1307,7 +1408,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
                 pthread_cond_timedwait(&t->pcv, &G, &dl);
                 if (!warned && now_ns() - t0 > 1000000000ull) { warned = 1; LOG("[RED] thread %#x still not suspended after more than 1 second (stuck in host code?)", t->handle); }
             }
-        } else { atomic_store(&t->pause_req, 0); atomic_fetch_and(&t->svc_state, ~2); pthread_cond_broadcast(&t->pcv); }
+        } else { atomic_store(&t->pause_req, 0); atomic_fetch_and(&t->svc_state, ~2); if (!t->ctx_ok) t->paused = 0; pthread_cond_broadcast(&t->pcv); }   // (a thread held in the handler clears its own)
         pthread_mutex_unlock(&G);
         { static int n; if (n++ < 4) LOGQ(hle, "SetThreadActivity %#x → %s (%s)", (uint32_t)regs[0], act ? "pause" : "resume", r ? "failed" : "ok"); }
         regs[0] = (uint64_t)r; return 1;

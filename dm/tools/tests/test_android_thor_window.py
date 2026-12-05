@@ -189,6 +189,15 @@ class KeyboardOverLowerScreen(unittest.TestCase):
         self.assertIn('FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM', create)
         self.assertNotIn('ThorLowerScreen.release', ACTIVITY.with_name('TextInput.java').read_text())
 
+    def test_game_ends_after_its_cover(self):
+        src = ACTIVITY.with_name('ThorLowerScreen.java').read_text()
+        release = src[src.index('    static void release('):src.index('    static boolean coverGone()')]
+        self.assertLess(release.index('clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)'), release.index('lower.finishAndRemoveTask()'))
+        end = ACTIVITY.read_text()
+        end = end[end.index('    private void endProcess()'):end.index('    private static final long END_COVER_MS')]
+        self.assertLess(end.index('ThorLowerScreen.release(this)'), end.index('killProcess'))
+        self.assertLess(end.index('ThorLowerScreen.coverGone()'), end.index('killProcess'))
+
 
 class FrontendStartsOnTop(unittest.TestCase):
     """A frontend on the Thor's lower screen (a dual-screen home) launches through FrontendLaunch: the game and Home it starts move themselves to the top

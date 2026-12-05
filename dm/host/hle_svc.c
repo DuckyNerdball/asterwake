@@ -478,9 +478,12 @@ static uint64_t guest_access_end(uint64_t addr, uint64_t end, int write, const d
         return t->main_stack.base + t->main_stack.size;
     return module_access_end(module_of((void *)(uintptr_t)addr), addr, write);
 }
-int dm_guest_copy_checked(uint64_t addr, void *local, size_t len, int write, const dm_guest_local_memory *thread) {
+// nowait: -1 when the lock is taken, for a caller that must not wait for it (a companion's copy while every game thread is stopped: a stopped thread inside a memory SVC
+// can hold it until the resume)
+static int copy_checked(uint64_t addr, void *local, size_t len, int write, const dm_guest_local_memory *thread, int nowait) {
     if (!addr || len > UINT64_MAX - addr) return -1;
-    pthread_mutex_lock(&g_map_lock);
+    if (!nowait) pthread_mutex_lock(&g_map_lock);
+    else if (pthread_mutex_trylock(&g_map_lock)) return -1;
     int rc = -1;
     if (map_source_busy(addr, len)) goto done;
     for (uint64_t p = addr, end = addr + len; p < end;) {
@@ -495,6 +498,8 @@ done:
     pthread_mutex_unlock(&g_map_lock);
     return rc;
 }
+int dm_guest_copy_checked(uint64_t addr, void *local, size_t len, int write, const dm_guest_local_memory *thread) { return copy_checked(addr, local, len, write, thread, 0); }
+int dm_guest_copy_checked_nowait(uint64_t addr, void *local, size_t len, int write, const dm_guest_local_memory *thread) { return copy_checked(addr, local, len, write, thread, 1); }
 int svc_nro_deactivate(module_t *m) {
     pthread_mutex_lock(&g_map_lock);
     uint64_t base = (uintptr_t)m->base;

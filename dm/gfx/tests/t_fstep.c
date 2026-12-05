@@ -28,6 +28,11 @@ int main(void) {
         sim m = {0}; run(&m, 120, 0.5, 1, 1, 0); run(&m, 600, 1.32, 1, 1, 0);
         snprintf(b, sizeof b, "hold 60: 22 ms frames keep hold 1, game time %.0f against real time %.2f (debt %.2f)", m.game, m.real, m.s.debt);
         check(m.s.k == 1 && m.s.ups == 0 && m.s.paid > 0 && m.real - m.game - m.s.debt > -1.01 && m.real - m.game - m.s.debt < 1.01, b);
+    }
+    {   // Holds off at the cap of 60 with frames over 2 vsyncs (Ocarina's 43 ms): each frame pays back all it owes, up to step 3, so the game keeps real time (one a frame ran it at 0.73)
+        sim m = {0}; run(&m, 120, 0.5, 1, 1, 0); run(&m, 600, 2.6, 1, 1, 0);
+        snprintf(b, sizeof b, "holds off: 43 ms frames keep hold 1 and real time, game %.0f against real %.1f (dropped %.1f)", m.game, m.real, m.s.dropped);
+        check(m.s.k == 1 && m.s.dropped < 0.01 && m.real - m.game - m.s.debt > -1.01 && m.real - m.game - m.s.debt < 1.01, b);
         sim n = {0}; run(&n, 120, 0.5, 1, 1, 0); run(&n, 600, 2.5, 1, 1, 0);   // 42 ms frames: one extra step a frame is not enough, the game falls behind (24 fps, about 0.8 of speed)
         snprintf(b, sizeof b, "hold 60: 42 ms frames, steps of 2 at most: game time %.0f of real time %.0f", n.game, n.real);
         check(n.s.k == 1 && n.game < n.real && n.game > 0.75 * n.real, b);

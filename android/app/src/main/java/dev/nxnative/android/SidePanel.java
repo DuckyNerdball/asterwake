@@ -679,7 +679,7 @@ final class SidePanel extends FrameLayout {
             int[] list = Prefs.paceCaps(act, game());
             for (int i = 0; i < list.length; i++) {
                 RadioButton b = new RadioButton(act);
-                b.setId(3000 + i); b.setText(Prefs.paceLabel(list[i]));
+                b.setId(3000 + i); b.setText(Prefs.paceLabel(game(), list[i]));
                 if (list[i] == cur) b.setChecked(true);
                 caps.addView(b);
             }
