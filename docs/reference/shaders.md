@@ -729,7 +729,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 
 - **Symptom:** refractive glass takes on a blue wash that spreads into the scene over successive frames. The blue channel can reach infinity before bloom.
 - **Cause:** Vulkan shader library reflection recorded only the base location for a vertex input array. The window's opaque pass missed the attributes used for instance transforms. Refraction then sampled stale scene color and fed it back into the following frames.
-- **Fix:** expand a vertex input array into one binding location per element when writing the shader library metadata. The SPIR-V instructions stay the same.
+- **Fix:** expand a vertex input array into one binding location per element when writing the shader library metadata. When the Vulkan loader first resolves a vertex shader, it reads those locations and types from the module and corrects its in-memory metadata. Existing libraries and their SPIR-V instructions stay the same.
 - **Found on:** Metroid Prime 4: Beyond, Facility windows on Android.
 
 ### Depth mode near = 0 needs the per-mode entry points

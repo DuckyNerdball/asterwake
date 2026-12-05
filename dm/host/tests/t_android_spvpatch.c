@@ -194,6 +194,23 @@ static int storage_of(const uint32_t *w, size_t n, uint32_t var) {
 int main(void) {
     int val = have_val();
     size_t n = sizeof SPV_TRI_VERT / 4, on = 0; char err[200] = "";
+    {   // A float vec4[16] at location 0 and a nested signed vec4[2][2] at location 28.
+        static const uint32_t inputs[] = {
+            0x07230203, 0x00010300, 0, 15, 0,
+            0x00040047, 13, 30, 0, 0x00040047, 14, 30, 28,   // Location
+            0x00030016, 1, 32, 0x00040015, 2, 32, 1, 0x00040015, 3, 32, 0,
+            0x00040017, 4, 1, 4, 0x00040017, 5, 2, 4,      // vec4 and ivec4
+            0x0004002b, 3, 6, 16, 0x0004002b, 3, 7, 2,    // lengths
+            0x0004001c, 8, 4, 6, 0x0004001c, 9, 5, 7, 0x0004001c, 10, 9, 7,
+            0x00040020, 11, 1, 8, 0x00040020, 12, 1, 10,    // Input pointers
+            0x0004003b, 11, 13, 1, 0x0004003b, 12, 14, 1,    // Input variables
+        };
+        uint32_t mask = 0x10010001u;
+        uint64_t types = 2ull << 32;   // a separate, already reflected uint input
+        vka_spv_vin_arrays(inputs, sizeof inputs / 4, &mask, &types);
+        CHECK(mask == 0xf001ffffu && types == (0x5500000000000000ull | (2ull << 32)),
+              "vertex array metadata includes every location and type, keeping ordinary inputs");
+    }
     {   // SPIR-V 1.3, fragment: texelFetch(bufferArray[1], 1), with two sampled DimBuffer descriptors at binding 0.
         static const uint32_t fetch[] = {
             0x07230203, 0x00010300, 0x00070000, 0x00000014, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x0000002e, 0x0003000e,
