@@ -18,6 +18,7 @@ RES = REPO / 'android/app/src/main/res/values/strings.xml'   # the labels Launch
 PLAT = REPO / 'dm/host/plat/plat_android.c'
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
+    public static final String NX_FPS_PLANS = "";
     public static final String NX_PROFILES = "040074A01BF12000\\tDonkey Kong Bananza\\t22852\\tabcdef012345\\t458752 main=aa";
 }
 '''

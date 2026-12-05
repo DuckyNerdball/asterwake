@@ -9,6 +9,7 @@
 #include <limits.h>
 #include "hle.h"
 #include "fpslocker_plan.h"
+#include "fps_profile_plan.h"
 #if PLAT_ANDROID
 #include "android/fiber_entry.h"
 #endif
@@ -917,6 +918,33 @@ static enum fpslocker_method fpslocker_select(module_t *m, int report) {
     if (!method && report) LOG("[RED] FPS locker: no matching plan for main build %s", m->build_id);
     return method;
 }
+static int fps_profile_select(const module_t *m) {
+    if (!PLAT_ANDROID || m->nro || strcmp(m->name, "main") ||
+        strlen(m->build_id) != 32 || !dm_fps_profile_rate()) return 0;
+    return strstr(FPW_PROFILE_PLAN(), m->build_id) != NULL;
+}
+
+static void fps_profile_install(module_t *m) {
+    struct fpw_plan plan;
+    int words = fpw_plan_parse(FPW_PROFILE_PLAN(), m->build_id, &plan);
+    if (words <= 0 || !dm_fps_profile_prepare(m->build_id, m->data_off, m->size)) {
+        LOG("[RED] FPS profile: invalid timing plan for main %s", m->build_id);
+        return;
+    }
+    size_t code = m->size, data = code + FPW_AUX_PAGE;
+    int applied = fpw_plan_apply(&plan, m->base, m->size, code, data, m->text_end, 0);
+    if (applied <= 0) {
+        LOG("[RED] FPS profile: timing plan rejected for main %s (%d). Game timing retained", m->build_id, applied);
+        return;
+    }
+    if (mprotect(m->base + code, FPW_AUX_PAGE, PROT_READ | PROT_EXEC))
+        die("%s mprotect FPS profile code", m->name);
+    plat_icache_invalidate(m->base, m->text_end);
+    plat_icache_invalidate(m->base + code, FPW_AUX_PAGE);
+    dm_fps_profile_start(m->base, m->base + data);
+    LOG("FPS profile: installed %d timing words for main %s", applied, m->build_id);
+}
+
 static void fpslocker_install(module_t *m, enum fpslocker_method method) {
     if (!method) return;
     if (method == LOCKER_RATE_PAIR) {
@@ -957,7 +985,8 @@ static uint8_t *g_arena, *g_arena_cur, *g_arena_end;
 static size_t module_span(module_t *m, const char *dir) {   // what map_image maps for m, before it runs
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     struct stat st; if (stat(path, &st)) die("stat %s", path);
-    return (fpslocker_select(m, 0) == LOCKER_CLOCK ? 0x4000 : 0) + (m->patch_off < 0 ? (size_t)-m->patch_off + m->image_size : ((size_t)st.st_size + 0x3FFF) & ~(size_t)0x3FFF);
+    size_t extra = fps_profile_select(m) ? 2 * FPW_AUX_PAGE : fpslocker_select(m, 0) == LOCKER_CLOCK ? 0x4000 : 0;
+    return extra + (m->patch_off < 0 ? (size_t)-m->patch_off + m->image_size : ((size_t)st.st_size + 0x3FFF) & ~(size_t)0x3FFF);
 }
 static void arena_reserve(module_t *mods, int n, const char **mdir) {
     const char *e = getenv("DM_MODULE_ARENA"); if (e && !strcmp(e, "0")) return;
@@ -983,8 +1012,9 @@ static uint8_t *module_mmap(const char *name, size_t len, int nro) {   // the ne
 static void map_image(module_t *m, const char *dir) {
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     size_t sz; uint8_t *raw = slurp(path, &sz);
-    enum fpslocker_method locker = fpslocker_select(m, 1);
-    size_t extra = locker == LOCKER_CLOCK ? 0x4000 : 0;
+    int profile = fps_profile_select(m);
+    enum fpslocker_method locker = profile ? LOCKER_OFF : fpslocker_select(m, 1);
+    size_t extra = profile ? 2 * FPW_AUX_PAGE : locker == LOCKER_CLOCK ? 0x4000 : 0;
     if (m->patch_off < 0) {
         // Patch area before the base: file = the first part of the image (text + ro + data) + patch area; bss and the key page are anonymous zero pages. The gap from the patch area's end to the base is left inaccessible (PROT_NONE)
         // With a back patch area (patch_nso.py TWO) the file ends with it, BACK_LEN bytes, copied to BACK_OFF in the image
@@ -997,6 +1027,7 @@ static void map_image(module_t *m, const char *dir) {
         m->base = a + pre;
         memcpy(m->base, raw, fl); memcpy(a, raw + fl, sz - bl - fl); if (bl) memcpy(m->base + m->back_off, raw + sz - bl, bl);
         free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
+        if (profile) fps_profile_install(m);
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);
         uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
         if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
@@ -1008,6 +1039,7 @@ static void map_image(module_t *m, const char *dir) {
     m->base = module_mmap(m->name, m->size + extra, m->nro);   // the module arena (see above)
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
     memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
+    if (profile) fps_profile_install(m);
     uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
     if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
     uint64_t po = m->patch_off & ~0x3FFFull;

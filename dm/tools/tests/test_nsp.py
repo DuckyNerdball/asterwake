@@ -371,6 +371,7 @@ class Launcher(Base):
     """The launcher's reader (Nup with Nsp, android/app/src/jvmtest NspJvmTest) reads each package of an NSP as nsp_extract.py unpacks it"""
     STUB = """package dev.nxnative.android;
 public final class BuildConfig {
+    public static final String NX_FPS_PLANS = "";
     public static final String NX_PROFILES = "040074A01BF12000\\tDonkey Kong Bananza\\t22852\\tabcdef012345\\t458752 main=aa";
     public static final String NX_DMSH_VK_CHAIN = "6607c8d19abc";
     public static final String NX_DMSH_VK_ABI = "01b52a48538b";

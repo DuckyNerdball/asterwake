@@ -131,6 +131,26 @@ def scene_args(g):
 LANGUAGE_CODES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'ko', 'zh-Hans', 'zh-Hant', 'pl', 'th')
 
 
+def fps_profile(g):
+    caps = g.words('fps_profile_caps', '')
+    plans = g.values('fps_plan')
+    memory = g.values('fps_memory')
+    if not (caps or plans or memory):
+        return [], '', ''
+    if not (caps and plans and memory) or any(not re.fullmatch(r'[1-9][0-9]?', rate) for rate in caps):
+        sys.exit(f'{g.id}: fps_profile_caps requires numeric rates, fps_plan and fps_memory')
+    if len(set(caps)) != len(caps) or g.get('fps_limit', '0') not in caps:
+        sys.exit(f'{g.id}: fps_profile_caps must be distinct and include fps_limit')
+    mains = {b.get('main') for b in g.builds().values()}
+    for key, rows, width in [('fps_plan', plans, 4), ('fps_memory', memory, 5)]:
+        for row in rows:
+            if len(row) != width or row[0] not in mains or any(re.search(r'[,;\s]', field) or not field for field in row):
+                sys.exit(f'{g.id}: invalid {key} row: {row}')
+    if {row[0] for row in plans} != {row[0] for row in memory}:
+        sys.exit(f'{g.id}: fps_plan and fps_memory must cover the same main builds')
+    return caps, ';'.join(','.join(row) for row in plans), ';'.join(','.join(row) for row in memory)
+
+
 def header(g, runtime=False):
     """the host's game_profile.h: the profile constants the host uses, as macros"""
     q = lambda s: '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
@@ -142,6 +162,7 @@ def header(g, runtime=False):
     if ft not in ('0', '30', '60'): sys.exit(f'{g.id}: fps_target must be 0, 30 or 60: {ft}')
     fl = g.get('fps_limit', '0')   # Android: the host's frame limiter's default (hle_fpslock.c fps_limit_wait, a wait before each present): 0 = none, else at most that many frames a second; DM_FPS_LIMIT and the launcher's choice override it
     if not fl.isdigit() or int(fl) and not 10 <= int(fl) <= 60: sys.exit(f'{g.id}: fps_limit must be 0 (none) or 10 to 60 frames a second: {fl}')
+    fps_caps, fps_plan, fps_memory = ([], '', '') if runtime else fps_profile(g)
     fh = g.get('fps_hold', 'on')   # whether the frame step may hold a frame longer than the cap's vsyncs when frames come late (hle_nvn.c fstep_tick): on / off
     if fh not in ('on', 'off'): sys.exit(f'{g.id}: fps_hold must be on or off: {fh}')
     try: g.cheats()   # the cheat files' names (their build gate): the host does not compile them in, but a wrong name would never load
@@ -455,6 +476,9 @@ def header(g, runtime=False):
          f'#define DM_GAME_FPS_TARGET {int(ft)}',
          f'#define DM_GAME_FPS_HOLD {int(fh == "on")}',
          f'#define DM_GAME_FPS_LIMIT {int(fl)}',
+         f'#define DM_GAME_FPS_PROFILE_CAPS {q(" ".join(fps_caps))}',
+         f'#define DM_GAME_FPS_PROFILE_PLAN {q(fps_plan)}',
+         f'#define DM_GAME_FPS_PROFILE_MEMORY {q(fps_memory)}',
          f'#define DM_GAME_UE_TEXTURE_POOL {int(utp)}',
          f'#define DM_GAME_UE_FPS_CVAR {q(ufc)}',
          f'#define DM_GAME_PRESENT_SNAP {int(ps == "on")}',

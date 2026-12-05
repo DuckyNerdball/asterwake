@@ -11,6 +11,8 @@
 // fixups UNITY_*). Monolith's native interval controls both the wait and the simulation's elapsed-time step; monolith_fps.py recognizes reviewed engine implementations and derives its
 // global (MONOLITH_INTERVAL: Xenoblade Chronicles 2 and 3, X DE). These came from upstream nxnative (f5f6d4b5, bd979ced, 62f6a52c, 50aefc12, aa9e0ff7)
 #include "hle.h"
+#include "fps_profile_plan.h"
+#include "fps_profile_memory.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <time.h>
@@ -718,7 +720,97 @@ static void sead_ctl_tune(uint64_t ctl, int target, const char *src) {
 // else the profile's fps_limit (Android only); 0 = none. Only Android waits (fps_limit_wait)
 static _Atomic int g_fps_limit = -1; static const char *g_fps_limit_src;
 void dm_fps_step_fold(void);
-__attribute__((visibility("default"))) void nxhost_fps_limit_set(int fps) { atomic_store(&g_fps_limit, fps > 0 ? fps : 0); g_fps_limit_src = "the launcher's in-game panel"; LOGQ(perf, "main: frame limit %d fps%s", fps, fps > 0 ? "" : " (none)"); dm_fps_step_fold(); }
+static struct fpw_rows profile_rows;
+static uint64_t profile_main, profile_data;
+static int profile_pair;
+static struct fpw_step_filter profile_filter;
+
+static int profile_configured(void) {
+    return PLAT_ANDROID && FPW_PROFILE_CAPS()[0];
+}
+
+static int profile_rate_supported(int fps) {
+    const char *p = FPW_PROFILE_CAPS();
+    while (*p) {
+        char *next;
+        if (strtol(p, &next, 10) == fps) return 1;
+        p = *next == ' ' ? next + 1 : next;
+    }
+    return 0;
+}
+
+int dm_fps_profile_rate(void) {
+    if (!profile_configured()) return 0;
+    const char *choice = getenv("DM_FPS_LIMIT");
+    if (!choice) return DM_GAME_FPS_LIMIT;
+    char *end;
+    long rate = strtol(choice, &end, 10);
+    return !*end && rate > 0 && rate <= 99 && profile_rate_supported((int)rate) ? (int)rate : 0;
+}
+
+int dm_fps_profile_prepare(const char *build, uint64_t data_off, uint64_t image_size) {
+    if (fpw_parse(FPW_PROFILE_MEMORY(), build, &profile_rows) <= 0) return 0;
+    for (unsigned i = 0; i < profile_rows.n; i++) {
+        const struct fpw_row *r = &profile_rows.row[i];
+        unsigned width = r->kind == 13 || !r->direct ? 8 : r->kind == 12 ? 2 * r->copies : 4 * r->copies;
+        uint64_t end = r->aux ? FPW_AUX_PAGE : image_size;
+        if (r->offset > end || width > end - r->offset ||
+            (!r->aux && r->offset < data_off)) return 0;
+        if (r->kind == 13) profile_pair = 1;
+    }
+    return fpw_rate_ok(&profile_rows, dm_fps_profile_rate());
+}
+
+static void profile_write32(uint64_t addr, uint32_t value) {
+    uint32_t *p = (uint32_t *)(uintptr_t)addr;
+    dm_guest_write_prepare(p, sizeof *p);
+    __atomic_store_n(p, value, __ATOMIC_RELAXED);
+}
+static void profile_write16(uint64_t addr, uint16_t value) {
+    uint16_t *p = (uint16_t *)(uintptr_t)addr;
+    dm_guest_write_prepare(p, sizeof *p);
+    __atomic_store_n(p, value, __ATOMIC_RELAXED);
+}
+static void profile_write64(uint64_t addr, uint64_t value) {
+    uint64_t *p = (uint64_t *)(uintptr_t)addr;
+    dm_guest_write_prepare(p, sizeof *p);
+    __atomic_store_n(p, value, __ATOMIC_RELAXED);
+}
+
+static void profile_tick(int fps) {
+    static uint64_t last;
+    static int last_rate;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now = (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+    double elapsed = last ? (double)(now - last) / 1e9 : 0;
+    last = now;
+    double pair_elapsed = elapsed;
+    if (profile_pair && !fpw_step_filter_push(&profile_filter, elapsed, &pair_elapsed)) pair_elapsed = 0;
+    fpw_apply_context_storage(&profile_rows, profile_main, profile_data, fps, elapsed, pair_elapsed,
+                              rd, profile_write32, profile_write16, profile_write64);
+    if (fps != last_rate) {
+        LOG("FPS profile: timing set for %d FPS", fps);
+        last_rate = fps;
+    }
+}
+
+void dm_fps_profile_start(uint8_t *main, uint8_t *data) {
+    int rate = dm_fps_profile_rate();
+    profile_main = (uintptr_t)main;
+    profile_data = (uintptr_t)data;
+    atomic_store(&g_fps_limit, rate);
+    profile_tick(rate);
+}
+
+__attribute__((visibility("default"))) void nxhost_fps_limit_set(int fps) {
+    if (profile_configured() &&
+        (!profile_main || !profile_rate_supported(fps) || !fpw_rate_ok(&profile_rows, fps))) return;
+    atomic_store(&g_fps_limit, fps > 0 ? fps : 0);
+    g_fps_limit_src = "the launcher's in-game panel";
+    LOGQ(perf, "main: frame limit %d fps%s", fps, fps > 0 ? "" : " (none)");
+    dm_fps_step_fold();
+}
 static int fps_limit_start(void) {
     const char *e = getenv("DM_FPS_LIMIT"); int l = e ? atoi(e) : PLAT_ANDROID ? DM_GAME_FPS_LIMIT : 0;
     if (l < 0) l = 0;
@@ -726,7 +818,13 @@ static int fps_limit_start(void) {
     if (atomic_compare_exchange_strong(&g_fps_limit, &was, l)) { g_fps_limit_src = e ? "DM_FPS_LIMIT" : "game profile fps_limit"; if (l) LOGQ(perf, "main: frame limit %d fps (%s)", l, g_fps_limit_src); }
     return atomic_load(&g_fps_limit);
 }
-static int limit_raw(void) { int l = atomic_load(&g_fps_limit); if (l < 0) l = fps_limit_start(); return l > 0 ? l : 0; }
+static int limit_raw(void) {
+    int l = atomic_load(&g_fps_limit);
+    if (profile_configured())
+        return profile_main ? fpw_effective_cap(&profile_rows, profile_main, profile_data, l, rd) : 0;
+    if (l < 0) l = fps_limit_start();
+    return l > 0 ? l : 0;
+}
 // A game with a frame step (the rewriter's stubs, a state page: loader.c) steps its game time by the vsyncs the host hands it each frame (hle_nvn.c fstep_tick). The limiter
 // alone held such a game's frames to the limit while the game went on stepping by its own interval: Ocarina of Time (0400486024DEC000) kept interval 1 (1/60 s a frame) at
 // the profile's 30 fps limit and ran at half speed, and at 25 fps uncapped at 0.4. So for such a game the limit is the frame step's cap, in whole vsyncs: 60, 30 or 20 fps
@@ -880,7 +978,7 @@ static void rate_pair_tick(void) {
 // smoothed step in sixtieths and in seconds to the module's private clock page.
 static uint64_t *frame_clock;
 static int locker_interval;
-int dm_fpslocker_interval(int requested) { return locker_interval ? 1 : requested; }
+int dm_fpslocker_interval(int requested) { return locker_interval || profile_main ? 1 : requested; }
 static void publish_clock(float seconds) {
     float pair[] = { seconds * 60.f, seconds };
     uint64_t bits;
@@ -917,12 +1015,14 @@ static void frame_clock_tick(void) {
     pthread_mutex_unlock(&lock);
 }
 void dm_fps_lock_tick(void) {
+    if (profile_main) profile_tick(limit_raw());
     fps_limit_wait();
     if (frame_clock) frame_clock_tick();
     if (locker_rate) rate_pair_tick();
     atomic_fetch_add_explicit(&g_presents, 1, memory_order_relaxed);   // sead_rate's frame count
     dynamic_resolution_tick();   // separate from the FPS cap
     half_tick();   // before the rows: its module may not be main, and it needs none of them
+    if (profile_main) return;
     static int state = -2, nlog[NROWS], target, gen = -1, start_cap; static const char *src; static uint8_t over[NROWS];
     static uint32_t orig[NROWS][2]; static uint8_t have_orig[NROWS][2];   // what a row held before the host first wrote it: put back when the cap goes to 0 while the game runs
     if (state == -1) return;

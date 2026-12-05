@@ -16,6 +16,7 @@ OOT_TSV = REPO / 'dm/games/0400486024DEC000/game.tsv'
 
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
+    public static final String NX_FPS_PLANS = "";
     public static final String NX_PROFILES = "";
 }
 '''

@@ -87,6 +87,9 @@ DM_FPS_HOLD60	developer	Performance			text			both
 DM_FPS_LIMIT	advanced	Performance	Presentation frame limit	Frame timing varies while the game is running above the desired rate.	choice	15 fps=15;20 fps=20;30 fps=30;40 fps=40;45 fps=45;60 fps=60	Game pacing	game	A lower cap can slow games that advance time once per frame.						live
 DM_FPS_PATIENCE	developer	Performance			text			both							
 DM_FPS_PIN	developer	Performance			text			both							
+DM_FPS_PROFILE_CAPS	internal	Performance			text			both						the launcher sets it from the repo profile	
+DM_FPS_PROFILE_MEMORY	internal	Memory			text			both						the launcher sets it from the repo profile	
+DM_FPS_PROFILE_PLAN	internal	Performance			text			both						the launcher sets it from the repo profile	
 DM_FPS_RETRY	developer	Performance			text			both							
 DM_FPS_TARGET	advanced	Performance	Frame rate cap		toggle			game		Game settings > Frame rate cap					
 DM_FS	developer	Diagnostics			text			both							
