@@ -1308,13 +1308,25 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     private void endProcess() {
         Companion.finish();
+        ThorLowerScreen.release(this);   // (an end through onDestroy: the cover goes first, as at end())
         ExitWatch.stopped();   // once per process: the player's end, not one to tell as unexpected
         GameReturn.homeInRecents(this, true);
-        // On its own handler: onDestroy clears ui's callbacks. The delay lets Android take the finish first, as end() always did
-        new Handler(Looper.getMainLooper()).postDelayed(() -> { saveBeforeEnd(); android.os.Process.killProcess(android.os.Process.myPid()); }, 300);
+        // On its own handler: onDestroy clears ui's callbacks. The delay lets Android take the finish first, as end() always did; the kill then waits up to END_COVER_MS
+        // for the Thor's lower-screen cover to go (ThorLowerScreen.coverGone): taken down with the process, its window stayed the system's lower-screen keyboard target
+        Handler h = new Handler(Looper.getMainLooper());
+        long until = android.os.SystemClock.uptimeMillis() + END_COVER_MS;
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!ThorLowerScreen.coverGone() && android.os.SystemClock.uptimeMillis() < until) { h.postDelayed(this, 50); return; }
+                saveBeforeEnd();
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+        }, 300);
     }
 
     private static final long END_SAVE_MS = 3000;
+    private static final long END_COVER_MS = 2000;
+
     /**
      * The host's background step before the kill, off screen: graphics drained and the pipeline cache saved (vka_pso_save(1)). onStop may not come before the kill, and a
      * cache over 32 MiB is not saved on a schedule in play (DM_VK_PCACHE_SAVE_BIG_S: a 376 MB save stalled 4 frames), so without it Stop kept none of the pipelines made in

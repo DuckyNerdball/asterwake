@@ -124,8 +124,15 @@ public final class ThorLowerScreen extends Activity {
     static void release(GameActivity owner) {
         if (game != owner) return;
         game = null;
-        if (lower != null) lower.finishAndRemoveTask();
+        if (lower == null) return;
+        // No longer a window the keyboard sits over, at once, while this process lives: a cover the process takes down with it left the Thor's lower-screen keyboard
+        // target on a dead window (no keyboard anywhere until a reboot). GameActivity.endProcess also waits for the cover to go (coverGone)
+        lower.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+        lower.finishAndRemoveTask();
     }
+
+    /** No cover: its destroy is done, and its window with it (ActivityThread removes the window in the same message, after onDestroy clears lower) */
+    static boolean coverGone() { return lower == null; }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
