@@ -3683,10 +3683,11 @@ static int slot_late_locked(int id, uint64_t serial) {
         // And among the live images: a texture ID registered again lets its old serial's map entry go at once while the image lives on (Ocarina of Time's baked-lighting
         // atlases, re-registered every 14-18 frames: the image goes two or three registrations later). Not found, the slot took the new image at once and the parts on the
         // GPU before its first content (held at a gate) sampled it unwritten: neon or missing ice in Zora's Domain. Only a pool-named image that is no level child: let go while the
-        // write is put off, it stays as a zombie (zomb_keep_locked, zomb_poll_locked). DM_VK_POOL_SWAP_LATE_LIVE (live; default 1 in Ocarina of Time, 0 elsewhere = map and
-        // zombies only, as before: Kirby Air Riders' texture IDs given to other textures may have been written at once only because their old image was not found, and
-        // put off they would show the race's images in the menu again). ponytail: a scan of the live list, only for a late write
-        int live_scan = VKA_ENV("DM_VK_POOL_SWAP_LATE_LIVE", !strcmp(DM_GAME_ID, "0400486024DEC000"));
+        // write is put off, it stays as a zombie (zomb_keep_locked, zomb_poll_locked). The put-off still needs the same shape and a live pool (moved, below), as for an image
+        // found in the map. DM_VK_POOL_SWAP_LATE_LIVE (live, default 1; 0 = map and zombies only, as before). Kirby Air Riders' race-to-menu (its menu lighting baked once from
+        // pool reads) never reached this path on 2026-12-06: no differing-image late swap in boot plus three races, menus the same with 0 and 1; that shows the path did not run
+        // there, not that it is safe where it does. ponytail: a scan of the live list, only for a late write
+        int live_scan = VKA_ENV("DM_VK_POOL_SWAP_LATE_LIVE", 1);
         for (int i = 0; !o && live_scan && i < g_nlive; i++) if (g_live[i]->serial == old && g_live[i]->pool_named && !g_live[i]->par) o = g_live[i];
         int moved = o && o->d.format == im->d.format && o->d.target == im->d.target && o->d.width == im->d.width && o->d.height == im->d.height &&
                     o->d.depth == im->d.depth && o->d.levels == im->d.levels && !img_pool_dead(o);
