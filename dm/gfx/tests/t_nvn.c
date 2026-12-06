@@ -564,6 +564,13 @@ int main(void) {
     int wr = P(nvnSyncWait)(&sf, 5000000000ull);
     uint64_t counter_after = now_ns();
     EXPECT("fence wait after submit succeeds (0 or 1)", 1, wr == 0 || wr == 1);
+    {   // a queue's sync takes its own last submission's fence, not another queue's (Ocarina of Time's second queue, 2026-12-06)
+        NVNqueue q2; static uint8_t qmem2[1 << 19]; P(nvnQueueBuilderSetQueueMemory)(&qb, qmem2, qsz); P(nvnQueueInitialize)(&q2, &qb);
+        NVNsync s2; P(nvnSyncInitialize)(&s2, &dev); P(nvnQueueFenceSync)(&q2, &s2, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
+        EXPECT("sync on the queue that submitted: its submission's fence", 1, ((sync_t *)&sf)->fence == ((queue_t *)&q)->last_fence && ((queue_t *)&q)->last_fence > 0);
+        EXPECT("sync on a queue that never submitted: fence 0, not the other queue's", 0, ((sync_t *)&s2)->fence);
+        P(nvnQueueBuilderSetQueueMemory)(&qb, qmem, qsz);
+    }
     int ub_ok = 1;
     for (int k = 0; k < 20; k++) for (int i = 0; i < 16; i++) { uint32_t w; memcpy(&w, ub + k * 64 + i * 4, 4); ub_ok &= w == (uint32_t)(k * 100 + i); }
     EXPECT("uniform buffer 20×16 words equal the recorded values", 1, ub_ok);

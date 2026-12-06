@@ -1201,7 +1201,14 @@ NVN(nvnSyncInitialize, NVNboolean, NVNsync *s, NVNdevice *d) { (void)d; *(sync_t
 NVN(nvnSyncFinalize, void, NVNsync *s) { ((sync_t *)s)->magic = 0; }
 NVN(nvnSyncSetDebugLabel, void, NVNsync *s, const char *l) { (void)s; (void)l; }
 // Fence = "all commands previously submitted to the queue have completed": record the fence value of the most recent submit
-NVN(nvnQueueFenceSync, void, NVNqueue *q, NVNsync *s, NVNsyncCondition c, int f) { (void)q; (void)c; (void)f; ((sync_t *)s)->fenced = 1; ((sync_t *)s)->fence = mtl_last_fence(); }
+// A queue's sync covers that queue's commands (NVN orders queues only through syncs): its last submission's fence, not the last any queue reserved. With the last reserved,
+// Ocarina of Time's main-queue sync could land on its other queue's submission that waits for an event the game sets only after that sync's wait: the game waited for the
+// gated work, a CPU wait opened the gate before the game had written its data, and vegetation blinked and the screen flashed white in Zora's Domain (2026-12-06; the two
+// queues submit from two threads, so a quarter of frames). DM_NVN_SYNC_ANY_QUEUE=1: the last fence any queue reserved, as before
+NVN(nvnQueueFenceSync, void, NVNqueue *q, NVNsync *s, NVNsyncCondition c, int f) {
+    (void)c; (void)f; static int any = -1; if (any < 0) { const char *e = getenv("DM_NVN_SYNC_ANY_QUEUE"); any = e && *e == '1'; }
+    ((sync_t *)s)->fenced = 1; ((sync_t *)s)->fence = any ? mtl_last_fence() : ((const queue_t *)q)->last_fence;
+}
 // A sync object that was never fenced waits until timeout, as on a real device; a fenced one is released only after the GPU has actually completed up to that fence value
 // A GPU-side wait on a sync: the host has a single Metal queue that executes submissions in order, so commands before the fence are always done first and nothing needs waiting. A sync not fenced yet (fenced later by another thread) is not waited for here; logged once
 // The Android replay (vka_worker.c) orders the queue's later work after the fence's submission; a sync not fenced yet passes at once, as a snapshot of nothing to wait for (the
@@ -1224,13 +1231,60 @@ static _Atomic uint64_t g_sync_ns;
 // SyncWait's answers by kind, and QueueFinish calls, for diagnostics (vka_draw.c, DM_VK_DISP_OBJ): [0] already signaled, [1] satisfied after a wait, [2] timed out on a fenced
 // sync, [3] a sync never fenced (timed out at once), [4] QueueFinish
 _Atomic uint64_t nvn_sync_wait_n[5];
+// The last fence reserved at each of the last two presents ([0] the latest; nvnQueuePresentTexture). A poll (timeout 0) on work fenced at or before [1] asks about work two
+// frames old, which the console's GPU has long finished, and so does a poll on a sync whose polls have failed for two presents: when ours has not, the poll waits until it is done (DM_NVN_POLL_WAIT=0: answer at once, as before). The cap only
+// keeps a fence that waits on the game itself (a submission parked on an event the game signals later) from hanging it: a hitch, never the answer "not done"
+// Metroid Prime 4 keeps three GPU-timer queries in flight and takes a free one each frame without checking: a result still pending three frames on emptied its pool (crash)
+static _Atomic uint64_t g_pres_fence[2], g_pres_n;
+enum { POLL_WAIT_NS = 250000000, POLL_RING = 16 };
+// The last failed waits, for the crash report (poll_explain, in the signal handler: read without a lock). why: u never fenced, n a poll on work under two presents old
+// (answered at once), w still not done after the poll's wait, b a blocking wait that timed out
+static struct { const void *sync; uint64_t fence, pres1, pres0, last, pres_n, waited_ns; char why; } g_poll_ring[POLL_RING];
+static _Atomic unsigned g_poll_n;
+static void poll_note(const sync_t *o, char why, uint64_t waited_ns) {
+    unsigned k = atomic_fetch_add_explicit(&g_poll_n, 1, memory_order_relaxed) % POLL_RING;
+    g_poll_ring[k].sync = o; g_poll_ring[k].fence = o->fence; g_poll_ring[k].pres1 = atomic_load(&g_pres_fence[1]); g_poll_ring[k].pres0 = atomic_load(&g_pres_fence[0]);
+    g_poll_ring[k].last = mtl_last_fence(); g_poll_ring[k].pres_n = atomic_load(&g_pres_n); g_poll_ring[k].waited_ns = waited_ns; g_poll_ring[k].why = why;
+}
+static void poll_explain(void *addr) {
+    (void)addr; unsigned n = atomic_load(&g_poll_n); if (!n) return;
+    fprintf(stderr, "[dm] fault sync waits: %u failed in all; the last %u, oldest first (u never fenced, n a poll on work under two presents old, w not done after the poll's wait, "
+                    "b a blocking wait timed out):\n", n, n < POLL_RING ? n : POLL_RING);
+    for (unsigned i = n > POLL_RING ? n - POLL_RING : 0; i < n; i++) { unsigned k = i % POLL_RING;
+        fprintf(stderr, "[dm]   %c sync %p fence %llu at present %llu (reserved at the last two presents %llu, %llu; last reserved %llu), waited %.1f ms\n", g_poll_ring[k].why, g_poll_ring[k].sync,
+                (unsigned long long)g_poll_ring[k].fence, (unsigned long long)g_poll_ring[k].pres_n, (unsigned long long)g_poll_ring[k].pres1, (unsigned long long)g_poll_ring[k].pres0,
+                (unsigned long long)g_poll_ring[k].last, g_poll_ring[k].waited_ns / 1e6); }
+}
 NVN(nvnSyncWait, NVNsyncWaitResult, const NVNsync *s, uint64_t timeout) {
     const sync_t *o = (const sync_t *)s;
-    if (!o->fenced) { atomic_fetch_add_explicit(&nvn_sync_wait_n[3], 1, memory_order_relaxed); return NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED; }
+    { static _Atomic int reg; if (!atomic_load_explicit(&reg, memory_order_relaxed) && !atomic_exchange(&reg, 1)) dm_fault_explain_register(poll_explain); }
+    if (!o->fenced) { atomic_fetch_add_explicit(&nvn_sync_wait_n[3], 1, memory_order_relaxed); poll_note(o, 'u', 0); return NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED; }
     int (*w)(uint64_t, uint64_t) = o->fenced == 2 ? mtl_wait_acq : mtl_wait;
     if (w(o->fence, 0)) { atomic_fetch_add_explicit(&nvn_sync_wait_n[0], 1, memory_order_relaxed); return NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED; }
-    uint64_t t0 = now_ns(); int ok = w(o->fence, timeout); atomic_fetch_add(&g_sync_ns, now_ns() - t0);   // the frame's blocked SyncWait time (@sync_ms)
+    int poll = !timeout, old = 0;
+    if (poll && o->fenced == 1) {   // two presents on: the work was fenced two presents ago, or this sync has failed its polls since (its FenceSync went to the queue late)
+        // A sync's first failed poll on its current fence: the present count then (+1), in a small table by address (sync_t is 16 bytes, the capture format's)
+        // ponytail: 64 slots by hash, a collision restarts the count (the wait comes up to two presents later); a table per device if games poll more syncs
+        static struct { const void *s; uint64_t fence, pres; } ff[64];
+        uint64_t pn = atomic_load_explicit(&g_pres_n, memory_order_relaxed) + 1; unsigned h = (unsigned)(((uintptr_t)o >> 4) * 0x9E3779B1u) >> 26;
+        if (ff[h].s != o || ff[h].fence != o->fence) { ff[h].s = o; ff[h].fence = o->fence; ff[h].pres = pn; }
+        old = o->fence <= atomic_load_explicit(&g_pres_fence[1], memory_order_relaxed) || pn >= ff[h].pres + 2;
+    }
+    if (old) {
+        static _Atomic unsigned nl; static int on = -1; if (on < 0) { const char *e = getenv("DM_NVN_POLL_WAIT"); on = !e || *e != '0'; }
+        unsigned k = atomic_fetch_add_explicit(&nl, 1, memory_order_relaxed);
+        if (k < 16 || !(k & (k - 1))) LOG("[nvn] late poll %u: sync %p fence %llu, not done two presents on (reserved at them %llu, %llu; now %llu)%s", k + 1, (const void *)o, (unsigned long long)o->fence,
+                                          (unsigned long long)atomic_load(&g_pres_fence[1]), (unsigned long long)atomic_load(&g_pres_fence[0]), (unsigned long long)mtl_last_fence(), on ? ": waiting until it is done" : "");
+        if (on) timeout = POLL_WAIT_NS;
+    }
+    if (!timeout) {   // (the ring skips the newest frame's work, which fails a poll every frame)
+        atomic_fetch_add_explicit(&nvn_sync_wait_n[2], 1, memory_order_relaxed);
+        if (o->fence <= atomic_load_explicit(&g_pres_fence[0], memory_order_relaxed)) poll_note(o, 'n', 0);
+        return NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED;
+    }
+    uint64_t t0 = now_ns(); int ok = w(o->fence, timeout); uint64_t waited = now_ns() - t0; atomic_fetch_add(&g_sync_ns, waited);   // the frame's blocked SyncWait time (@sync_ms)
     atomic_fetch_add_explicit(&nvn_sync_wait_n[ok ? 1 : 2], 1, memory_order_relaxed);
+    if (!ok) poll_note(o, poll ? 'w' : 'b', waited);
     return ok ? NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED : NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED;
 }
 NVN(nvnEventBuilderSetDefaults, void, NVNeventBuilder *b) { memset(b, 0, sizeof(ev_builder_t)); }
@@ -1904,7 +1958,8 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     mtl_sub_index((const uint64_t *)h, n);
     for (int i = 0; i < n; i++) { mtl_exec_rest((const uint64_t *)h + i + 1, n - i - 1); mtl_exec((const uint8_t *)h[i]); }
     mtl_exec_rest(NULL, 0);
-    mtl_sub_commit();
+    uint64_t f0 = mtl_last_fence(); mtl_sub_commit();
+    if (mtl_last_fence() != f0) ((queue_t *)q)->last_fence = mtl_last_fence();   // (under g_sub_mu: this submission's fence; an empty one reserves none and keeps the last)
     pthread_mutex_unlock(&g_sub_mu);
     uint64_t dw = now_ns() - t0;
     atomic_fetch_add(&g_nvn_ns, dw); atomic_fetch_add(&g_sub_wall_ns, dw);
@@ -2626,6 +2681,7 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
         nvn_cap_present(t, crop);   // DM_NVN_CAPTURE (nvn_capture.inc)
         o->ticket[idx] = mtl_present(t, present_period(o) / 1e9, crop);
         o->pfence[idx] = mtl_last_fence();
+        atomic_store(&g_pres_fence[1], atomic_load(&g_pres_fence[0])); atomic_store(&g_pres_fence[0], o->pfence[idx]); atomic_fetch_add(&g_pres_n, 1);
     }
     gfx_leave();
     atomic_fetch_add(&g_nvn_ns, now_ns() - t0);

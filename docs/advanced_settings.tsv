@@ -260,6 +260,7 @@ DM_NVN_PASSDUMP	developer	Diagnostics			text			both
 DM_NVN_PASSDUMP_ALL	developer	Diagnostics			text			both							
 DM_NVN_PASSGPU	internal	Diagnostics			text			both						Mac or iOS only	
 DM_NVN_PASSGPU_SERIAL	developer	Diagnostics			text			both							
+DM_NVN_POLL_WAIT	developer	Graphics			text			both							
 DM_NVN_POOLS	developer	Diagnostics			text			both							
 DM_NVN_PREDICT	developer	Graphics			text			both							
 DM_NVN_PREFETCH	developer	Graphics			text			both							
@@ -278,6 +279,7 @@ DM_NVN_SKIP_SMALL	developer	Diagnostics			text			both
 DM_NVN_SLICE_MERGE	developer	Graphics			text			both							
 DM_NVN_SNAPRAW	developer	Diagnostics			text			both							
 DM_NVN_STORAGE_FIRST_USE	developer	Graphics			text			both							
+DM_NVN_SYNC_ANY_QUEUE	developer	Graphics			text			both							
 DM_NVN_T2T_FROM	developer	Diagnostics			text			both							
 DM_NVN_T2T_TRACE	developer	Diagnostics			text			both							
 DM_NVN_TBDR	developer	Graphics			text			both							
@@ -588,7 +590,10 @@ DM_VK_FSR3_SHARP	developer	Graphics			text			both
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both							
 DM_VK_FSR_SHARP	developer	Graphics			text			both							
 DM_VK_FS_NAN_ZERO	developer	Graphics			text			both							
+DM_VK_GATE_AFTER_PRESENT	developer	Performance			text			both							
+DM_VK_GATE_CPU_MS	developer	Graphics			text			both							
 DM_VK_GATE_EVENT	developer	Graphics			text			both							
+DM_VK_GATE_SYNC_OPENS	developer	Graphics			text			both							
 DM_VK_GMEM_REACH	developer	Diagnostics			text			both							
 DM_VK_GPL	advanced	Performance	Pipeline libraries	the GPU time per frame is high after new pipelines (Off builds each one whole and optimized)	toggle	Off=0;On=1	On where the device has them with fast linking; Kirby Air Riders' profile recommends Off on the Adreno 740 (Game settings)	both	Off makes each new pipeline slower to build (a longer stall the first time).				slow;fps		
 DM_VK_GPL_GIVEUP	developer	Graphics			text			both							
@@ -765,6 +770,7 @@ DM_VK_POOL_SHARE_LOG	developer	Diagnostics			text			both
 DM_VK_POOL_SHARE_REDRAWN	developer	Diagnostics			text			both							
 DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both							
 DM_VK_POOL_SWAP_LATE	developer	Graphics			text			both							
+DM_VK_POOL_SWAP_LATE_LIVE	developer	Graphics			text			both							
 DM_VK_POOL_SWAP_LATE_SAME	developer	Diagnostics			text			both							
 DM_VK_PREDICT	advanced	Performance	Predict unseen pipelines	first visits to new places stutter; it lengthens the first Compiling pipelines screen once to cut those stalls	toggle	Off=0;On=1	Off: only recorded pipelines are made in the boot hold	game	Not yet measured on a device. The predictions are kept in a file of their own (up to 256 MB on disk), not in memory.	Game settings > Predict unseen pipelines					
 DM_VK_PREDICT_HEAVY	developer	Performance			text			both							
