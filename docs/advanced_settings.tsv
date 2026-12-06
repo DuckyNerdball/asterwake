@@ -260,6 +260,7 @@ DM_NVN_PASSDUMP	developer	Diagnostics			text			both
 DM_NVN_PASSDUMP_ALL	developer	Diagnostics			text			both							
 DM_NVN_PASSGPU	internal	Diagnostics			text			both						Mac or iOS only	
 DM_NVN_PASSGPU_SERIAL	developer	Diagnostics			text			both							
+DM_NVN_POLL_WAIT	developer	Graphics			text			both							
 DM_NVN_POOLS	developer	Diagnostics			text			both							
 DM_NVN_PREDICT	developer	Graphics			text			both							
 DM_NVN_PREFETCH	developer	Graphics			text			both							
