@@ -5,7 +5,7 @@
 <p align="center">Switch 2 games, and a growing set of Switch 1 games, from your own dumps on Android.<br>
 Built and tested on the AYN Thor.</p>
 
-<p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/tag/v1.0.6">Download Asterwake 1.0.6</a></b> ·
+<p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/tag/v1.0.7">Download Asterwake 1.0.7</a></b> ·
 <a href="#install">Install</a> · <a href="ASTERWAKE.md">Build</a> · <a href="https://github.com/Link-248/asterwake/releases">All releases</a></p>
 
 > [!NOTE]
@@ -124,7 +124,7 @@ Each one is a Recommended option on the Adreno 740; the game notes have the deta
 such as the bundled Turnip) and your own dump of the game. Most games want 12 GB of RAM or more, Mario Kart World a
 16 GB device. A Windows PC or a Mac and a cooler help.
 
-1. Install the [Asterwake APK](https://github.com/Link-248/asterwake/releases/tag/v1.0.6).
+1. Install the [Asterwake APK](https://github.com/Link-248/asterwake/releases/tag/v1.0.7).
 2. Tap **Add game** and pick your game's file, or any file inside a dump folder to add that folder. For a folder the
    app needs All files access: it asks, or offers to copy the folder.
 3. Tap **Prepare**. The code step takes minutes; the shaders take longer. It runs in the background and can be paused;
@@ -170,6 +170,8 @@ Some guides were written for the upstream app: where they name its APK or releas
 
 ## Releases
 
+- **[1.0.7](https://github.com/Link-248/asterwake/releases/tag/v1.0.7)**: Metroid Prime 4 without its stalls and its timer crash, and
+  Ocarina of Time's Zora's Domain without the blinking vegetation, white flashes, menu hitch and pillar garbage.
 - **[1.0.6](https://github.com/Link-248/asterwake/releases/tag/v1.0.6)**: card styles for the Home screen (Square, Portrait or Wide, in every
   layout) and a fix for the crash when opening Settings › Display › Companion.
 - **[1.0.5](https://github.com/Link-248/asterwake/releases/tag/v1.0.5)**: companions that patch the game (Pokémon Legends: Z-A 2.0.2's lower
