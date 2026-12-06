@@ -878,6 +878,8 @@ uint64_t nxhost_game_present(void) { return atomic_load_explicit(&g_last_game_pr
 // A frame whose submissions are all on the queue already, with DM_VK_PRESENT_ORDER on (the default): its copy (and frame generation's work) need no wait for it (see present_one)
 // (Not with the test switch DM_VK_TEST_HANG set: its copy must wait for a timeline value)
 static int present_order(uint64_t fence) { return VKA_ENV("DM_VK_PRESENT_ORDER", 1) && !getenv("DM_VK_TEST_HANG") && fence <= __atomic_load_n(&V.tl_queued, __ATOMIC_ACQUIRE); }
+// The longest a present waits until no gate is pending (present_one; 30 on Turnip, 150 there with render conditions on the GPU, else 0: below)
+static double present_gate_wait_ms(void) { return VKA_ENVF("DM_VK_PRESENT_GATE_WAIT", V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? (VKA_ENV("DM_VK_RC_GPU", 0) ? 150.0 : 30.0) : 0.0); }
 static int present_one(const pq_item *it) {
     if (!g_surf || vka_hung()) return 0;
     { static int rw = -1; int w = rot_wanted(); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_recreate = 1; } rw = w; }
@@ -999,8 +1001,7 @@ static int present_one(const pq_item *it) {
     // already shows the image. DM_VK_PRESENT_GATE_WAIT=<ms> (live; 30 on Turnip, 0 = off elsewhere): the longest wait, after which the present goes on as before.
     // 150 on Turnip with render conditions decided on the GPU (DM_VK_RC_GPU=1): at 30 the copy could go with a gated submission pending and Android showed a frame from
     // 4 frames back, which RC on made more frequent (Ocarina of Time, Castle Town, 2026-11-25)
-    double gw_def = V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? (VKA_ENV("DM_VK_RC_GPU", 0) ? 150.0 : 30.0) : 0.0;
-    uint64_t gw_ns = (uint64_t)(VKA_ENVF("DM_VK_PRESENT_GATE_WAIT", gw_def) * 1e6), gw_t0 = now_ns(); int gw_had = 0, gw_left = 0;
+    uint64_t gw_ns = (uint64_t)(present_gate_wait_ms() * 1e6), gw_t0 = now_ns(); int gw_had = 0, gw_left = 0;
     for (;;) {
         pthread_mutex_lock(&V.qmu);
         gw_left = vka_hung() ? 0 : vka_gate_pending();
@@ -1144,6 +1145,23 @@ void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int cr
     pthread_mutex_unlock(&g_pmu);
 }
 uint64_t vka_present_inline(const tex_t *t, double period_s, const int crop[4]) { uint64_t tk = vka_present_reserve(); vka_present_fill(tk, t, period_s, crop); return tk; }
+// The replay, before it makes a gate (vka_worker.c qs_gate_cb): every present it filled so far handed to the queue first. Present N is filled when the replay reaches it and
+// the replay goes on into frame N+1, whose first submission waits for an event the game sets only after its next acquire (Ocarina of Time writes the frame's lighting, then
+// signals). Made before present N's copy was queued, that gate held present N (present_one waits until no gate is pending), the game's acquire waited for present N and the
+// gate for the game: the cap then showed a frame without its copy (white flashes), or a CPU wait opened the gate before the game had written its lighting (vegetation
+// blinking in Zora's Domain, 2026-12-06). Waited for here, the copy is on the queue before the gate exists, and a present only waits for its own frame's gates. Capped at
+// the present's gate wait plus 50 ms (its acquire); none where presents do not wait for gates. DM_VK_GATE_AFTER_PRESENT=0 (live): not waited for
+void vka_present_settle(void) {
+    double ms = present_gate_wait_ms();
+    if (!(ms > 0) || vka_hung() || !VKA_ENV("DM_VK_GATE_AFTER_PRESENT", 1)) return;
+    pthread_mutex_lock(&g_pmu);
+    if (g_thread_up && g_pq_done < g_pq_fill) {
+        uint64_t ns = (uint64_t)((ms + 50.0) * 1e6); struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+        dl.tv_sec += (time_t)(ns / 1000000000u); dl.tv_nsec += (long)(ns % 1000000000u); if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
+        while (g_thread_up && g_pq_done < g_pq_fill) if (pthread_cond_timedwait(&g_pcv, &g_pmu, &dl)) break;
+    }
+    pthread_mutex_unlock(&g_pmu);
+}
 void mtl_present_wait(uint64_t tk) { pthread_mutex_lock(&g_pmu); while (g_pq_done < tk) pthread_cond_wait(&g_pcv, &g_pmu); pthread_mutex_unlock(&g_pmu); }
 void mtl_present_flush(void) { pthread_mutex_lock(&g_pmu); uint64_t h = g_pq_in; pthread_mutex_unlock(&g_pmu); mtl_present_wait(h); }
 // The acquire sync of a window image (hle_nvn.c WindowAcquireTexture): the fence of the commits that drew it when it was last presented, not every commit so far. By the time

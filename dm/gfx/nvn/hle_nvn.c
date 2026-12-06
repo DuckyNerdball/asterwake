@@ -1201,7 +1201,14 @@ NVN(nvnSyncInitialize, NVNboolean, NVNsync *s, NVNdevice *d) { (void)d; *(sync_t
 NVN(nvnSyncFinalize, void, NVNsync *s) { ((sync_t *)s)->magic = 0; }
 NVN(nvnSyncSetDebugLabel, void, NVNsync *s, const char *l) { (void)s; (void)l; }
 // Fence = "all commands previously submitted to the queue have completed": record the fence value of the most recent submit
-NVN(nvnQueueFenceSync, void, NVNqueue *q, NVNsync *s, NVNsyncCondition c, int f) { (void)q; (void)c; (void)f; ((sync_t *)s)->fenced = 1; ((sync_t *)s)->fence = mtl_last_fence(); }
+// A queue's sync covers that queue's commands (NVN orders queues only through syncs): its last submission's fence, not the last any queue reserved. With the last reserved,
+// Ocarina of Time's main-queue sync could land on its other queue's submission that waits for an event the game sets only after that sync's wait: the game waited for the
+// gated work, a CPU wait opened the gate before the game had written its data, and vegetation blinked and the screen flashed white in Zora's Domain (2026-12-06; the two
+// queues submit from two threads, so a quarter of frames). DM_NVN_SYNC_ANY_QUEUE=1: the last fence any queue reserved, as before
+NVN(nvnQueueFenceSync, void, NVNqueue *q, NVNsync *s, NVNsyncCondition c, int f) {
+    (void)c; (void)f; static int any = -1; if (any < 0) { const char *e = getenv("DM_NVN_SYNC_ANY_QUEUE"); any = e && *e == '1'; }
+    ((sync_t *)s)->fenced = 1; ((sync_t *)s)->fence = any ? mtl_last_fence() : ((const queue_t *)q)->last_fence;
+}
 // A sync object that was never fenced waits until timeout, as on a real device; a fenced one is released only after the GPU has actually completed up to that fence value
 // A GPU-side wait on a sync: the host has a single Metal queue that executes submissions in order, so commands before the fence are always done first and nothing needs waiting. A sync not fenced yet (fenced later by another thread) is not waited for here; logged once
 // The Android replay (vka_worker.c) orders the queue's later work after the fence's submission; a sync not fenced yet passes at once, as a snapshot of nothing to wait for (the
@@ -1951,7 +1958,8 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     mtl_sub_index((const uint64_t *)h, n);
     for (int i = 0; i < n; i++) { mtl_exec_rest((const uint64_t *)h + i + 1, n - i - 1); mtl_exec((const uint8_t *)h[i]); }
     mtl_exec_rest(NULL, 0);
-    mtl_sub_commit();
+    uint64_t f0 = mtl_last_fence(); mtl_sub_commit();
+    if (mtl_last_fence() != f0) ((queue_t *)q)->last_fence = mtl_last_fence();   // (under g_sub_mu: this submission's fence; an empty one reserves none and keeps the last)
     pthread_mutex_unlock(&g_sub_mu);
     uint64_t dw = now_ns() - t0;
     atomic_fetch_add(&g_nvn_ns, dw); atomic_fetch_add(&g_sub_wall_ns, dw);
