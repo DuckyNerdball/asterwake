@@ -308,6 +308,7 @@ static vka_img *g_lrz_prev;   // the depth image of the last pass that had one (
 enum { ZOMB_FRAMES = 3, LATE_FRAMES = 4 };
 typedef struct { vka_img *im; uint64_t frame; } zomb_t;
 static zomb_t *g_zomb; static int g_nzomb, g_zombcap; static uint64_t g_zomb_n;
+static int idlog_serial(uint64_t serial);
 // Images a pool slot named, let go (g_rel, under g_tmu; DM_VK_POOL_REL_REWRITE, live, default 1): their slots are written again at the next submission (vka_tex_prepare,
 // rel_rewrite_locked). On NVN a texture's descriptor stays in the pool after the texture is finalized and still reads its storage, and games read it there (Kirby Air
 // Riders' Air Ride menu bakes its vertex lighting with compute dc18 from light-probe textures whose texture objects it finalized after the boot menu). The slot kept the
@@ -358,8 +359,11 @@ static void unref_locked(vka_img *im) {
     g_img_bytes -= im->bytes;
     if (im->soft) { g_soft_n--; g_soft_bytes -= im->soft_saved; }
     if (im->pool_named && VKA_ENV("DM_VK_POOL_REL_REWRITE", 1)) { if (g_nrel < REL_MAX) g_rel[g_nrel++] = im->serial; else g_rel_over = 1; }
-    if (zomb_keep_locked(im)) return;
+    int kept = zomb_keep_locked(im);
     uint64_t f = im->last_fence ? im->last_fence : (vka_fence_last() + 1);
+    if (idlog_serial(im->serial)) VLOG("id log: frame %llu serial %llu image let go: %s, %s", (unsigned long long)vka_frame(), (unsigned long long)im->serial,
+                                       im->pool_named ? "named by a pool slot" : "named by no pool slot", kept ? "kept as a zombie" : "destroyed after its last fence");
+    if (kept) return;
     vka_after(f, img_destroy, im);
 }
 static void park_expire(uint64_t cur) {   // caller holds g_tmu: parked images past DM_VK_IMG_PARK frames (all of them once it is 0) go
@@ -3676,6 +3680,14 @@ static int slot_late_locked(int id, uint64_t serial) {
     if (on && VKA_ENV("DM_VK_POOL_SWAP_LATE_SAME", 1)) {
         vka_img *o = NULL; smap_ent *os = map_get(old); if (os) o = os->im;
         for (int z = 0; !o && z < g_nzomb; z++) if (g_zomb[z].im->serial == old) o = g_zomb[z].im;
+        // And among the live images: a texture ID registered again lets its old serial's map entry go at once while the image lives on (Ocarina of Time's baked-lighting
+        // atlases, re-registered every 14-18 frames: the image goes two or three registrations later). Not found, the slot took the new image at once and the parts on the
+        // GPU before its first content (held at a gate) sampled it unwritten: neon or missing ice in Zora's Domain. Only a pool-named image that is no level child: let go while the
+        // write is put off, it stays as a zombie (zomb_keep_locked, zomb_poll_locked). DM_VK_POOL_SWAP_LATE_LIVE (live; default 1 in Ocarina of Time, 0 elsewhere = map and
+        // zombies only, as before: Kirby Air Riders' texture IDs given to other textures may have been written at once only because their old image was not found, and
+        // put off they would show the race's images in the menu again). ponytail: a scan of the live list, only for a late write
+        int live_scan = VKA_ENV("DM_VK_POOL_SWAP_LATE_LIVE", !strcmp(DM_GAME_ID, "0400486024DEC000"));
+        for (int i = 0; !o && live_scan && i < g_nlive; i++) if (g_live[i]->serial == old && g_live[i]->pool_named && !g_live[i]->par) o = g_live[i];
         int moved = o && o->d.format == im->d.format && o->d.target == im->d.target && o->d.width == im->d.width && o->d.height == im->d.height &&
                     o->d.depth == im->d.depth && o->d.levels == im->d.levels && !img_pool_dead(o);
         if (!moved) {
@@ -3683,6 +3695,8 @@ static int slot_late_locked(int id, uint64_t serial) {
             if (n <= 8 || !(n & (n - 1))) VLOGQ(pool, "pool slot %d: a new image (serial %llu, %ux%u format %#x) replaces serial %llu (%s): written at once, the ID went to another texture (%llu so far)",
                                                id, (unsigned long long)serial, im->w, im->h, im->d.format, (unsigned long long)old,
                                                !o ? "not found" : img_pool_dead(o) ? "its pool was finalized" : "another shape or format", (unsigned long long)n);
+            if (idlog_id(id)) VLOG("id log: frame %llu ID %d slot write: image serial %llu replaces serial %llu (%s): written at once", (unsigned long long)vka_frame(), id, (unsigned long long)serial,
+                                   (unsigned long long)old, !o ? "not found" : img_pool_dead(o) ? "its pool was finalized" : "another shape or format");
             return 0;
         }
     }

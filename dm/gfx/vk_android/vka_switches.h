@@ -308,6 +308,7 @@
     X(DM_VK_POOL_SHARE_REDRAWN,  1, live, pool, "", 0, "(undocumented)") \
     X(DM_VK_POOL_SLOT_BIND,      0, live, pool, "", 0, "1: a direct texture or image binding writes its own view (its shape and class) into the pool table's slot, as...") \
     X(DM_VK_POOL_SWAP_LATE,      1, live, pool, "", 0, "0: a pool slot that gets a new image is written at once and an image is destroyed at its release, as before...") \
+    X(DM_VK_POOL_SWAP_LATE_LIVE, 0, live, pool, "", 0, "1: a late pool slot swap also looks for the old image among the live images (default 1 in Ocarina of Time, 0 elsewhere)") \
     X(DM_VK_POOL_SWAP_LATE_SAME, 1, live, pool, "", 0, "0: no late pool slot swap to the same image (default 1)") \
     X(DM_VK_PREDICT,             0, restart, pso, "", 0, "1: in the boot hold, one recorded recipe for each declared program no recipe names, compiled into a prediction store and loaded when a draw needs it...") \
     X(DM_VK_PREDICT_HEAVY,       2, restart, pso, "", 0, "=<n> (default 2): boot predictions with a .heavy shader compiling at once, each in an ordinary slot of the gate (1: one at a time; recorded keys' run alone)") \
