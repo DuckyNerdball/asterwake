@@ -25,10 +25,11 @@ DM_APP_VERSION	developer	Game			text			both
 DM_AUDIO	internal	Audio			text			both						Mac or iOS only	
 DM_AUDIO_DUMP	developer	Diagnostics			text			both							
 DM_AUDIO_FEED	developer	Audio			text			both							
+DM_AUDIO_FOLLOW	developer	Audio			text			both							
 DM_AUDIO_MUTE	internal	Audio			text			both						Mac or iOS only	
 DM_AUDIO_STALL_MS	developer	Diagnostics			text			both							
+DM_AUDIO_VOLUME	internal	Audio			text			both						the launcher sets it from the Volume setting	
 DM_AUDREN_TRACE	developer	Diagnostics			text			both							
-DM_AUDREN_WAIT	developer	Audio			text			both							
 DM_AV1_DAV1D	developer	Diagnostics			text			both							
 DM_AV1_DAV1D_FP	developer	Game			text			both							
 DM_AV1_MC_FAIL	developer	Diagnostics			text			both							
@@ -849,6 +850,8 @@ DM_VK_SB_PEEK_AT	developer	Diagnostics			text			both
 DM_VK_SB_PEEK_FROM	developer	Diagnostics			text			both							
 DM_VK_SB_PEEK_LINES	developer	Diagnostics			text			both							
 DM_VK_SB_WATCH	developer	Diagnostics			text			both							
+DM_VK_SCRATCH_KEEP_MS	developer	Graphics			text			both							
+DM_VK_SCRATCH_READY	developer	Graphics			text			both							
 DM_VK_SET_NULLS	developer	Diagnostics			text			both							
 DM_VK_SHADER_STATS	developer	Diagnostics			text			both							
 DM_VK_SHARED_SPILL_MB	developer	Graphics			text			both							
@@ -898,6 +901,7 @@ DM_VK_TEX_STATS_LEVELS	developer	Diagnostics			text			both
 DM_VK_TEX_STATS_LINES	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_TABLE	developer	Diagnostics			text			both							
 DM_VK_TEX_TRACK	developer	Diagnostics			text			both							
+DM_VK_TEX_WILLNEED	developer	Graphics			text			both							
 DM_VK_TF	developer	Graphics			text			both							
 DM_VK_TF_BARRIER	developer	Graphics			text			both							
 DM_VK_TF_GS	developer	Graphics			text			both							

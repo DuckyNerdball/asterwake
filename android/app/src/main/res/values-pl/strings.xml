@@ -60,6 +60,7 @@
     <string name="common_help">Pomoc</string>
     <string name="common_hide">Ukryj</string>
     <string name="common_import_pack">Importuj pakiet…</string>
+    <string name="common_muted">Wyciszony</string>
     <string name="common_not_in_this_app_version">Niedostępne w tej wersji aplikacji</string>
     <string name="common_on_screen_controls">Sterowanie na ekranie</string>
     <string name="common_open_settings">Otwórz ustawienia</string>
@@ -83,6 +84,7 @@
     <string name="common_upscaler">Skaler</string>
     <string name="common_use_fast_cores">Używaj szybkich rdzeni</string>
     <string name="common_users">Użytkownicy</string>
+    <string name="common_volume">Głośność</string>
     <string name="home_a_command_from_another_app">Polecenie z innej aplikacji zostało zignorowane (Ustawienia › Sterowanie ADB jest wyłączone)</string>
     <string name="home_a_shortcut_that_starts_this">Skrót uruchamiający tę grę</string>
     <string name="home_a_zip_or_a_pack">Plik .zip lub folder pakietu</string>
@@ -231,6 +233,8 @@
     <string name="settings_update_backup_failed_message">Nie udało się skopiować tych zapisów. Twoje zapisy są bez zmian.</string>
     <string name="settings_update_anyway">Aktualizuj mimo to</string>
     <string name="settings_up_to_date_on_stable">Masz aktualną wersję na Stable (v%1$s). Mała poprawka, v%2$s, jest na kanale Hotfix.</string>
+    <string name="settings_music_or_a_video_keeps">Muzyka lub wideo grają dalej obok gry; połączenie telefoniczne nadal wstrzymuje jej dźwięk</string>
+    <string name="settings_play_with_other_apps_sound">Graj z dźwiękiem innych aplikacji</string>
     <string name="settings_project_page">Asterwake na GitHubie</string>
     <string name="settings_remove_leftovers_and_old_files">Usuwa pozostałości i stare pliki; nigdy zapisów</string>
     <string name="settings_sample_games">Przykładowe gry</string>
@@ -239,6 +243,7 @@
     <string name="settings_show_hide_button">Przycisk pokaż / ukryj</string>
     <string name="settings_showing_the_rows_made_for">Pokazano wiersze przeznaczone do testów: Zaawansowana rozdzielczość i Rozdzielczość dynamiczna</string>
     <string name="settings_starting">Uruchamianie…</string>
+    <string name="settings_starting_a_game_pauses_music">Uruchomienie gry wstrzymuje muzykę lub wideo, jak w większości gier</string>
     <string name="settings_storage">Pamięć</string>
     <string name="settings_test_builds_shows_sample_tiles">Wersje testowe: pokazuje przykładowe kafelki na ekranie głównym, by ocenić wygląd</string>
     <string name="settings_tester_settings">Ustawienia testera</string>
@@ -252,6 +257,7 @@
     <string name="settings_ui_sounds">Dźwięki interfejsu</string>
     <string name="settings_update">Aktualizuj</string>
     <string name="settings_updates">Aktualizacje</string>
+    <string name="settings_volume_note">Wszystkie gry i dźwięki interfejsu; każda gra może to zmienić.</string>
     <string name="settings_what_s_new">Co nowego</string>
     <string name="settings_while_home_shows_a_game">Gdy ekran główny pokazuje przygotowywaną grę</string>
     <string name="settings_xbox_button_label_swap">Zamiana etykiet przycisków Xbox</string>

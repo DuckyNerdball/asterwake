@@ -24,7 +24,7 @@ class MipViews(unittest.TestCase):
             tex[tex.index("typedef struct { int id; uint8_t dim, bucket; uint32_t ver, gen;"):tex.index("int vka_tex_id_in_pass_rec(")],
             tex[tex.index("int vka_img_samp_rec("):tex.index("// The Vulkan format texture ID")],
             tex[tex.index("void vka_tex_drop_pool("):tex.index("static _Thread_local int t_view_strict")],
-            tex[tex.index("static unsigned redirty_ids("):tex.index("static int img_rebase(")],
+            tex[tex.index("static void redirty_id("):tex.index("static int img_rebase(")],
         ]
         harness = r'''
 #include <assert.h>

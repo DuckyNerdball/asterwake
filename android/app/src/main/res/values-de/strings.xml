@@ -60,6 +60,7 @@
     <string name="common_help">Hilfe</string>
     <string name="common_hide">Ausblenden</string>
     <string name="common_import_pack">Paket importieren…</string>
+    <string name="common_muted">Stumm</string>
     <string name="common_not_in_this_app_version">Nicht in dieser App-Version</string>
     <string name="common_on_screen_controls">Bildschirmsteuerung</string>
     <string name="common_open_settings">Einstellungen öffnen</string>
@@ -83,6 +84,7 @@
     <string name="common_upscaler">Upscaler</string>
     <string name="common_use_fast_cores">Schnelle Kerne verwenden</string>
     <string name="common_users">Nutzer</string>
+    <string name="common_volume">Lautstärke</string>
     <string name="home_a_command_from_another_app">Ein Befehl einer anderen App wurde ignoriert (Einstellungen › ADB-Steuerung ist aus)</string>
     <string name="home_a_shortcut_that_starts_this">Eine Verknüpfung, die dieses Spiel startet</string>
     <string name="home_a_zip_or_a_pack">Eine .zip-Datei oder ein Paketordner</string>
@@ -229,6 +231,8 @@
     <string name="settings_update_backup_failed_message">Diese Spielstände konnten nicht gesichert werden. Deine Spielstände sind unverändert.</string>
     <string name="settings_update_anyway">Trotzdem updaten</string>
     <string name="settings_up_to_date_on_stable">Du bist auf Stable aktuell (v%1$s). Eine kleine Korrektur, v%2$s, ist im Hotfix-Kanal erschienen.</string>
+    <string name="settings_music_or_a_video_keeps">Musik oder ein Video läuft neben dem Spiel weiter; ein Anruf pausiert seinen Ton weiterhin</string>
+    <string name="settings_play_with_other_apps_sound">Mit dem Ton anderer Apps spielen</string>
     <string name="settings_project_page">Asterwake auf GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Reste und alte Dateien entfernen; nie Spielstände</string>
     <string name="settings_sample_games">Beispielspiele</string>
@@ -237,6 +241,7 @@
     <string name="settings_show_hide_button">Ein-/Ausblenden-Taste</string>
     <string name="settings_showing_the_rows_made_for">Zeigt die Zeilen für Tests: Erweiterte Auflösung und Dynamische Auflösung</string>
     <string name="settings_starting">Wird gestartet…</string>
+    <string name="settings_starting_a_game_pauses_music">Ein Spielstart pausiert Musik oder ein Video, wie bei den meisten Spielen</string>
     <string name="settings_storage">Speicher</string>
     <string name="settings_test_builds_shows_sample_tiles">Test-Builds: zeigt Beispielkacheln auf Home, um das Aussehen zu beurteilen</string>
     <string name="settings_tester_settings">Tester-Einstellungen</string>
@@ -250,6 +255,7 @@
     <string name="settings_ui_sounds">UI-Sounds</string>
     <string name="settings_update">Update</string>
     <string name="settings_updates">Updates</string>
+    <string name="settings_volume_note">Alle Spiele und UI-Töne; jedes Spiel kann dies überschreiben.</string>
     <string name="settings_what_s_new">Neuigkeiten</string>
     <string name="settings_while_home_shows_a_game">Solange Home ein Spiel zeigt, das vorbereitet wird</string>
     <string name="settings_xbox_button_label_swap">Xbox-Tastenbeschriftung tauschen</string>

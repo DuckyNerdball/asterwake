@@ -92,6 +92,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         Native.audioInterrupt(intr);
     }
     private boolean requestFocus() { boolean g = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED; focusState.requested(g); return g; }
+    private AudioManager.OnModeChangedListener audioMode;   // Play with other apps' sound: no focus, a phone call interrupts the sound through the audio mode (AudioFocus.interrupts)
     private volatile AudioDeviceCallback route;
     private boolean routeReady;
 
@@ -750,6 +751,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         int picSize = Prefs.pictureSize(this, id);   // the in-game panel's Picture size; 100 (the default) is not passed
         if (picSize < PictureFit.SIZE_MAX) env.add("DM_VK_PICTURE_SIZE=" + picSize);
+        String vol = AppVolume.envLine(Prefs.volume(this, id));   // the app's volume (Settings, Game settings, the in-game panel); 100 (full) is not passed
+        if (vol != null) env.add(vol);
         String lang = GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
         if (lang != null) env.add(lang);
         env.addAll(Users.env(this));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
@@ -1377,6 +1380,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (inputManager != null) inputManager.unregisterInputDeviceListener(this);
         if (audio != null) {
             if (focus != null) audio.abandonAudioFocusRequest(focus);
+            if (audioMode != null) { audio.removeOnModeChangedListener(audioMode); audioMode = null; }
             if (route != null) { audio.unregisterAudioDeviceCallback(route); route = null; }
         }
         boolean ends = RunGuard.endsProcess(isFinishing(), isChangingConfigurations());
@@ -1575,13 +1579,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (resumedNow) Native.lifecycle(3);
         if (resumedNow && !paused) { Native.motionStart(); padMotion.resume(); }   // the screen was resumed before the game started (onResume then did nothing): the sensors start here
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN).build())
-                .setOnAudioFocusChangeListener(this::focusChanged, ui)
-                .build();
-        // Granted at once calls no listener: an interruption the screen that went saw (a call while in the background) is over for this one
-        if (requestFocus()) Native.audioInterrupt(false);
-        else Native.note("audio focus not granted at start");
+        // Settings › Play with other apps' sound (Prefs.mixAudio, off by default). On: no audio focus, so the game plays beside a video in picture-in-picture or music,
+        // and only a phone call interrupts it, through the audio mode (AudioFocus.interrupts), which also ends an interruption the screen that went saw once the call is
+        // over. Off: the focus request
+        if (Prefs.mixAudio(this)) {
+            audioMode = m -> Native.audioInterrupt(AudioFocus.interrupts(m));
+            audio.addOnModeChangedListener(getMainExecutor(), audioMode);
+            Native.audioInterrupt(AudioFocus.interrupts(audio.getMode()));
+            Native.note("audio: playing with other apps' sound, no audio focus (Settings)");
+        } else {
+            focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN).build())
+                    .setOnAudioFocusChangeListener(this::focusChanged, ui)
+                    .build();
+            // Granted at once calls no listener: an interruption the screen that went saw (a call while in the background) is over for this one
+            if (requestFocus()) Native.audioInterrupt(false);
+            else Native.note("audio focus not granted at start");
+        }
         // The callback first reports the devices already there: only later changes reopen the streams
         route = new AudioDeviceCallback() {
             @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { if (routeReady) Native.audioRouteChanged(); }
@@ -1723,6 +1737,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             ThorLowerScreen.showFor(this);
         }
         if (!started) return;
+        Native.audioVolume(AppVolume.gain(Prefs.volume(this, titleId())));   // a volume changed in the launcher meanwhile (the game's own, or the default)
         // back from the background: stays suspended (4 before 2, so the host never lets it run in between) until the tap
         if (stopped && !paused && Prefs.pauseOnReturn(this, titleId()) && !getIntent().getBooleanExtra("no_pause", false)) {
             paused = true; Native.lifecycle(4);
@@ -1735,6 +1750,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (requestFocus()) { Native.note("audio focus asked for again on the return: granted"); Native.audioInterrupt(false); }
             else Native.note("audio focus asked for again on the return: refused");
         }
+        // Play with other apps' sound (no focus): the sound on the return follows the audio mode as it is now, only a call still going on keeps it interrupted
+        if (audio != null && audioMode != null) Native.audioInterrupt(AudioFocus.interrupts(audio.getMode()));
         Native.lifecycle(2);
     }
     @Override protected void onResume() {

@@ -883,9 +883,10 @@ final class SidePanel extends FrameLayout {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show()));
     }
 
-    /** General: the panel's own look, cheats, shaders, Hide everything and Pause when the game comes back */
+    /** General: the volume, the panel's own look, cheats, shaders, Hide everything and Pause when the game comes back */
     private void general() {
         note(Tx.s(R.string.game_the_game_runs_on_behind));
+        volumeRow();
         panelRows();
         cheatRows();
         shaderRows();
@@ -1073,6 +1074,15 @@ final class SidePanel extends FrameLayout {
         note(live ? Tx.s(R.string.game_fit_keeps_shape_note)
                 : Tx.s(R.string.game_applies_at_the_next_start));
         rows.position(box);
+    }
+
+    /** The app's volume for this game (Prefs.volume, the same setting as Game settings › Volume), applied at each step (Native.audioVolume) */
+    private void volumeRow() {
+        String label = Tx.s(R.string.common_volume);
+        TextView volHead = head(label);
+        box.addView(StepSlider.view(act, label, AppVolume.names(), AppVolume.stepOf(Prefs.volume(act, game())),
+                AppVolume.label(AppVolume.MIN), AppVolume.label(AppVolume.MAX), volHead::setText,
+                i -> { int pct = AppVolume.pctOfStep(i); Prefs.volume(act, game(), pct); Native.audioVolume(AppVolume.gain(pct)); }));
     }
 
     /** The panel itself: its size (width, row height) and its text size, for every game, applied at once */

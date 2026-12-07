@@ -2,12 +2,14 @@
 // Feature and extension choices follow the probe of android/spike (results/honor-pnm-n49.md): placed memory maps, buffer device addresses, update-after-bind arrays, display timing
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_hwm.h"
 #include <dlfcn.h>
 #include <sys/mman.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/resource.h>
 #include "vka_fd_alias.h"
 #include "vka_remap_probe.h"
 #include "vka_tlsig.h"
@@ -1060,19 +1062,64 @@ void vka_mem_grew(uint64_t bytes) {
     VLOGQ(mem, "memory: placed pools %.0f MiB, images %.0f MiB (%d), sparse tile blocks %.0f MiB, scratch %.0f MiB (%u blocks): %.0f MiB", pl / 1048576.0, img / 1048576.0, ni, sp / 1048576.0,
          scr / 1048576.0, ns, (pl + img + sp + scr) / 1048576.0);
 }
-// Idle blocks (their value reached) larger than the standard 16 MiB, or beyond 64 MiB of idle blocks in all, are freed (under g_smu): at every miss and at every retire.
-// Kept, every block stayed for the process's life: Mario Kart World 1.8.0's boot uploads (levels of up to 144 MiB, each in a block of its size) left 1.4 GB of scratch
-// before its first frame, and the phone's low-memory killer stopped it
+// Idle blocks (their value reached) are freed (under g_smu), at every miss and at every retire, beyond what the blocks in use reached recently: the highest bytes in use
+// (open or in flight) at a trim within the last DM_VK_SCRATCH_KEEP_MS (live, default 2000; vka_hwm.h), less those in use now; at least 64 MiB of 16 MiB blocks stay, as
+// before. Kept, every block stayed for the process's life: Mario Kart World 1.8.0's boot uploads (levels of up to 144 MiB, each in a block of its size) left 1.4 GB of
+// scratch before its first frame, and the phone's low-memory killer stopped it. Through 1.0.8 only those 64 MiB stayed, and a frame of Ocarina of Time takes 128-208 MiB
+// (tracked re-uploads in the submission, first contents in upload batches): each frame freed warm blocks and made fresh ones in the same frame, 4.4 a second, and the first
+// write to each page of a fresh block is a page fault (2,923 blocks and 11.7 million faults on the replay thread in 11.5 minutes of a route, 7.3 s in vkAllocateMemory,
+// 2026-12-07). Held as a flat 256 MiB for 10 s (aw321) they lowered the image cache's limit; held to recent use, the footprint is what the frames take anyway.
+// DM_VK_SCRATCH_KEEP_MS=0: the 1.0.8 rule. With it on, a request of 16 MiB or less takes no larger block (used every frame, it would never fall out of the recent peak)
+static _Atomic uint64_t g_scr_made, g_scr_made_ns, g_scr_ready;   // blocks made on the calling thread and the time it took; blocks taken ready (vka_scratch_made: the long-frame line)
+void vka_scratch_made(uint64_t *n, uint64_t *ns, uint64_t *ready) { *n = atomic_load_explicit(&g_scr_made, memory_order_relaxed); *ns = atomic_load_explicit(&g_scr_made_ns, memory_order_relaxed);
+                                                                    *ready = atomic_load_explicit(&g_scr_ready, memory_order_relaxed); }
+static vkhw g_hwm;   // the recent peak of the bytes in use (under g_smu)
+static double keep_ms(void) { return VKA_ENVF("DM_VK_SCRATCH_KEEP_MS", 2000.0); }
+static void sblk_free(sblk *b) { vk.vkUnmapMemory(V.dev, b->mem); vk.vkDestroyBuffer(V.dev, b->buf, NULL); vk.vkFreeMemory(V.dev, b->mem, NULL);
+                                 atomic_fetch_sub(&g_scratch_bytes, b->size); atomic_fetch_sub(&g_scratch_n, 1); free(b); }
+static sblk *g_ready; static VkDeviceSize g_ready_bytes;   // ready blocks (below; under g_smu)
 static void sblk_trim(uint64_t done, uint64_t udone) {
-    VkDeviceSize idle = 0;
+    VkDeviceSize idle = 0, all = 0, room = 0; double ms = keep_ms();
+    if (ms > 0) {
+        for (sblk *b = g_busy; b; b = b->next) if (sblk_idle(b, done, udone)) all += b->size;
+        VkDeviceSize used = atomic_load(&g_scratch_bytes) - g_ready_bytes - all, hw = vkhw_note(&g_hwm, now_ns(), (uint64_t)(ms * 5e5), used);
+        room = hw > used ? hw - used : 0;
+    }
     for (sblk **pp = &g_busy; *pp;) {
         sblk *b = *pp;
         int id = sblk_idle(b, done, udone);
-        if (id && (b->size > (16u << 20) || idle + b->size > (64u << 20))) {
-            *pp = b->next; vk.vkUnmapMemory(V.dev, b->mem); vk.vkDestroyBuffer(V.dev, b->buf, NULL); vk.vkFreeMemory(V.dev, b->mem, NULL);
-            atomic_fetch_sub(&g_scratch_bytes, b->size); atomic_fetch_sub(&g_scratch_n, 1); free(b);
-        } else { if (id) idle += b->size; pp = &b->next; }
+        if (id && idle + b->size > room && (b->size > (16u << 20) || idle + b->size > (64u << 20))) { *pp = b->next; sblk_free(b); } else { if (id) idle += b->size; pp = &b->next; }
     }
+}
+// Ready blocks: DM_VK_SCRATCH_READY (live, default 2) blocks of 16 MiB made and written page by page on a helper thread (vk-stage), so a miss that finds no idle block
+// takes one instead of allocating and faulting on the calling thread; each one taken is made again. 0: none (blocks already ready stay ready)
+static pthread_cond_t g_rcv = PTHREAD_COND_INITIALIZER; static int g_nready, g_rstate;   // g_rstate: 0 not started, 1 running, 2 stopped (the device was lost)
+static int ready_want(void) { int n = VKA_ENV("DM_VK_SCRATCH_READY", 2); return n > 0 ? n : 0; }
+static void *ready_main(void *a) {
+    (void)a; pthread_setname_np(pthread_self(), "vk-stage");
+    pthread_mutex_lock(&g_smu);
+    for (;;) {
+        while (g_nready >= ready_want()) pthread_cond_wait(&g_rcv, &g_smu);
+        pthread_mutex_unlock(&g_smu);
+        struct rusage u0, u1, u2; getrusage(RUSAGE_THREAD, &u0); uint64_t t0 = now_ns();
+        sblk *b = vka_hung() ? NULL : sblk_new(16u << 20, 1);   // (index usage too: any request may take it)
+        getrusage(RUSAGE_THREAD, &u1); uint64_t t1 = now_ns();
+        if (b) for (VkDeviceSize o = 0; o < b->size; o += 4096) ((volatile uint8_t *)b->ptr)[o] = 0;   // (its pages mapped here, not on the thread that writes it)
+        getrusage(RUSAGE_THREAD, &u2);
+        static int nlog; if (b && nlog++ < 6) VLOGQ(mem, "ready staging block: made in %.1f ms (%ld faults), its pages written in %.1f ms (%ld faults)", (t1 - t0) / 1e6,
+                                                    u1.ru_minflt - u0.ru_minflt, (now_ns() - t1) / 1e6, u2.ru_minflt - u1.ru_minflt);
+        pthread_mutex_lock(&g_smu);
+        if (!b && vka_hung()) { g_rstate = 2; pthread_mutex_unlock(&g_smu); return NULL; }
+        if (!b) { struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec += 1; pthread_cond_timedwait(&g_rcv, &g_smu, &ts); continue; }   // (memory short for now: tried again in a second)
+        b->next = g_ready; g_ready = b; g_ready_bytes += b->size; g_nready++;
+    }
+}
+static sblk *ready_take(void) {   // under g_smu: a ready block, or NULL (the helper is asked for another either way)
+    if (!g_rstate && ready_want()) { pthread_t th; g_rstate = pthread_create(&th, NULL, ready_main, NULL) ? 2 : 1; if (g_rstate == 1) pthread_detach(th); }
+    sblk *b = g_ready;
+    if (b) { g_ready = b->next; g_ready_bytes -= b->size; g_nready--; atomic_fetch_add_explicit(&g_scr_ready, 1, memory_order_relaxed); }
+    if (g_rstate == 1) pthread_cond_signal(&g_rcv);
+    return b;
 }
 // Keep the usual allocator's block lookup free of index-usage tests.
 static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, VkDeviceSize align, vka_span *out, int indices) {
@@ -1082,12 +1129,14 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
     sblk *b = g_open[c];
     VkDeviceSize o = b ? (b->used + align - 1) / align * align : 0;
     if (!b || o + n > b->size || (indices && !b->indices)) {
-        // Best fit among the idle blocks (a 144 MiB block kept for a 1 KB request stays alive), then the idle ones beyond the budget freed
-        uint64_t done = vka_done(), udone = up_done(); sblk **best = NULL;
-        for (sblk **pp = &g_busy; *pp; pp = &(*pp)->next) if ((*pp)->size >= n && (!indices || (*pp)->indices) && sblk_idle(*pp, done, udone) && (!best || (*pp)->size < (*best)->size)) best = pp;
+        // Best fit among the idle blocks (a 144 MiB block kept for a 1 KB request stays alive), then the idle ones beyond the budget freed, then a ready block (above)
+        uint64_t done = vka_done(), udone = up_done(); sblk **best = NULL; VkDeviceSize cap = n <= (16u << 20) && keep_ms() > 0 ? 16u << 20 : (VkDeviceSize)-1;
+        for (sblk **pp = &g_busy; *pp; pp = &(*pp)->next) if ((*pp)->size >= n && (*pp)->size <= cap && (!indices || (*pp)->indices) && sblk_idle(*pp, done, udone) && (!best || (*pp)->size < (*best)->size)) best = pp;
         b = NULL; if (best) { b = *best; *best = b->next; }
         sblk_trim(done, udone);
-        if (!b) b = sblk_new(n > (16u << 20) ? (n + 0xFFFF) & ~(VkDeviceSize)0xFFFF : 16u << 20, indices);
+        if (!b && n <= (16u << 20)) b = ready_take();
+        if (!b) { uint64_t t0 = now_ns(); b = sblk_new(n > (16u << 20) ? (n + 0xFFFF) & ~(VkDeviceSize)0xFFFF : 16u << 20, indices);
+                  if (b) { atomic_fetch_add_explicit(&g_scr_made, 1, memory_order_relaxed); atomic_fetch_add_explicit(&g_scr_made_ns, now_ns() - t0, memory_order_relaxed); } }
         if (!b) { pthread_mutex_unlock(&g_smu); return 0; }
         b->used = 0; b->up = c; b->next = g_open[c]; g_open[c] = b; o = 0;
     }
