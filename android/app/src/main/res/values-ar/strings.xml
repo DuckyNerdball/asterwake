@@ -60,6 +60,7 @@
     <string name="common_help">مساعدة</string>
     <string name="common_hide">إخفاء</string>
     <string name="common_import_pack">استيراد حزمة…</string>
+    <string name="common_muted">مكتوم</string>
     <string name="common_not_in_this_app_version">غير موجود في هذا الإصدار من التطبيق</string>
     <string name="common_on_screen_controls">عناصر التحكم على الشاشة</string>
     <string name="common_open_settings">فتح الإعدادات</string>
@@ -83,6 +84,7 @@
     <string name="common_upscaler">مكبّر الدقة</string>
     <string name="common_use_fast_cores">استخدام الأنوية السريعة</string>
     <string name="common_users">المستخدمون</string>
+    <string name="common_volume">مستوى الصوت</string>
     <string name="home_a_command_from_another_app">تم تجاهل أمر من تطبيق آخر (الإعدادات › التحكم عبر ADB متوقف)</string>
     <string name="home_a_shortcut_that_starts_this">اختصار يشغّل هذه اللعبة</string>
     <string name="home_a_zip_or_a_pack">ملف .zip أو مجلد حزمة</string>
@@ -233,6 +235,8 @@
     <string name="settings_update_backup_failed_message">تعذر نسخ ملفات الحفظ هذه. ملفات الحفظ لم تتغير.</string>
     <string name="settings_update_anyway">التحديث على أي حال</string>
     <string name="settings_up_to_date_on_stable">لديك أحدث إصدار على Stable (v%1$s). يتوفر إصلاح صغير، v%2$s، على قناة Hotfix.</string>
+    <string name="settings_music_or_a_video_keeps">تستمر الموسيقى أو الفيديو في التشغيل بجانب اللعبة؛ وتظل المكالمة الهاتفية توقف صوتها مؤقتًا</string>
+    <string name="settings_play_with_other_apps_sound">التشغيل مع صوت التطبيقات الأخرى</string>
     <string name="settings_project_page">Asterwake على GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">إزالة البقايا والملفات القديمة؛ لا يحذف الحفظ أبدًا</string>
     <string name="settings_sample_games">ألعاب تجريبية</string>
@@ -241,6 +245,7 @@
     <string name="settings_show_hide_button">زر الإظهار / الإخفاء</string>
     <string name="settings_showing_the_rows_made_for">عرض الصفوف المخصصة للاختبار: الدقة المتقدمة والدقة الديناميكية</string>
     <string name="settings_starting">جارٍ البدء…</string>
+    <string name="settings_starting_a_game_pauses_music">بدء لعبة يوقف الموسيقى أو الفيديو مؤقتًا، كما تفعل معظم الألعاب</string>
     <string name="settings_storage">التخزين</string>
     <string name="settings_test_builds_shows_sample_tiles">إصدارات الاختبار: تعرض بطاقات تجريبية في الرئيسية لتقييم الشكل</string>
     <string name="settings_tester_settings">إعدادات المختبِر</string>
@@ -254,6 +259,7 @@
     <string name="settings_ui_sounds">أصوات الواجهة</string>
     <string name="settings_update">تحديث</string>
     <string name="settings_updates">التحديثات</string>
+    <string name="settings_volume_note">كل الألعاب وأصوات الواجهة؛ يمكن لكل لعبة تجاوز هذا الإعداد.</string>
     <string name="settings_what_s_new">الجديد</string>
     <string name="settings_while_home_shows_a_game">عندما تعرض الرئيسية لعبة قيد التجهيز</string>
     <string name="settings_xbox_button_label_swap">تبديل تسميات أزرار Xbox</string>

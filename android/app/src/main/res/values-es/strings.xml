@@ -60,6 +60,7 @@
     <string name="common_help">Ayuda</string>
     <string name="common_hide">Ocultar</string>
     <string name="common_import_pack">Importar paquete…</string>
+    <string name="common_muted">Silenciado</string>
     <string name="common_not_in_this_app_version">No está en esta versión de la app</string>
     <string name="common_on_screen_controls">Controles en pantalla</string>
     <string name="common_open_settings">Abrir ajustes</string>
@@ -83,6 +84,7 @@
     <string name="common_upscaler">Escalador</string>
     <string name="common_use_fast_cores">Usar núcleos rápidos</string>
     <string name="common_users">Usuarios</string>
+    <string name="common_volume">Volumen</string>
     <string name="home_a_command_from_another_app">Se ignoró un comando de otra app (Ajustes › Control ADB está desactivado)</string>
     <string name="home_a_shortcut_that_starts_this">Un acceso directo que inicia este juego</string>
     <string name="home_a_zip_or_a_pack">Un .zip o una carpeta de paquete</string>
@@ -230,6 +232,8 @@
     <string name="settings_update_backup_failed_message">No se pudieron copiar estas partidas. Tus partidas no han cambiado.</string>
     <string name="settings_update_anyway">Actualizar igualmente</string>
     <string name="settings_up_to_date_on_stable">Estás al día en Stable (v%1$s). Una pequeña corrección, v%2$s, ya está en el canal Hotfix.</string>
+    <string name="settings_music_or_a_video_keeps">La música o un vídeo siguen sonando junto al juego; una llamada aún pausa su sonido</string>
+    <string name="settings_play_with_other_apps_sound">Jugar con el sonido de otras apps</string>
     <string name="settings_project_page">Asterwake en GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Quita sobras y archivos antiguos; nunca partidas</string>
     <string name="settings_sample_games">Juegos de ejemplo</string>
@@ -238,6 +242,7 @@
     <string name="settings_show_hide_button">Botón mostrar / ocultar</string>
     <string name="settings_showing_the_rows_made_for">Mostrando las filas hechas para pruebas: Resolución avanzada y Resolución dinámica</string>
     <string name="settings_starting">Iniciando…</string>
+    <string name="settings_starting_a_game_pauses_music">Iniciar un juego pausa la música o un vídeo, como hacen la mayoría de los juegos</string>
     <string name="settings_storage">Almacenamiento</string>
     <string name="settings_test_builds_shows_sample_tiles">Versiones de prueba: muestra mosaicos de ejemplo en Inicio para valorar el aspecto</string>
     <string name="settings_tester_settings">Ajustes de pruebas</string>
@@ -251,6 +256,7 @@
     <string name="settings_ui_sounds">Sonidos de la interfaz</string>
     <string name="settings_update">Actualizar</string>
     <string name="settings_updates">Actualizaciones</string>
+    <string name="settings_volume_note">Todos los juegos y sonidos de la interfaz; cada juego puede anular esto.</string>
     <string name="settings_what_s_new">Novedades</string>
     <string name="settings_while_home_shows_a_game">Mientras Inicio muestra un juego en preparación</string>
     <string name="settings_xbox_button_label_swap">Intercambio de etiquetas de botones Xbox</string>

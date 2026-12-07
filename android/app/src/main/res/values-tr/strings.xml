@@ -60,6 +60,7 @@
     <string name="common_help">Yardım</string>
     <string name="common_hide">Gizle</string>
     <string name="common_import_pack">Paketi içe aktar…</string>
+    <string name="common_muted">Sessiz</string>
     <string name="common_not_in_this_app_version">Bu uygulama sürümünde yok</string>
     <string name="common_on_screen_controls">Ekran kontrolleri</string>
     <string name="common_open_settings">Ayarları aç</string>
@@ -83,6 +84,7 @@
     <string name="common_upscaler">Yükseltici</string>
     <string name="common_use_fast_cores">Hızlı çekirdekleri kullan</string>
     <string name="common_users">Kullanıcılar</string>
+    <string name="common_volume">Ses seviyesi</string>
     <string name="home_a_command_from_another_app">Başka bir uygulamadan gelen komut yok sayıldı (Ayarlar › ADB denetimi kapalı)</string>
     <string name="home_a_shortcut_that_starts_this">Bu oyunu başlatan bir kısayol</string>
     <string name="home_a_zip_or_a_pack">Bir .zip veya paket klasörü</string>
@@ -229,6 +231,8 @@
     <string name="settings_update_backup_failed_message">Bu kayıtlar yedeklenemedi. Kayıtların değişmedi.</string>
     <string name="settings_update_anyway">Yine de güncelle</string>
     <string name="settings_up_to_date_on_stable">Stable kanalında güncelsin (v%1$s). Küçük bir düzeltme, v%2$s, Hotfix kanalında çıktı.</string>
+    <string name="settings_music_or_a_video_keeps">Müzik veya video oyunla birlikte çalmaya devam eder; telefon araması oyunun sesini yine duraklatır</string>
+    <string name="settings_play_with_other_apps_sound">Diğer uygulamaların sesiyle oyna</string>
     <string name="settings_project_page">GitHub\'da Asterwake</string>
     <string name="settings_remove_leftovers_and_old_files">Artıkları ve eski dosyaları kaldırır; kayıtlara asla dokunmaz</string>
     <string name="settings_sample_games">Örnek oyunlar</string>
@@ -237,6 +241,7 @@
     <string name="settings_show_hide_button">Göster / gizle düğmesi</string>
     <string name="settings_showing_the_rows_made_for">Test için yapılmış satırlar gösteriliyor: Gelişmiş çözünürlük ve Dinamik çözünürlük</string>
     <string name="settings_starting">Başlatılıyor…</string>
+    <string name="settings_starting_a_game_pauses_music">Oyun başlatmak, çoğu oyunda olduğu gibi müziği veya videoyu duraklatır</string>
     <string name="settings_storage">Depolama</string>
     <string name="settings_test_builds_shows_sample_tiles">Test sürümleri: görünümü değerlendirmek için Ana ekranda örnek kutucuklar gösterir</string>
     <string name="settings_tester_settings">Test ayarları</string>
@@ -250,6 +255,7 @@
     <string name="settings_ui_sounds">Arayüz sesleri</string>
     <string name="settings_update">Güncelle</string>
     <string name="settings_updates">Güncellemeler</string>
+    <string name="settings_volume_note">Tüm oyunlar ve arayüz sesleri; her oyun bunu geçersiz kılabilir.</string>
     <string name="settings_what_s_new">Yenilikler</string>
     <string name="settings_while_home_shows_a_game">Ana ekranda bir oyun hazırlanırken</string>
     <string name="settings_xbox_button_label_swap">Xbox düğme etiketi değişimi</string>

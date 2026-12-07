@@ -35,7 +35,7 @@ void guest_clock_read_wait(void);     // A guest read of the system counter: wai
 // Forced takeover: even if the SDK module has a definition, all references to that symbol at load time (JUMP_SLOT/GLOB_DAT/ABS64) are resolved to the host implementation.
 // Used only for the service-layer nn:: (service clients of fs/oe/aoc/pctl...); the SDK's libc++ and nn::os internals do not go into this table.
 // Every entry must state the reason for the takeover; an entry in the table that no module references makes loading report a failure and abort (a wrong list must fail loudly).
-typedef struct { const char *name; void *fn; const char *why; } hle_force_ent;
+typedef struct { const char *name; void *fn; const char *why; const char *to; } hle_force_ent;   // to: the target of a guest alias (HLE_FORCE_ALIAS below), with fn NULL
 #define HLE_FORCE(mangled, why, ret, cname, ...)                                                   \
     static ret cname(__VA_ARGS__);                                                                \
     PLAT_TABLE(swforce) static const hle_force_ent hle_force_##cname = {mangled, (void *)cname, why}; \
@@ -49,6 +49,14 @@ typedef struct { const char *name; void *fn; const char *why; } hle_force_ent;
             "    adrp x16, " PLAT_ASM_PAGE(cname) "\n    add x16, x16, " PLAT_ASM_PAGEOFF(cname) "\n    b " PLAT_ASM_SYM(dm_bigstack_enter) "\n"); \
     PLAT_TABLE(swforce) static const hle_force_ent hle_force_##cname = {mangled, (void *)(uintptr_t)cname##_bs, why}; \
     static ret cname(__VA_ARGS__)
+// A guest alias: every reference to mangled binds to the loaded modules' own definition of target instead, as if the module had imported target. No host code runs and no
+// signature is restated, so the alias holds for every SDK that defines both. Used for a hardware class whose members go to the SDK's software class members of the same
+// signature (hle_codec.c). A target that no loaded module defines leaves the reference bound as it would be without the entry, with a red line; a target that is itself taken
+// over stops loading (loader.c force_init)
+#define HLE_FORCE_ALIAS(mangled, target, why) HLE_FORCE_ALIAS_(mangled, target, why, __COUNTER__)
+#define HLE_FORCE_ALIAS_(mangled, target, why, n) HLE_FORCE_ALIAS__(mangled, target, why, n)
+#define HLE_FORCE_ALIAS__(mangled, target, why, n) \
+    PLAT_TABLE(swforce) static const hle_force_ent hle_force_alias_##n = {mangled, NULL, why, target}
 // The game's call site inside a HLE_FORCE_BIG implementation: pass __builtin_return_address(0), which after a stack switch is the entry's own (hle_bigstack.c)
 void *dm_bigstack_caller(void *ra);
 
@@ -83,6 +91,7 @@ extern uint8_t *dm_fps_state;   // frame step state page (loader.c install_fps_s
 extern int dm_fps_step_max;   // loader.c: the largest step the frame step stubs give the game (patch_nso.py ctx.step_max; 0 = FSTEP_MAX)
 int dm_movie_playing(void);   // hle_movie.c: a video decoder of the SDK's movie library handed out a picture in the last half second (the frame step then holds 30 fps)
 void dm_audio_suspend(int on);
+void dm_audio_set_volume(float gain);   // the app's volume, 0 muted to 1 full, on every output from now on (hle_audio.c; DM_AUDIO_VOLUME gives the start value)
 uint64_t dm_audio_render_calls(void);   // Cumulative sound card callback count (the silent sink is not counted)
 void dm_audio_reset(void);   // iOS media services reset: recreate the AudioUnits (hle_audio.c)
 // An nn::gs::NativeSyncHandle (16 bytes, magic first) the host made that never signals: GameChat's camera pictures, which never come (no camera; hle_misc.c). nn::gs::TryWaitNativeSync (hle_codec_video.c) reads it as not reached

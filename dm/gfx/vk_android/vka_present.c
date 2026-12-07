@@ -21,6 +21,7 @@
 #include "vka_present_fit.h"
 #include "vka_ovl.h"
 #include "../../host/companion.h"
+#include "../../host/audio_sync.h"
 #include <android/native_window.h>
 #include <dlfcn.h>
 #include <math.h>
@@ -30,6 +31,7 @@
 #include <time.h>
 
 __attribute__((weak)) void dm_guest_frame_tick(void) {}
+int nvn_game_fps(void);   // hle_nvn.c: the game's own frame rate (60, 30 on present interval 2, or the host's cap)
 
 // ---------- The window ----------
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER;
@@ -1098,7 +1100,7 @@ static void *present_main(void *arg) {
         it.first = !ng;
         it.hold = ng ? hold : game_period;
         int shown = present_one(&it);
-        if (shown) dm_guest_frame_tick();
+        if (shown) { dm_guest_frame_tick(); audio_sync_frame(nvn_game_fps()); }   // the game's pace, for its sound (audio_sync.c)
         if (!shown || !V.display_timing) pres_note(it.ticket, shown ? now_ns() / 1e9 : -1);
         vka_fps_note(shown, 0);
         pthread_mutex_lock(&g_pmu);

@@ -71,6 +71,7 @@
     <string name="common_help">Help</string>
     <string name="common_hide">Hide</string>
     <string name="common_import_pack">Import pack…</string>
+    <string name="common_muted">Muted</string>
     <string name="common_not_in_this_app_version">Not in this app version</string>
     <string name="common_on_screen_controls">On-screen controls</string>
     <string name="common_open_settings">Open settings</string>
@@ -94,6 +95,7 @@
     <string name="common_upscaler">Upscaler</string>
     <string name="common_use_fast_cores">Use fast cores</string>
     <string name="common_users">Users</string>
+    <string name="common_volume">Volume</string>
 
     <!-- Home, the dock, adding and removing a game -->
     <string name="home_a_command_from_another_app">A command from another app was ignored (Settings › ADB control is off)</string>
@@ -244,6 +246,8 @@
     <string name="settings_update_backup_failed_message">These saves could not be backed up. Your saves are unchanged.</string>
     <string name="settings_update_anyway">Update anyway</string>
     <string name="settings_up_to_date_on_stable">You\'re up to date on Stable (v%1$s). A small fix, v%2$s, is out on the Hotfix channel.</string>
+    <string name="settings_music_or_a_video_keeps">Music or a video keeps playing beside the game; a phone call still pauses its sound</string>
+    <string name="settings_play_with_other_apps_sound">Play with other apps\' sound</string>
     <string name="settings_project_page">Asterwake on GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Remove leftovers and old files; never saves</string>
     <string name="settings_sample_games">Sample games</string>
@@ -252,6 +256,7 @@
     <string name="settings_show_hide_button">Show / hide button</string>
     <string name="settings_showing_the_rows_made_for">Showing the rows made for testing: Advanced resolution and Dynamic resolution</string>
     <string name="settings_starting">Starting…</string>
+    <string name="settings_starting_a_game_pauses_music">Starting a game pauses music or a video, as most games do</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_test_builds_shows_sample_tiles">Test builds: shows sample tiles on Home to judge the look</string>
     <string name="settings_tester_settings">Tester settings</string>
@@ -265,6 +270,7 @@
     <string name="settings_ui_sounds">UI sounds</string>
     <string name="settings_update">Update</string>
     <string name="settings_updates">Updates</string>
+    <string name="settings_volume_note">All games and UI sounds; each game can override this.</string>
     <string name="settings_what_s_new">What\'s new</string>
     <string name="settings_while_home_shows_a_game">While Home shows a game being prepared</string>
     <string name="settings_xbox_button_label_swap">Xbox button label swap</string>

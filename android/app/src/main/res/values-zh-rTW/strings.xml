@@ -60,6 +60,7 @@
     <string name="common_help">幫助</string>
     <string name="common_hide">隱藏</string>
     <string name="common_import_pack">匯入遊戲包…</string>
+    <string name="common_muted">靜音</string>
     <string name="common_not_in_this_app_version">此應用程式版本不包含</string>
     <string name="common_on_screen_controls">螢幕控制</string>
     <string name="common_open_settings">開啟設定</string>
@@ -83,6 +84,7 @@
     <string name="common_upscaler">放大器</string>
     <string name="common_use_fast_cores">使用高性能核心</string>
     <string name="common_users">使用者</string>
+    <string name="common_volume">音量</string>
     <string name="home_a_command_from_another_app">已忽略來自其他應用程式的命令（設定 › ADB 控制已關閉）</string>
     <string name="home_a_shortcut_that_starts_this">啟動此遊戲的快捷方式</string>
     <string name="home_a_zip_or_a_pack">一個 .zip 或遊戲包資料夾</string>
@@ -228,6 +230,8 @@
     <string name="settings_update_backup_failed_message">這些存檔無法備份。你的存檔沒有變動。</string>
     <string name="settings_update_anyway">仍要更新</string>
     <string name="settings_up_to_date_on_stable">你在 Stable 上已是最新版本 (v%1$s)。一個小修正 v%2$s 已在 Hotfix 頻道發布。</string>
+    <string name="settings_music_or_a_video_keeps">音樂或影片會在遊戲旁繼續播放；來電仍會暫停遊戲聲音</string>
+    <string name="settings_play_with_other_apps_sound">與其他應用程式的聲音同時播放</string>
     <string name="settings_project_page">GitHub 上的 Asterwake</string>
     <string name="settings_remove_leftovers_and_old_files">清除殘留和舊檔案；絕不會刪除存檔</string>
     <string name="settings_sample_games">示例遊戲</string>
@@ -236,6 +240,7 @@
     <string name="settings_show_hide_button">顯示/隱藏按鈕</string>
     <string name="settings_showing_the_rows_made_for">正在顯示為測試而設的選項：高級解析度、放大器和動態解析度</string>
     <string name="settings_starting">正在啟動…</string>
+    <string name="settings_starting_a_game_pauses_music">啟動遊戲會暫停音樂或影片，與大多數遊戲一樣</string>
     <string name="settings_storage">儲存</string>
     <string name="settings_test_builds_shows_sample_tiles">測試版：在首頁顯示示例磁貼以評估外觀</string>
     <string name="settings_tester_settings">測試人員設定</string>
@@ -249,6 +254,7 @@
     <string name="settings_ui_sounds">界面聲音</string>
     <string name="settings_update">更新</string>
     <string name="settings_updates">更新</string>
+    <string name="settings_volume_note">所有遊戲與介面音效；每個遊戲可單獨覆蓋。</string>
     <string name="settings_what_s_new">新內容</string>
     <string name="settings_while_home_shows_a_game">在首頁顯示正在準備的遊戲時</string>
     <string name="settings_xbox_button_label_swap">Xbox 按鍵標籤互換</string>

@@ -169,8 +169,8 @@ symbols: $(B)/t_symbols
 	$(B)/t_symbols
 run: $(B)/t_system_event
 run: $(B)/t_audren_work
-$(B)/t_audren_work: t_audren_work.c ../hle_audren.c ../audren_service.h ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_work.c
+$(B)/t_audren_work: t_audren_work.c ../hle_audren.c ../audren_service.h ../audio_sync.c ../audio_sync.h ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_work.c ../audio_sync.c
 .PHONY: audren-work
 audren-work: $(B)/t_audren_work
 	$(B)/t_audren_work
@@ -188,15 +188,25 @@ run: audren-service
 .PHONY: audren-service
 audren-service: $(B)/t_audren_service
 	$(B)/t_audren_service
-$(B)/t_audren_service: t_audren_service.c ../hle_audren_svc.c ../audren_service.h ../hle_audren.c ../hle_sf.c ../hle_svc.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_service.c
+$(B)/t_audren_service: t_audren_service.c ../hle_audren_svc.c ../audren_service.h ../hle_audren.c ../audio_sync.c ../audio_sync.h ../hle_sf.c ../hle_svc.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_service.c ../audio_sync.c
 
 run: $(B)/t_audren_layout
-$(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../audren_service.h ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_layout.c
+$(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../audren_service.h ../audio_sync.c ../audio_sync.h ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_layout.c ../audio_sync.c
 .PHONY: audren-layout
 audren-layout: $(B)/t_audren_layout
 	$(B)/t_audren_layout
+# t_audio_sync: the audio renderer's output at the game's pace (audio_sync.c, included): the stretch's length, pitch and continuity at fixed tempos, its exact output at a
+# tempo of 1, and the default staying within 1 % of real time for a game below its pace, with or without resyncs; at a steady 60 and 30 fps (render calls late by
+# 0-3 ms) the tempo stays exactly 1 and the output untouched, 57 fps settles at 0.99, at the Thor's 59.84 Hz and at 0.998 of the pace the tempo follows steadily without
+# switching back to 1, the stretch's blocks stay even, and a renderer's close or reopen (about 18 s in real time)
+run: audio-sync
+.PHONY: audio-sync
+audio-sync: $(B)/t_audio_sync
+	$(B)/t_audio_sync
+$(B)/t_audio_sync: t_audio_sync.c ../audio_sync.c ../audio_sync.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O2 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audio_sync.c -lm -lpthread
 $(B)/t_system_event: t_system_event.c ../hle_thread.c ../hle_sdk16.c ../hle_misc.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-frame-address -I.. $(GINC) -o $@ t_system_event.c ../hle_misc.c ../hle_bigstack.c
 .PHONY: system-event

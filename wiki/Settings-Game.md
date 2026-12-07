@@ -72,6 +72,11 @@ Every game has a **Cheats** switch (Experimental, off by default) and a **Cheat 
 - **When to toggle:** if the game shows the wrong language, or you want it in another one.
 - **Default:** the phone's language.
 
+### Volume
+- **What it does:** this game's sound volume, 0 to 100 % in 5 % steps. **Default** follows the **Volume** on the Settings page; the in-game panel's **Volume** slider changes it while you play and keeps it for this game.
+- **When to change:** a game much louder or quieter than the others.
+- **Default:** the Settings page's Volume (100 %).
+
 ### Cover image
 - **What it does:** **Set cover image** lets you use your own picture as the game's tile on Home and on its page. Pick a picture, then move it under the square frame (drag, pinch to zoom; with a controller the D-pad or left stick moves, L1 / R1 zooms, A confirms, B cancels) and tap **Use this**. **Reset cover** goes back to the game's own picture.
 - **Where it is kept:** a small copy (at most 1024 px) inside the app. Your picture file and the game's files are not changed.

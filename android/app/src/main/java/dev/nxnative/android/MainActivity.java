@@ -865,6 +865,22 @@ public final class MainActivity extends Activity {
         look.addView(shape.view);
         look.addView(new Ui.Setting(this, "🔊", Tx.s(R.string.settings_ui_sounds), null).toggle(this, Prefs.uiSounds(this), (b, on) -> { Prefs.uiSounds(this, on); if (on) UiSound.select(this); })
                 .value(Tx.s(R.string.settings_a_tick_when_the_focus)).view);
+        // The app's volume (AppVolume): every game and the UI sounds; a game's own page and the in-game panel can set the game's own
+        Ui.Setting vol = new Ui.Setting(this, "🔉", Tx.s(R.string.common_volume), null).chevron(this);
+        vol.note(Tx.s(R.string.settings_volume_note)).value(AppVolume.label(Prefs.volume(this)));
+        vol.view.setOnClickListener(v -> StepSlider.dialog(this, Tx.s(R.string.common_volume), "", AppVolume.names(),
+                AppVolume.stepOf(Prefs.volume(this)), AppVolume.label(AppVolume.MIN), AppVolume.label(AppVolume.MAX), null, true,
+                i -> {
+                    int pct = AppVolume.pctOfStep(i);
+                    Prefs.volumeDefault(this, pct);
+                    vol.value(AppVolume.label(pct));
+                }, () -> {}));
+        look.addView(vol.view);
+        // Off (the default): a game asks for the audio focus, so its start pauses music or a video. On: no focus, they play beside the game and only a phone call
+        // interrupts its sound (GameActivity.hostSetup, AudioFocus.interrupts). Read at the game's start
+        look.addView(new Ui.Setting(this, "🎧", Tx.s(R.string.settings_play_with_other_apps_sound), null)
+                .toggle(this, Prefs.mixAudio(this), (b, on) -> Prefs.mixAudio(this, on))
+                .says(Tx.s(R.string.settings_music_or_a_video_keeps), Tx.s(R.string.settings_starting_a_game_pauses_music)).view);
         Ui.Setting snd = new Ui.Setting(this, "🎵", Tx.s(R.string.settings_my_sound), null).chevron(this);
         snd.view.setOnClickListener(v -> {
             if (UiSound.custom(this).isFile()) new PadFocus.Builder(this).setTitle(Tx.s(R.string.settings_my_sound)).setItems(new String[]{Tx.s(R.string.settings_pick_another_sound), Tx.s(R.string.settings_use_the_built_in_sounds)}, (d, w) -> {

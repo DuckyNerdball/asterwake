@@ -60,6 +60,7 @@
     <string name="common_help">Aiuto</string>
     <string name="common_hide">Nascondi</string>
     <string name="common_import_pack">Importa pacchetto…</string>
+    <string name="common_muted">Disattivato</string>
     <string name="common_not_in_this_app_version">Non in questa versione dell\'app</string>
     <string name="common_on_screen_controls">Comandi su schermo</string>
     <string name="common_open_settings">Apri impostazioni</string>
@@ -83,6 +84,7 @@
     <string name="common_upscaler">Upscaler</string>
     <string name="common_use_fast_cores">Usa i core veloci</string>
     <string name="common_users">Utenti</string>
+    <string name="common_volume">Volume</string>
     <string name="home_a_command_from_another_app">Un comando di un\'altra app è stato ignorato (Impostazioni › Controllo ADB è disattivato)</string>
     <string name="home_a_shortcut_that_starts_this">Un collegamento che avvia questo gioco</string>
     <string name="home_a_zip_or_a_pack">Un file .zip o una cartella di pacchetto</string>
@@ -230,6 +232,8 @@
     <string name="settings_update_backup_failed_message">Non è stato possibile fare il backup di questi salvataggi. I tuoi salvataggi non sono cambiati.</string>
     <string name="settings_update_anyway">Aggiorna comunque</string>
     <string name="settings_up_to_date_on_stable">Sei aggiornato su Stable (v%1$s). Una piccola correzione, v%2$s, è uscita sul canale Hotfix.</string>
+    <string name="settings_music_or_a_video_keeps">La musica o un video continua insieme al gioco; una chiamata ne mette comunque in pausa l\'audio</string>
+    <string name="settings_play_with_other_apps_sound">Gioca con l\'audio di altre app</string>
     <string name="settings_project_page">Asterwake su GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Rimuovi residui e vecchi file; mai i salvataggi</string>
     <string name="settings_sample_games">Giochi di esempio</string>
@@ -238,6 +242,7 @@
     <string name="settings_show_hide_button">Tasto mostra / nascondi</string>
     <string name="settings_showing_the_rows_made_for">Mostra le righe pensate per i test: Risoluzione avanzata e Risoluzione dinamica</string>
     <string name="settings_starting">Avvio…</string>
+    <string name="settings_starting_a_game_pauses_music">Avviare un gioco mette in pausa la musica o un video, come fa la maggior parte dei giochi</string>
     <string name="settings_storage">Archiviazione</string>
     <string name="settings_test_builds_shows_sample_tiles">Build di test: mostra riquadri di esempio in Home per valutare l\'aspetto</string>
     <string name="settings_tester_settings">Impostazioni per i tester</string>
@@ -251,6 +256,7 @@
     <string name="settings_ui_sounds">Suoni dell\'interfaccia</string>
     <string name="settings_update">Aggiornamento</string>
     <string name="settings_updates">Aggiornamenti</string>
+    <string name="settings_volume_note">Tutti i giochi e i suoni dell\'interfaccia; ogni gioco può ignorare questa impostazione.</string>
     <string name="settings_what_s_new">Novità</string>
     <string name="settings_while_home_shows_a_game">Mentre Home mostra un gioco in preparazione</string>
     <string name="settings_xbox_button_label_swap">Scambio etichette tasti Xbox</string>

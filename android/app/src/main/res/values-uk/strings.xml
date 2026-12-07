@@ -60,6 +60,7 @@
     <string name="common_help">Довідка</string>
     <string name="common_hide">Сховати</string>
     <string name="common_import_pack">Імпортувати пак…</string>
+    <string name="common_muted">Вимкнено</string>
     <string name="common_not_in_this_app_version">Немає в цій версії додатка</string>
     <string name="common_on_screen_controls">Екранне керування</string>
     <string name="common_open_settings">Відкрити налаштування</string>
@@ -83,6 +84,7 @@
     <string name="common_upscaler">Апскейлер</string>
     <string name="common_use_fast_cores">Використовувати швидкі ядра</string>
     <string name="common_users">Користувачі</string>
+    <string name="common_volume">Гучність</string>
     <string name="home_a_command_from_another_app">Команду від іншого додатка проігноровано (Налаштування › Керування через ADB вимкнено)</string>
     <string name="home_a_shortcut_that_starts_this">Ярлик для швидкого запуску цієї гри</string>
     <string name="home_a_zip_or_a_pack">.zip-архів або папка паку</string>
@@ -231,6 +233,8 @@
     <string name="settings_update_backup_failed_message">Ці збереження не вдалося скопіювати. Ваші збереження не змінено.</string>
     <string name="settings_update_anyway">Все одно оновити</string>
     <string name="settings_up_to_date_on_stable">У вас актуальна версія на Stable (v%1$s). Дрібне виправлення v%2$s вийшло на каналі Hotfix.</string>
+    <string name="settings_music_or_a_video_keeps">Музика чи відео грають далі поруч із грою; телефонний дзвінок і далі призупиняє її звук</string>
+    <string name="settings_play_with_other_apps_sound">Грати разом зі звуком інших застосунків</string>
     <string name="settings_project_page">Asterwake на GitHub</string>
     <string name="settings_remove_leftovers_and_old_files">Видалення залишків і старих файлів; збереження ніколи не зачіпаються</string>
     <string name="settings_sample_games">Тестові плитки ігор</string>
@@ -239,6 +243,7 @@
     <string name="settings_show_hide_button">Кнопка показу / приховування</string>
     <string name="settings_showing_the_rows_made_for">Показує рядки для тестування: розширена роздільна здатність і динамічна роздільна здатність</string>
     <string name="settings_starting">Запуск…</string>
+    <string name="settings_starting_a_game_pauses_music">Запуск гри призупиняє музику чи відео, як у більшості ігор</string>
     <string name="settings_storage">Сховище</string>
     <string name="settings_test_builds_shows_sample_tiles">Для тестових збірок: показує зразки плиток на головному екрані для оцінки вигляду</string>
     <string name="settings_tester_settings">Налаштування для тестувальників</string>
@@ -252,6 +257,7 @@
     <string name="settings_ui_sounds">Звуки інтерфейсу</string>
     <string name="settings_update">Оновити</string>
     <string name="settings_updates">Оновлення</string>
+    <string name="settings_volume_note">Усі ігри та звуки інтерфейсу; кожна гра може перевизначити це.</string>
     <string name="settings_what_s_new">Що нового</string>
     <string name="settings_while_home_shows_a_game">Поки на головному екрані триває підготовка гри</string>
     <string name="settings_xbox_button_label_swap">Підміна позначень кнопок під Xbox</string>

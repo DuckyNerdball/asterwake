@@ -137,6 +137,16 @@ final class Prefs {
     static void rumbleOwn(Context c, String titleId, Boolean on) {
         if (on == null) of(c).edit().remove(gameKey("rumble", titleId)).commit(); else rumble(c, titleId, on);
     }
+    /** The app's volume in percent (AppVolume, DM_AUDIO_VOLUME): the main screen's default (100: every game and the UI sounds), then each game's own */
+    static int volume(Context c) { return AppVolume.clamp(of(c).getInt("app_volume", AppVolume.DEFAULT)); }
+    static void volumeDefault(Context c, int pct) { of(c).edit().putInt("app_volume", AppVolume.clamp(pct)).commit(); }
+    static int volume(Context c, String titleId) { return AppVolume.clamp(of(c).getInt(gameKey("app_volume", titleId), volume(c))); }
+    static void volume(Context c, String titleId, int pct) { of(c).edit().putInt(gameKey("app_volume", titleId), AppVolume.clamp(pct)).commit(); }
+    static boolean ownVolume(Context c, String titleId) { return of(c).contains(gameKey("app_volume", titleId)); }
+    /** null: back to the default (the main screen's value) */
+    static void volumeOwn(Context c, String titleId, Integer pct) {
+        if (pct == null) of(c).edit().remove(gameKey("app_volume", titleId)).commit(); else volume(c, titleId, pct);
+    }
     /** Use fast cores (Native.pinThreads): the main screen's default (off: not measured yet, and it may work against the ADPF hint session of vka_perf.c), then each game's own */
     static boolean pinThreads(Context c) { return of(c).getBoolean("pin_threads", false); }
     static void pinThreadsDefault(Context c, boolean on) { of(c).edit().putBoolean("pin_threads", on).commit(); }
@@ -805,6 +815,10 @@ final class Prefs {
     /** The launcher's click and focus sounds (UiSound); on by default */
     static boolean uiSounds(Context c) { return of(c).getBoolean("ui_sounds", true); }
     static void uiSounds(Context c, boolean on) { of(c).edit().putBoolean("ui_sounds", on).commit(); }
+    /** Settings › Play with other apps' sound (GameActivity.hostSetup, AudioFocus): false (the default) = a game asks for the audio focus, so its start pauses music or a
+     *  video; true = no focus, the game plays beside them and only a phone call interrupts its sound. Read at the game's start */
+    static boolean mixAudio(Context c) { return of(c).getBoolean("mix_audio", false); }
+    static void mixAudio(Context c, boolean on) { of(c).edit().putBoolean("mix_audio", on).commit(); }
     static boolean uiHaptics(Context c) { return of(c).getBoolean("ui_haptics", true); }
     static void uiHaptics(Context c, boolean on) { of(c).edit().putBoolean("ui_haptics", on).commit(); }
 
