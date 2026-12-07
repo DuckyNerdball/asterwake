@@ -784,6 +784,8 @@ void vka_tex_new_split(uint64_t out[4]) {
     out[2] = atomic_load_explicit(&g_new_img_ns, memory_order_relaxed); out[3] = atomic_load_explicit(&g_new_maj, memory_order_relaxed);
 }
 static inline uint64_t thr_majflt(void) { struct rusage u; return getrusage(RUSAGE_THREAD, &u) ? 0 : (uint64_t)u.ru_majflt; }
+static inline uint64_t thr_minflt(void) { struct rusage u; return getrusage(RUSAGE_THREAD, &u) ? 0 : (uint64_t)u.ru_minflt; }
+static _Atomic uint64_t g_new_min;   // the replay thread's minor faults in new images' time (first touches: staging, file-backed storage mapped again)
 // The guest can unmap storage while replay probes it. Only a private copy can be scanned in place.
 static int mem_any_mapped(const uint8_t *c, const tex_t *t) {
     if (c != t->mem) return mem_any(c, t->L.size);
@@ -1246,12 +1248,16 @@ static int img_edges_clean(vka_img *im) {
 static inline void block_changed(vka_img *im) {
     if (im->block_source && im->block_source != UINT64_MAX) im->block_source = 0;
 }
+static _Atomic uint64_t g_first_prot_ns, g_first_edge_ns, g_first_batch_ns;   // a new image's first content on the replay thread: its write protection, its edge hashes, the upload batch's begin and budget check (with any drain and send)
 static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int first) {   // stamp, protect, then read (nvn_mtl.m pkg_upload): a write during the copy is seen at the next check
+    uint64_t t0 = first ? now_ns() : 0;
     im->stamp = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size);
+    uint64_t t1 = first ? now_ns() : 0;
     // The copy can fault source pages in on the upload helpers before the replay thread hashes the edges.
     // img_edges_take invalidates the baseline if there was a write since the stamp taken above.
     int late_edges = first && compressed(&im->f) && VKA_ENV("DM_VK_FIRST_EDGES_AFTER_UPLOAD", 0);
     if (!late_edges) img_edges_take(im);
+    if (first) { atomic_fetch_add_explicit(&g_first_prot_ns, t1 - t0, memory_order_relaxed); atomic_fetch_add_explicit(&g_first_edge_ns, now_ns() - t1, memory_order_relaxed); }
     if (vka_nan_on()) im->hash = mem_hash(t->mem, t->L.size);
     uint8_t *c = im->vpool ? NULL : gw_content(t->mem, t->L.size, &im->gw_seen);   // (a sparse pool's storage is read through its page table: upload_)
     if (!c && !im->vpool) c = unmapped_content(t);
@@ -1575,15 +1581,18 @@ static void video_registrations(uint64_t serial, uint32_t stride) {
 // The image made again from texture level base (caller holds g_tmu): the old image, its memory and views go when the GPU is done with them, and the texture IDs that name it
 // are written again at this submission (vka_tex_prepare); then everything is uploaded
 static uint64_t g_rebase;
+static void redirty_id(int id) {   // texture ID id written again at this submission (caller holds g_tmu)
+    // A new resident mip range or backing image also changes the recorder's cached view.
+    if (g_tver) atomic_fetch_add_explicit(&g_tver[id], 1, memory_order_release);
+    dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
+}
 static unsigned redirty_ids(vka_img *im) {   // the texture IDs registered with im's texture, written again at this submission (caller holds g_tmu)
     unsigned nid = 0;
     for (int id = 1; id < g_ntreg; id++) {
         if (!g_treg[id].t.serial) continue;
         smap_ent *e = map_get(g_treg[id].t.serial);
         if (!e || e->im != im) continue;
-        // A new resident mip range or backing image also changes the recorder's cached view.
-        if (g_tver) atomic_fetch_add_explicit(&g_tver[id], 1, memory_order_release);
-        dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
+        redirty_id(id);
         nid++;
     }
     return nid;
@@ -2049,6 +2058,20 @@ void vka_tex_soft_copy(vka_img *im, int dst_level, VkCommandBuffer cb) {
     pthread_mutex_unlock(&g_tmu); nvn_pool_use(0);
 }
 
+// The storage of a texture about to get its first image from it, read ahead (MADV_WILLNEED) once its mode and levels are known, before the image is made and the deswizzle
+// reads it: a file-backed pool's page the kernel dropped (DM_MEM_FILEBACK) was read back from flash by the deswizzle's faults one read-around window at a time, each
+// behind the game's own loading. Asked for at once, the reads go to the device together. Ocarina of Time on the Thor: 75% of the replay thread's major faults were the
+// deswizzle's loads, and the frames with the most were the worst (878 in an 856 ms frame, 657 in 568 ms; 2026-12-07). A file's readahead takes at most one window a call
+// (max of read_ahead_kb and the device's I/O size), so the range is asked for in pieces of 128 KiB, under any device's window. Anonymous memory in swap is read back
+// here at once instead of by the faults (zram: the same work); a device mapping (placed pools) takes no readahead. from: the first byte uploaded (a soft image's level 1).
+// DM_VK_TEX_WILLNEED=0 (live): not asked
+static void src_willneed(const tex_t *t, uint64_t from) {
+    if (!t->mem || from >= t->L.size || (t->pool && pool_sparse(t->pool)) || !VKA_ENV("DM_VK_TEX_WILLNEED", 1)) return;   // (a sparse pool's storage is read through its page table)
+    static uintptr_t pg; if (!pg) pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+    enum { PIECE = 128 << 10 };
+    uintptr_t a = ((uintptr_t)t->mem + from) & ~(pg - 1), e = ((uintptr_t)t->mem + t->L.size + pg - 1) & ~(pg - 1);
+    for (; a < e; a += PIECE) madvise((void *)a, e - a < PIECE ? e - a : PIECE, MADV_WILLNEED);   // (a hint: the reads are queued, not waited for)
+}
 // The content a new image of t starts with (storage_mode), decided before the image is made (vka_tex_get: a zero-shared image is made only for ST_ZERO)
 static int first_mode(const tex_t *t, const vka_fmt *f, int cpu) {
     int samples = t->d.samples > 1 ? t->d.samples : 1, vpool = t->pool && pool_sparse(t->pool);
@@ -2077,13 +2100,14 @@ static void img_first_use(vka_img *im, const tex_t *t, VkCommandBuffer cb, int m
     if (cb) vka_barrier(cb);
 }
 
-static void img_evict_locked(vka_img *im) {
+static void img_evict_(vka_img *im, int ids) {   // ids 0: the caller wrote its texture IDs again itself (vka_tex_prune_locked's gathered IDs)
     if (!im) return;
-    redirty_ids(im);
+    if (ids) redirty_ids(im);
     if (park_drop_locked(im)) return;   // (a parked image: no serial maps it, so vksm_release_image would let nothing go)
     if (V.scoped_map || V.descriptor_join) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
     vksm_release_image(&g_smap, im, unref_locked);
 }
+static void img_evict_locked(vka_img *im) { img_evict_(im, 1); }
 // The texture cache's limit (vka_texlimit.h): measured from the device every 60 frames (15 under memory pressure), or DM_VK_IMG_LIMIT_MB. Images over it are evicted least recently
 // used first, never one used in this frame or the last, and never one of the working set (the scene's own images, which evicting only makes the next frames upload again); a working
 // set larger than the limit stays (logged), as uploading it again every frame costs far more than the memory
@@ -2270,6 +2294,28 @@ static void img_age_out(uint64_t cur_frame) {
     static _Atomic int n;
     if (atomic_fetch_add(&n, 1) < 128) VLOG("image cache age-out: evicted %d images unused for %d+ frames (%.1f MiB freed, %d live remaining, %.1f MiB; DM_VK_IMG_AGE)", nc, age, freed / 1048576.0, g_nlive, (g_img_bytes + vka_imem_zbytes()) / 1048576.0);
 }
+// The texture IDs of a prune's candidates, gathered in one pass over the registrations at its first eviction, instead of redirty_ids' pass per evicted image: an area
+// load in Ocarina of Time evicts hundreds of images a prune, and those passes took 0.42 s of the replay thread in 28 long frames (simpleperf, 2026-12-07). Pairs of a
+// candidate's index and an ID, sorted by index then ID (the order redirty_ids writes them in); the mapping cannot change before each candidate's own eviction (g_tmu held,
+// and evicting one image releases only its own serials). 0 = no memory for the pairs (the caller writes each evicted image's IDs as before)
+typedef struct { uint32_t k, id; } rd_pair;
+static rd_pair *g_rdp; static uint32_t g_nrdp, g_rdcap;
+static int rdp_cmp(const void *a, const void *b) { const rd_pair *x = a, *y = b; return x->k != y->k ? (x->k > y->k) - (x->k < y->k) : (x->id > y->id) - (x->id < y->id); }
+static int prune_ids_gather(const prune_ent *c, int nc) {
+    int ok = 1;
+    for (int k = 0; k < nc; k++) c[k].im->pk = (uint32_t)k + 1;
+    g_nrdp = 0;
+    for (int id = 1; id < g_ntreg && ok; id++) {
+        if (!g_treg[id].t.serial) continue;
+        smap_ent *e = map_get(g_treg[id].t.serial);
+        if (!e || !e->im || !e->im->pk) continue;
+        if (g_nrdp == g_rdcap) { uint32_t nc2 = g_rdcap ? g_rdcap * 2 : 1024; rd_pair *n2 = realloc(g_rdp, nc2 * sizeof *n2); if (!n2) { ok = 0; break; } g_rdp = n2; g_rdcap = nc2; }
+        g_rdp[g_nrdp++] = (rd_pair){e->im->pk - 1, (uint32_t)id};
+    }
+    for (int k = 0; k < nc; k++) c[k].im->pk = 0;
+    if (ok) qsort(g_rdp, g_nrdp, sizeof *g_rdp, rdp_cmp);
+    return ok;
+}
 static void vka_tex_prune_locked(void) {
     uint64_t cur_frame = vka_frame();
     if (!cur_frame) return;
@@ -2328,7 +2374,7 @@ static void vka_tex_prune_locked(void) {
     // (im->bytes 0, its bytes the shared allocation's, counted once in total_bytes and released with the last image of its create info) is not predicted here: it is never
     // in the working set either (that exclusion ran above), and the working set is what this guard protects. The prerequisite is vktl_sub's: a lone image is the whole cache
     uint64_t last_age = 0;
-    int cut = 0;
+    int cut = 0, rd = 0; uint32_t rd_at = 0;   // rd: the candidates' IDs gathered (1), not yet (0), or no memory for them (-1: redirty_ids per image)
     for (int k = 0; k < nc && total_bytes > target; k++) {
         if (budget_ns && vktl_budget_spent(budget_ns, k, prune_ns + (now_ns() - t_prune))) { cut = 1; break; }
         if (vktl_guard_ws(&cfg, pinned, total_bytes, (uint64_t)c[k].im->bytes, g_img_keep)) continue;
@@ -2341,7 +2387,9 @@ static void vka_tex_prune_locked(void) {
                                                    (unsigned long long)c[k].im->serial, c[k].im->w, c[k].im->h, c[k].im->d.format);
         }
         if (c[k].im->superseded) g_sup_ev++;
-        img_evict_locked(c[k].im);
+        if (!rd) rd = prune_ids_gather(c, nc) ? 1 : -1;
+        if (rd > 0) { while (rd_at < g_nrdp && g_rdp[rd_at].k < (uint32_t)k) rd_at++; for (; rd_at < g_nrdp && g_rdp[rd_at].k == (uint32_t)k; rd_at++) redirty_id((int)g_rdp[rd_at].id); }
+        img_evict_(c[k].im, rd < 0);
         uint64_t after = g_img_bytes + vka_imem_zbytes(), b = before > after ? before - after : 0;
         pruned++; bytes_freed += b; total_bytes = after; last_age = cur_frame - c[k].last;   // (skipped candidates break the array's order: not c[pruned - 1])
     }
@@ -2463,14 +2511,16 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
         uint32_t vmin = 0, base = sparse_sampled(t, &f) ? sparse_base(t->pool, t->mem, &t->d, &t->L, &vmin) : 0;
         int mode = 0;
         int soft = 0;
-        uint64_t t_new = 0, t_pruned = 0, t_scanned = 0, t_made = 0, maj0 = 0;
+        uint64_t t_new = 0, t_pruned = 0, t_scanned = 0, t_made = 0, maj0 = 0, min0 = 0;
         if (!im) {
-            t_new = now_ns(); maj0 = thr_majflt();
+            t_new = now_ns(); maj0 = thr_majflt(); min0 = thr_minflt();
             vka_tex_prune_locked();
             t_pruned = now_ns();
             mode = first_mode(t, &f, cpuw_take(t->serial, 0));
             t_scanned = now_ns();
             soft = !base && soft_want(t, &f, mode);
+            if (mode == ST_TRACK || mode == ST_FILL) src_willneed(t, nvn_tex_level_offset(&t->d, soft ? soft_levels(d_levels_of(t)) : base));   // (GPU content, ST_ZERO, reads none of
+            // it; the image's creation below runs while it is read)
             g_zwant = mode == ST_ZERO && !(t->d.flags & NVN_TEXTURE_FLAGS_IMAGE);   // (size: vkz_candidate)
             im = img_create(t, &f, soft ? soft_levels(d_levels_of(t)) : base);
             g_zwant = 0;
@@ -2491,15 +2541,18 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
                     if (o != im && o->gpu_owned && !o->superseded && !o->par && !o->holds && (o->d.width != t->d.width || o->d.height != t->d.height)) { o->superseded = 1; g_sup_n++; }
             }
             // Its first content through the upload batch when cb is the replay's (vka_dev.c "Upload batches"): staging that retires on the batch's own completion
+            uint64_t tb0 = now_ns();
             VkCommandBuffer ucb = !ds_here(im, cb) && cb && cb == vka_rp_cb() && vka_up_on() ? vka_up_begin() : VK_NULL_HANDLE;
+            uint64_t tb = now_ns() - tb0;
             img_first_use(im, t, ucb ? ucb : cb, mode);
-            if (ucb) { vka_up_point(vka_up_cur(ucb)); vka_up_end(); }   // (an upload of many pieces, upload_mt, checks the batch budget only here)
+            if (ucb) { tb0 = now_ns(); vka_up_point(vka_up_cur(ucb)); vka_up_end(); tb += now_ns() - tb0; }   // (an upload of many pieces, upload_mt or the helpers', checks the batch budget only here)
+            atomic_fetch_add_explicit(&g_first_batch_ns, tb, memory_order_relaxed);
             if (block_candidate) block_discover(im, cb);
             throttle = ucb != VK_NULL_HANDLE;
         }
         if (t_new) { atomic_fetch_add_explicit(&g_new_ns, now_ns() - t_new, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_n, 1, memory_order_relaxed);
                      atomic_fetch_add_explicit(&g_new_prune_ns, t_pruned - t_new, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_scan_ns, t_scanned - t_pruned, memory_order_relaxed);
-                     atomic_fetch_add_explicit(&g_new_img_ns, t_made - t_scanned, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_maj, thr_majflt() - maj0, memory_order_relaxed); }
+                     atomic_fetch_add_explicit(&g_new_img_ns, t_made - t_scanned, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_maj, thr_majflt() - maj0, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_min, thr_minflt() - min0, memory_order_relaxed); }
     }
     if (im) { im->last_frame = vka_frame(); uint64_t lf = vka_fence_last(); if (im->last_fence < lf) im->last_fence = lf; }   // (never below a catch-up copy's fence, block_copy)
     if (!vksm_put(&g_smap, t->serial, im) && im) { unref_locked(im); im = NULL; }
@@ -2614,6 +2667,7 @@ typedef struct { const nvn_texdesc *d; const uint8_t *src; uint8_t *dst; size_t 
 // once it is complete (p, then next = 0, then n; n = 0 between batches)
 static struct { pthread_mutex_t mu; pthread_cond_t cv, done_cv; _Atomic(up_part *) p; _Atomic uint32_t n, next, done; _Atomic int fail; uint64_t gen; int nth; } UP = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER};
 static pthread_mutex_t g_up_one = PTHREAD_MUTEX_INITIALIZER;   // one parallel upload at a time (another thread's upload runs on its own thread)
+static _Atomic uint64_t g_upmt_wait_ns;   // the caller's wait for the helpers' last parts (up_parallel)
 static void up_run(void) {   // take parts until none is left
     for (;;) {
         uint32_t i = atomic_load(&UP.next), n = atomic_load(&UP.n);
@@ -2645,7 +2699,9 @@ static int up_parallel(up_part *p, uint32_t n, int *fail) {
     pthread_cond_broadcast(&UP.cv);
     pthread_mutex_unlock(&UP.mu);
     up_run();   // this thread takes parts too
+    uint64_t w0 = now_ns();
     pthread_mutex_lock(&UP.mu); while (atomic_load(&UP.done) < n) pthread_cond_wait(&UP.done_cv, &UP.mu); atomic_store(&UP.n, 0); pthread_mutex_unlock(&UP.mu);
+    atomic_fetch_add_explicit(&g_upmt_wait_ns, now_ns() - w0, memory_order_relaxed);   // (the long-frame line: the caller waiting for the helpers' last parts)
     *fail = atomic_load(&UP.fail);
     pthread_mutex_unlock(&g_up_one);
     return 1;
@@ -2699,6 +2755,11 @@ cut:;
     free(pc);
     *nbytes = bytes;
     return 1;
+}
+void vka_tex_first_stats(uint64_t out[5]) {   // vka_perf.c's long-frame line: first contents' write protection, edge hashes, upload batch; new images' minor faults; upload_mt's wait
+    out[0] = atomic_load_explicit(&g_first_prot_ns, memory_order_relaxed); out[1] = atomic_load_explicit(&g_first_edge_ns, memory_order_relaxed);
+    out[2] = atomic_load_explicit(&g_first_batch_ns, memory_order_relaxed); out[3] = atomic_load_explicit(&g_new_min, memory_order_relaxed);
+    out[4] = atomic_load_explicit(&g_upmt_wait_ns, memory_order_relaxed);
 }
 static int img_own(vka_img *im, VkCommandBuffer cb);
 static void upload(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // (callers hold g_tmu)

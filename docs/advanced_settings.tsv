@@ -849,6 +849,8 @@ DM_VK_SB_PEEK_AT	developer	Diagnostics			text			both
 DM_VK_SB_PEEK_FROM	developer	Diagnostics			text			both							
 DM_VK_SB_PEEK_LINES	developer	Diagnostics			text			both							
 DM_VK_SB_WATCH	developer	Diagnostics			text			both							
+DM_VK_SCRATCH_KEEP_MS	developer	Graphics			text			both							
+DM_VK_SCRATCH_READY	developer	Graphics			text			both							
 DM_VK_SET_NULLS	developer	Diagnostics			text			both							
 DM_VK_SHADER_STATS	developer	Diagnostics			text			both							
 DM_VK_SHARED_SPILL_MB	developer	Graphics			text			both							
@@ -898,6 +900,7 @@ DM_VK_TEX_STATS_LEVELS	developer	Diagnostics			text			both
 DM_VK_TEX_STATS_LINES	developer	Diagnostics			text			both							
 DM_VK_TEX_STATS_TABLE	developer	Diagnostics			text			both							
 DM_VK_TEX_TRACK	developer	Diagnostics			text			both							
+DM_VK_TEX_WILLNEED	developer	Graphics			text			both							
 DM_VK_TF	developer	Graphics			text			both							
 DM_VK_TF_BARRIER	developer	Graphics			text			both							
 DM_VK_TF_GS	developer	Graphics			text			both							

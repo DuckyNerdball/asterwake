@@ -24,6 +24,12 @@ static iblock *g_blocks[VK_MAX_MEMORY_TYPES];
 static pthread_mutex_t g_imu = PTHREAD_MUTEX_INITIALIZER;
 // Stats (under g_imu): blocks, images in blocks (count, units' bytes, the images' own sizes), dedicated allocations (count, bytes), blocks freed, block allocations that failed
 static struct { uint64_t blocks, runs, run_bytes, req_bytes, ded, ded_bytes, freed, fail; } S;
+// Allocations made since start (the long-frame line, vka_imem_made): dedicated ones (count, bytes, vkAllocateMemory time) and 64 MiB blocks (count, time)
+static _Atomic uint64_t g_ded_n, g_ded_b, g_ded_ns, g_blk_n, g_blk_ns;
+void vka_imem_made(uint64_t out[5]) {
+    out[0] = atomic_load_explicit(&g_ded_n, memory_order_relaxed); out[1] = atomic_load_explicit(&g_ded_b, memory_order_relaxed); out[2] = atomic_load_explicit(&g_ded_ns, memory_order_relaxed);
+    out[3] = atomic_load_explicit(&g_blk_n, memory_order_relaxed); out[4] = atomic_load_explicit(&g_blk_ns, memory_order_relaxed);
+}
 
 // Shared memory for the image (it fits a block): 1, or 0 (a dedicated allocation)
 static int sharable(VkImage img, uint32_t type, const VkMemoryRequirements *mr) {
@@ -38,8 +44,11 @@ static int sharable(VkImage img, uint32_t type, const VkMemoryRequirements *mr) 
 static VkResult dedicated(VkImage img, uint32_t type, const VkMemoryRequirements *mr, vka_imem *m) {   // as before: one allocation for the image
     VkMemoryDedicatedAllocateInfo dai = {VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, .image = img};
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &dai, .allocationSize = mr->size, .memoryTypeIndex = type};
-    VkResult r;
-    if ((r = vk.vkAllocateMemory(V.dev, &ai, NULL, &m->dm))) { m->dm = VK_NULL_HANDLE; return r; }
+    VkResult r; uint64_t t0 = now_ns();
+    r = vk.vkAllocateMemory(V.dev, &ai, NULL, &m->dm);
+    atomic_fetch_add_explicit(&g_ded_ns, now_ns() - t0, memory_order_relaxed);
+    if (r) { m->dm = VK_NULL_HANDLE; return r; }
+    atomic_fetch_add_explicit(&g_ded_n, 1, memory_order_relaxed); atomic_fetch_add_explicit(&g_ded_b, mr->size, memory_order_relaxed);
     if ((r = vk.vkBindImageMemory(V.dev, img, m->dm, 0))) { vk.vkFreeMemory(V.dev, m->dm, NULL); m->dm = VK_NULL_HANDLE; return r; }
     m->size = mr->size;
     pthread_mutex_lock(&g_imu); S.ded++; S.ded_bytes += mr->size; pthread_mutex_unlock(&g_imu);
@@ -67,7 +76,9 @@ VkResult vka_imem_bind(VkImage img, uint32_t type, const VkMemoryRequirements *m
     if (!got) {   // a new block, allocated without the lock; another thread may have added one meanwhile, which is tried first
         iblock *nb = calloc(1, sizeof *nb);
         VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = BLOCK, .memoryTypeIndex = type};
+        uint64_t t0 = now_ns();
         int ok = nb && vke_init(&nb->free, (uint32_t)(BLOCK / UNIT)) && !vk.vkAllocateMemory(V.dev, &ai, NULL, &nb->dm);
+        atomic_fetch_add_explicit(&g_blk_ns, now_ns() - t0, memory_order_relaxed); if (ok) atomic_fetch_add_explicit(&g_blk_n, 1, memory_order_relaxed);
         if (nb && !ok) nb->dm = VK_NULL_HANDLE;
         pthread_mutex_lock(&g_imu);
         for (iblock *b = g_blocks[type]; b && !got; b = b->next) got = take(b, n, al, mr, m);

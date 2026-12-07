@@ -390,6 +390,8 @@
     X(DM_VK_SB_PEEK_FROM,        0, live, draw, "", 0, "=<frame>: with DM_VK_SB_PEEK, logs only from that frame on, so the lines are not spent on the first frames...") \
     X(DM_VK_SB_PEEK_LINES,       200, live, draw, "", 0, "=<n>: with DM_VK_SB_PEEK, the most lines logged in a run (default 200); only logged lines count, so raising...") \
     X(DM_VK_SB_WATCH,            0, live, draw, "", 0, "1: with DM_VK_SB_PEEK, watches the storage buffers the peeked shaders may write and logs once each other...") \
+    X(DM_VK_SCRATCH_KEEP_MS,     2000.0, live, mem, "", 0, "=<ms>: idle staging blocks are kept up to the peak in use over that span (at least 64 MiB); 0: only the 64 MiB, as through 1.0.8") \
+    X(DM_VK_SCRATCH_READY,       2, live, mem, "", 0, "=<n>: 16 MiB staging blocks a helper (vk-stage) makes and maps ahead, taken when no idle block fits; 0: none") \
     X(DM_VK_SET_NULLS,           0, restart, draw, "", 0, "1: writes null descriptors into descriptor sets written with vkUpdateDescriptorSets as before; by default an...") \
     X(DM_VK_SHADER_STATS,        0, live, shader, "1", 0, "1: counts draws and vertices per vertex / pixel / geometry shader set and logs the top 14 every 2 s as shader...") \
     X(DM_VK_SHARED_SPILL_MB,     16, live, draw, "", 0, "=<MiB>: the shared memory spill buffer of compute programs over the device's shared memory (vka_draw.c...") \
@@ -440,6 +442,7 @@
     X(DM_VK_TEX_STATS_LINES,     200, live, tex, "", 0, "=<n>: with DM_VK_TEX_STATS, the most tex stats: value lines logged for one value of it (default 200; only...") \
     X(DM_VK_TEX_STATS_TABLE,     VKS_AT_USE, live, tex, "", 0, "=<sb>,<base ub>:<word>,<bias ub>:<word>,<index ub>:<word>[/<word>…],<offset>[/<offset>…]: with...") \
     X(DM_VK_TEX_TRACK,           1, live, tex, "", 0, "0: textures whose storage the CPU may write are filled once instead of tracked and re-uploaded when their...") \
+    X(DM_VK_TEX_WILLNEED,        1, live, tex, "", 0, "0: a texture's storage is not read ahead (MADV_WILLNEED) before its first image is made from it; pages dropped to flash or swap come back one fault at a time") \
     X(DM_VK_TF,                  V.vstores, live, draw, "", 0, "Capture direct vertex-list transform feedback under rasterizer discard when vertex storage writes are supported") \
     X(DM_VK_TF_BARRIER,          0, live, sync, "", 0, "Order transform feedback control copies from the transfer stage.") \
     X(DM_VK_TF_GS,               1, restart, draw, "", 0, "Capture stream-zero geometry shader output during rasterizer-discard transform feedback") \

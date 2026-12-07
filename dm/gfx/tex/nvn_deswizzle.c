@@ -63,22 +63,31 @@ static int move(const nvn_texdesc *d, unsigned level, unsigned layer, uint8_t *b
     uint32_t bh = 1u << th, bd = 1u << td;
     uint64_t block = 512ull * bh * bd, gobs_x = (uint64_t)(lb + 63) >> 6, blocks_y = ((uint64_t)rows + 8 * bh - 1) >> (3 + th);
     uint32_t ye = y1 < rows ? y1 : rows, brows = ye > y0 ? ye - y0 : 0;
+    // One GOB row (8 block rows) at a time, its GOB columns in order: each GOB's 512 bytes are read through and its rows' 64-byte runs written straight along up to 8 rows.
+    // The row-by-row walk took each 16-byte piece from another GOB a block apart (8 KiB for a 2048-wide BC7 level); on the Thor this order runs 1.3-4.4 times as fast with
+    // the same bytes (dsbench, 2026-12-07). A row's last GOB column may be partial: its 16-byte pieces up to the row's end, the last one cut (an R8 or RGB row's tail)
+    uint32_t full_gx = row_bytes >> 6, left = row_bytes & 63;
     for (uint32_t z = z0; z < slices && z < z1; z++) {
         uint64_t zb = (uint64_t)(z >> td) * gobs_x * blocks_y * block + (uint64_t)(z & (bd - 1)) * bh * 512;
-        for (uint32_t y = y0; y < rows && y < y1; y++) {
-            uint64_t p = (uint64_t)(y >> (3 + th)) * gobs_x * block + (uint64_t)((y & (8 * bh - 1)) >> 3) * 512 + koy[y & 7];
-            uint8_t *row = box ? lin + ((size_t)(z - z0) * brows + (y - y0)) * pitch : lin + ((size_t)z * rows + y) * pitch;
-            uint64_t yb = zb + p;   // the row's segments: block column (j >> 2) at yb + j>>2 times block + kox[j & 3]
-            uint32_t nfull = row_bytes >> 4, tail = row_bytes & 15;
-            // The full 16-byte segments take a constant-size copy (a memcpy of a runtime length is a call per segment);
-            // a row whose byte count is not divisible by 16 has a tail (e.g. R8 or RGB formats at an odd width).
-            if (to_linear) {
-                for (uint32_t j = 0; j < nfull; j++) memcpy(row + (j << 4), bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], 16);
-                if (tail) memcpy(row + (nfull << 4), bl + yb + ((uint64_t)(nfull >> 2) * block) + kox[nfull & 3], tail);
-            } else {
-                for (uint32_t j = 0; j < nfull; j++) memcpy(bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], row + (j << 4), 16);
-                if (tail) memcpy(bl + yb + ((uint64_t)(nfull >> 2) * block) + kox[nfull & 3], row + (nfull << 4), tail);
-            }
+        uint8_t *zl = box ? lin + (size_t)(z - z0) * brows * pitch : lin + (size_t)z * rows * pitch;   // row r of this slice: zl + (r - yo) * pitch
+        uint32_t yo = box ? y0 : 0;
+        for (uint32_t y = y0; y < ye;) {
+            uint32_t g8 = y & ~7u, ya = y - g8, yb = ye - g8 < 8 ? ye - g8 : 8;   // rows [g8 + ya, g8 + yb) of the GOB row starting at g8
+            uint8_t *g = bl + zb + (uint64_t)(g8 >> (3 + th)) * gobs_x * block + (uint64_t)((g8 & (8 * bh - 1)) >> 3) * 512;
+            for (uint32_t gx = 0; gx < full_gx; gx++)
+                for (uint32_t k = ya; k < yb; k++) {
+                    uint8_t *o = zl + (size_t)(g8 + k - yo) * pitch + ((size_t)gx << 6), *s = g + (size_t)gx * block + koy[k];   // (g8 + k >= y0: rows of the GOB row before the box are not touched)
+                    if (to_linear) { memcpy(o, s + kox[0], 16); memcpy(o + 16, s + kox[1], 16); memcpy(o + 32, s + kox[2], 16); memcpy(o + 48, s + kox[3], 16); }
+                    else { memcpy(s + kox[0], o, 16); memcpy(s + kox[1], o + 16, 16); memcpy(s + kox[2], o + 32, 16); memcpy(s + kox[3], o + 48, 16); }
+                }
+            if (left)
+                for (uint32_t k = ya; k < yb; k++)
+                    for (uint32_t q = 0; q * 16 < left; q++) {
+                        uint8_t *o = zl + (size_t)(g8 + k - yo) * pitch + ((size_t)full_gx << 6) + q * 16, *s = g + (size_t)full_gx * block + koy[k] + kox[q];
+                        size_t n = left - q * 16 < 16 ? left - q * 16 : 16;
+                        if (to_linear) memcpy(o, s, n); else memcpy(s, o, n);
+                    }
+            y = g8 + yb;
         }
     }
     return 0;
