@@ -2019,6 +2019,13 @@ int dm_gfx_fileback_line(char *b, size_t n) {   // hle_nvn.c shp_report: the tot
     pthread_mutex_unlock(&g_fbmu);
     return any;
 }
+// The file-backed pools' bytes, for the texture cache's RAM rule (vka_tex.c img_limit_update, under g_tmu): a trylock, so no lock order with g_fbmu is made; a busy table
+// answers with the last value
+uint64_t vka_fileback_bytes(void) {
+    static _Atomic uint64_t last;
+    if (!pthread_mutex_trylock(&g_fbmu)) { atomic_store(&last, vkfb_tab_bytes(&g_fb)); pthread_mutex_unlock(&g_fbmu); }
+    return atomic_load(&last);
+}
 // The readable runs of a range (vka_fileback.h's copies): 0 = a run is not mapped or the runs were not read (not moved then)
 static int fb_runs(uintptr_t lo, uintptr_t hi, prun *pr, int *npr, vkfb_run *rr, int *nrr) {
     *npr = prot_runs(lo, hi, pr, MAXRUN); *nrr = 0;

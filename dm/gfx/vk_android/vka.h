@@ -260,6 +260,7 @@ int vka_rp_gate_pending(void);                     // the command buffer being r
 void vka_mem_grew(uint64_t bytes);
 uint64_t vka_scratch_bytes(uint32_t *blocks);
 uint64_t vka_mem_placed_nolock(void);
+uint64_t vka_fileback_bytes(void);
 uint64_t vka_tex_mem_nolock(int *n);
 
 // Sparse residency images (vka_sparse.c): memory only behind the 64 KB tiles a sparse pool's texture has mapped

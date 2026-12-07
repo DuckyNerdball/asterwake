@@ -206,6 +206,33 @@ int main(void) {
       CHECK(vktl_limit(&od, &dfo, 1) == vktl_limit(&od, &off, 1), "DM_VK_IMG_PSI=0: the shortfall is not counted either");
       vktl_in pk = {.mem_total = 11 * GIB, .mem_avail = 4 * GIB, .img_bytes = 2 * GIB, .ws_bytes = 1 * GIB, .psi_some10 = 1.0};
       CHECK(vktl_limit(&pk, &df, 0) == vktl_limit(&pk, &fix, 0), "MemAvailable over the reserve: unchanged"); }
+    // ---- file-backed pools (vktl_fb_counted): the game's own memory, off MemAvailable in the RAM rule once at least the reserve, the deficit rule on by default ----
+    { vktl_in th = {.mem_total = 15255 * MIB, .mem_avail = 2673 * MIB, .img_bytes = 3132 * MIB, .ws_bytes = 1091 * MIB, .psi_some10 = 0.8};   // Ocarina of Time, AYN Thor, 2026-12-06
+      CHECK(vktl_limit(&th, &fix, 0) == 3132 * MIB + 2673 * MIB - 512 * MIB, "no pools known: MemAvailable counts them free and the limit stays 2 GiB over the images (%llu MiB)", (unsigned long long)(vktl_limit(&th, &fix, 0) >> 20));
+      th.fb_bytes = 3014 * MIB;
+      CHECK(vktl_fb_counted(&th, &fix), "3 GiB of texture pools are counted");
+      CHECK(vktl_limit(&th, &fix, 0) == 3132 * MIB - (512 * MIB - 1) / 2, "counted out, MemAvailable is short: half the shortfall comes off the cache (%llu MiB)", (unsigned long long)(vktl_limit(&th, &fix, 0) >> 20));
+      vktl_cfg d0 = fix; d0.deficit = 0;
+      CHECK(vktl_limit(&th, &d0, 0) == 3132 * MIB, "DM_VK_IMG_DEFICIT=0: the limit holds at the cache's own size, no growth (%llu MiB)", (unsigned long long)(vktl_limit(&th, &d0, 0) >> 20));
+      vktl_in back = th; back.mem_avail = 4000 * MIB;
+      CHECK(vktl_limit(&back, &fix, 0) == 3132 * MIB + (4000 - 3014) * MIB - 512 * MIB, "room beside the pools again: the RAM rule on what they leave (%llu MiB)", (unsigned long long)(vktl_limit(&back, &fix, 0) >> 20));
+      vktl_in big = th; big.ws_bytes = 3100 * MIB;
+      CHECK(vktl_limit(&big, &fix, 0) == 3100 * MIB, "never under the working set (%llu MiB)", (unsigned long long)(vktl_limit(&big, &fix, 0) >> 20));
+      vktl_in sh = th; sh.fb_bytes = 20 * MIB; vktl_in none = th; none.fb_bytes = 0;
+      CHECK(!vktl_fb_counted(&sh, &fix) && vktl_limit(&sh, &fix, 0) == vktl_limit(&none, &fix, 0), "shader-code pools alone (every game's default): not counted, the rule as before");
+      vktl_in lo = {.mem_total = 11 * GIB, .mem_avail = 800 * MIB, .img_bytes = 2 * GIB, .ws_bytes = 512 * MIB, .psi_some10 = 1.0, .fb_bytes = 30 * MIB};
+      CHECK(vktl_limit(&lo, &fix, 0) == 2 * GIB + 800 * MIB - 512 * MIB, "MemAvailable low by design and small pools: no deficit, the RAM rule as before (%llu MiB)", (unsigned long long)(vktl_limit(&lo, &fix, 0) >> 20));
+      CHECK(!vktl_fb_counted(&th, &off) && vktl_limit(&th, &off, 0) == vktl_limit(&none, &off, 0), "DM_VK_IMG_PSI=0: not counted, the build before the pressure rule");
+      // the keep set (vktl_keep_set): the pools' deficit stops at the last DM_VK_IMG_KEEP_FRAMES frames' images (aw311 churned at the 8-frame working set)
+      vktl_in kp = th; kp.img_bytes = 3100 * MIB; kp.ws_bytes = 1700 * MIB; kp.recent_bytes = 2900 * MIB;
+      CHECK(vktl_keep_set(&kp, &fix) == 2900 * MIB, "the pools' deficit keeps the recent images");
+      CHECK(vktl_limit(&kp, &fix, 0) == 2900 * MIB, "the limit stops at the recent set, not the working set (%llu MiB)", (unsigned long long)(vktl_limit(&kp, &fix, 0) >> 20));
+      vktl_in kp2 = kp; kp2.recent_bytes = 2000 * MIB;
+      CHECK(vktl_limit(&kp2, &fix, 0) == 3100 * MIB - (512 * MIB - 1) / 2, "a recent set under the step: half the shortfall, as before (%llu MiB)", (unsigned long long)(vktl_limit(&kp2, &fix, 0) >> 20));
+      vktl_cfg d1 = fix; d1.deficit = 1; vktl_in nf = kp; nf.fb_bytes = 0;
+      CHECK(vktl_keep_set(&kp, &d1) == 1700 * MIB && vktl_keep_set(&nf, &fix) == 1700 * MIB, "DM_VK_IMG_DEFICIT=1 by hand, or no pools counted: the working set, as before");
+      CHECK(vktl_keep_frames(&kp, &fix, 300) == 300 && vktl_keep_frames(&kp, &d1, 300) == 0 && vktl_keep_frames(&nf, &fix, 300) == 0, "the per-image keep only while the pools' deficit is on");
+      CHECK(vktl_skip_keep(300, 5000, 4800) && !vktl_skip_keep(300, 5000, 4600) && !vktl_skip_keep(0, 5000, 4999) && !vktl_skip_keep(300, 5000, 0), "an image used in the last 300 frames is not a candidate"); }
     vktl_in p4 = w; p4.psi_some10 = -1;
     CHECK(vktl_limit(&p4, &fix, 0) == 2 * GIB + 4 * GIB - 512 * MIB && vktl_limit(&p4, &fix, 1) == vktl_limit(&p4, &off, 0), "pressure not known: the RAM rule, and no term");
     // v0.3.1's own shape (limit_031), the regression's: a 5 percent hold at what it holds, an eighth of everything past 15
