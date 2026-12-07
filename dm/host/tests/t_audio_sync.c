@@ -4,12 +4,12 @@
 // 2. A tempo of 1 on noise: the output is the input, sample for sample. DM_AUDIO_FOLLOW=0 leaves the frames alone.
 // 3. The time-stretch hands on blocks of about its share each call (no empty ones once it has started, none much longer than the rest). A renderer opened again
 //    plays nothing of the last one's sound.
-// 4. The default in real time (about 18 s): a game at its full rate (60 and 30 fps from a presenting thread, the render calls 0-3 ms late at random) keeps the tempo at
-//    exactly 1 and the sound untouched; a game at 57 fps or 0.85 of its pace keeps the sound within 1 % of real time, also after two resyncs (which are only logged);
-//    at the Thor's 59.84 Hz and at 0.998 of its pace the tempo follows steadily, not switching back to 1; a game at its full pace is not taken for one that resyncs;
-//    with renderer 0 closed, renderer 1 measures.
+// 4. The default, with the game and its renderers in virtual time on this thread (presents up to 2 ms late, render calls 0-3 ms late, both at random from a fixed seed):
+//    a game at its full rate (60 and 30 fps) keeps the tempo at exactly 1 and the sound untouched; a game at 57 fps or 0.85 of its pace keeps the sound within 1 % of
+//    real time, also after two resyncs (which are only logged); at the Thor's 59.84 Hz and at 0.998 of its pace the tempo follows steadily, not switching back to 1; a
+//    game going from 30 to 60 fps keeps its lead; a game at its full pace is not taken for one that resyncs; with renderer 0 closed, renderer 1 measures.
+#define AUDIO_SYNC_TEST_CLOCK   // mono_ns() reads g_test_now, which the test moves
 #include "../audio_sync.c"
-#include <unistd.h>
 
 static int g_fail;
 static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); g_fail += !ok; fflush(stdout); }
@@ -39,46 +39,29 @@ static void sine(double tempo, double hz, int frames, double *len, double *freq,
     unsetenv("DM_AUDIO_FOLLOW");
 }
 
-// Frames presented at `pace` of 60 fps against real time, the renderer called every 5 ms (sleeping)
-static uint64_t g_t0, g_shown;
-static void start(void) { audio_sync_reset(); g_t0 = mono_ns(); g_shown = 0; }
-static void play(int frames, double pace) {
-    for (int f = 0; f < frames; f++) {
-        uint64_t want = (uint64_t)((mono_ns() - g_t0) / 1e9 * 60 * pace);
-        while (g_shown < want) { audio_sync_frame(60); g_shown++; }
-        int16_t buf[2048] = {0};
-        audio_sync_follow(0, buf, 240, 1024);
-        struct timespec ts = {0, 5000000}; nanosleep(&ts, 0);
-    }
-}
-
-// A presenting thread, as the present thread: a frame every 1 / (fps x pace) s of real time (by its own deadlines, whenever the render calls come; it sleeps to 8 ms
-// before each and waits out the rest, as a present held to the display's refresh is on time), each up to `late` ns late at random
-static _Atomic int g_prun, g_pfps; static _Atomic double g_ppace; static _Atomic uint64_t g_plate;
-static pthread_t g_pth;
-static void *presenter(void *x) {
-    (void)x; uint64_t due = mono_ns(); unsigned seed = 7;
-    while (atomic_load(&g_prun)) {
-        due += (uint64_t)(1e9 / (atomic_load(&g_pfps) * atomic_load(&g_ppace)));
-        seed = seed * 1103515245 + 12345; uint64_t late = atomic_load(&g_plate) ? (seed >> 8) % atomic_load(&g_plate) : 0, at = due + late;
-        uint64_t n = mono_ns(); if (at > n + 8000000) { struct timespec ts = {0, (long)(at - n - 8000000)}; nanosleep(&ts, 0); }
-        while (mono_ns() < at) {}
-        audio_sync_frame(atomic_load(&g_pfps));
-    }
-    return NULL;
+// The game in virtual time: a frame every 1 / (fps x pace) s on a grid (moving on by the pace in force), each presented up to `late` ns after its place at random
+static struct { int fps; double pace, due; uint64_t late, at; unsigned seed; } g_p;
+static uint64_t g_next;   // the render clock (render below)
+static void frame_next(void) {
+    g_p.due += 1e9 / (g_p.fps * g_p.pace);
+    g_p.seed = g_p.seed * 1103515245 + 12345;
+    g_p.at = (uint64_t)g_p.due + (g_p.late ? (g_p.seed >> 8) % g_p.late : 0);
 }
 static void present(int fps, double pace, uint64_t late) {
-    audio_sync_reset(); atomic_store(&g_pfps, fps); atomic_store(&g_ppace, pace); atomic_store(&g_plate, late); atomic_store(&g_prun, 1); pthread_create(&g_pth, NULL, presenter, NULL);
+    audio_sync_reset(); g_p.fps = fps; g_p.pace = pace; g_p.late = late; g_p.due = (double)g_test_now; g_p.seed = 7; frame_next(); g_next = g_test_now;
 }
-static void present_stop(void) { atomic_store(&g_prun, 0); pthread_join(g_pth, NULL); }
-// The renderers in `mask` (bit i: renderer i) called as hle_audren.c's render thread calls: the next call later by the frames the last one gave out (the lowest renderer's),
-// each call here 0-3 ms late at random; noise in. From `settle` s on, counts the calls, those after which the tempo was not 1, those whose output was not their input,
+// The renderers in `mask` (bit i: renderer i) for `secs` of virtual time, called as hle_audren.c's render thread calls them: the next call later by the frames the last
+// one gave out (the lowest renderer's), each call 0-3 ms late at random, the game's frames presented in between; noise in. From `settle` s on, counts the calls, those after which the tempo was not 1, those whose output was not their input,
 // those at a tempo of exactly 1 and the switches between 1 and another tempo; the tempo's range and its largest change from one call to the next; the 0.5 s pace's range
 typedef struct { long calls, not_one, changed, ones, flips; double tmin, tmax, dmax, qmin, qmax; } run_t;
 static run_t render(double secs, double settle, int mask) {
-    run_t r = {0, 0, 0, 0, 0, 2, 0, 0, 2, 0}; uint64_t t0 = mono_ns(), next = t0; double last = -1;
-    while (mono_ns() - t0 < secs * 1e9) {
-        int f = -1, counted = mono_ns() - t0 >= settle * 1e9;
+    run_t r = {0, 0, 0, 0, 0, 2, 0, 0, 2, 0}; uint64_t t0 = g_test_now; double last = -1;
+    while (g_test_now - t0 < secs * 1e9) {
+        uint64_t call = g_next + rnd() % 3000000;
+        if (call < g_test_now) call = g_test_now;   // (an empty block: the next call at once)
+        while (g_p.at <= call) { g_test_now = g_p.at; audio_sync_frame(g_p.fps); frame_next(); }
+        g_test_now = call;
+        int f = -1, counted = call - t0 >= settle * 1e9;
         for (int k = 0; k < AS_R; k++) if (mask >> k & 1) {
             int16_t in[480], buf[2048];
             for (int i = 0; i < 480; i++) in[i] = noise();
@@ -92,14 +75,14 @@ static run_t render(double secs, double settle, int mask) {
             last = t; if (t < r.tmin) r.tmin = t; if (t > r.tmax) r.tmax = t;
             if (g_q < r.qmin) r.qmin = g_q; if (g_q > r.qmax) r.qmax = g_q;   // (1 until 0.5 s of frames are in)
         }
-        next += (uint64_t)f * 5000000 / 240;
-        uint64_t due = next + rnd() % 3000000, n = mono_ns(); if (due > n) { struct timespec ts = {0, (long)(due - n)}; nanosleep(&ts, 0); }
+        g_next += (uint64_t)f * 5000000 / 240;
     }
     return r;
 }
 
 int main(void) {
     char what[300]; double len, freq, step, sstep;
+    g_test_now = 1000000000ull;   // (a frame at 0 would read as none)
     const double tempos[] = {0.995, 0.9, 0.5, 1.03};
     for (size_t k = 0; k < sizeof tempos / sizeof *tempos; k++) {
         double t = tempos[k], hz = 440;
@@ -186,39 +169,54 @@ int main(void) {
     unsetenv("DM_AUDIO_FOLLOW");
 
     // the default (DM_AUDIO_FOLLOW unset)
-    // a game at its full rate, frames from a presenting thread, the render calls late at random: the 0.5 s pace is measured between frames, within 1.5 % (taken at the
+    // a game at its full rate: the 0.5 s pace is measured between frames, within 1.5 % (taken at the
     // render calls, it was up to a frame off: 0.97-1.03 at 60 fps), the tempo is 1 throughout and every block is played as it came
     const int fpss[] = {60, 30};
     for (int k = 0; k < 2; k++) {
-        present(fpss[k], 1.0, 0); run_t r = render(1.5, 0, 1); present_stop();
+        present(fpss[k], 1.0, 2000000); run_t r = render(1.5, 0, 1);
         snprintf(what, sizeof what, "default, a game at its full %d fps: pace %.4f-%.4f, tempo not 1 after %ld of %ld calls (lowest %.4f), %ld blocks not played as they came", fpss[k],
             r.qmin, r.qmax, r.not_one, r.calls, r.tmin, r.changed);
         check(r.qmin > 0.985 && r.qmax < 1.015 && r.not_one == 0 && r.changed == 0, what);
     }
-    present(60, 57.0 / 60, 0); render(1.5, 0, 1); present_stop();
+    present(60, 57.0 / 60, 2000000); render(1.5, 0, 1);
     snprintf(what, sizeof what, "default, a game at 57 fps: tempo %.4f (the inaudible part only, 0.99)", audio_sync_tempo());
     check(fabs(audio_sync_tempo() - P_LO) < 0.002, what);
-    // a game at its full rate on the AYN Thor's 59.84 Hz panel, and one at 0.998 of its pace, by the line where following starts; presents up to 2 ms late. The 2 s pace
-    // starts at the game's (as after a few seconds of play, which this saves): from 1.5 s on the tempo follows steadily, and never goes back to 1
+    // a game at its full rate on the AYN Thor's 59.84 Hz panel, and one at 0.998 of its pace, by the line where following starts. The 2 s pace
+    // starts at the game's (as after a few seconds of play, which this saves): from 1.5 s on the tempo follows steadily, and never goes back to 1. Four runs each, the
+    // render calls 0, 4, 8 and 12 ms after the frames (where the lead starts between two frames), the worst of them
     const double near[] = {59.84 / 60, 0.998}, seed_qs[] = {59.84 / 60, 0.9975};
     for (int k = 0; k < 2; k++) {
-        present(60, near[k], 2000000); g_qs = seed_qs[k]; run_t r = render(3.0, 1.5, 1); present_stop();
-        snprintf(what, sizeof what, "default, a game at %.4f of its pace: tempo %.5f-%.5f, at most %.5f from one call to the next, %ld calls at 1, %ld switches to or from 1",
-            near[k], r.tmin, r.tmax, r.dmax, r.ones, r.flips);
-        check(r.ones == 0 && r.flips == 0 && r.dmax < 0.0003 && r.tmin > near[k] - 0.002 && r.tmax < near[k] + 0.002, what);
+        run_t r = {0, 0, 0, 0, 0, 2, 0, 0, 2, 0}; int empty = 0;   // empty: a phase that counted no call (its ranges would pass on their initial values)
+        for (int ph = 0; ph < 4; ph++) {
+            present(60, near[k], 2000000); g_qs = seed_qs[k]; g_next += ph * 4000000ull; run_t o = render(3.0, 1.5, 1);
+            r.calls += o.calls; empty += o.calls == 0;
+            r.ones += o.ones; r.flips += o.flips; r.dmax = fmax(r.dmax, o.dmax); r.tmin = fmin(r.tmin, o.tmin); r.tmax = fmax(r.tmax, o.tmax);
+        }
+        snprintf(what, sizeof what, "default, a game at %.4f of its pace: tempo %.5f-%.5f, at most %.5f from one call to the next, %ld calls at 1 of %ld, %ld switches to or from 1",
+            near[k], r.tmin, r.tmax, r.dmax, r.ones, r.calls, r.flips);
+        check(!empty && r.ones == 0 && r.flips == 0 && r.dmax < 0.0003 && r.tmin > near[k] - 0.002 && r.tmax < near[k] + 0.002, what);
     }
     // renderer 0 closes while renderer 1 plays on: renderer 1 measures (the game then slows to 0.9 of its pace)
-    present(60, 1.0, 0); render(0.8, 0, 3); atomic_store(&g_ppace, 0.9); render(1.2, 0, 2); present_stop();
+    present(60, 1.0, 2000000); render(0.8, 0, 3); g_p.pace = 0.9; render(1.2, 0, 2);
     snprintf(what, sizeof what, "default, renderer 0 closed and the game at 0.9 of its pace: tempo %.4f (0.99), measured by renderer %d", audio_sync_tempo(), g_master);
     check(fabs(audio_sync_tempo() - P_LO) < 0.002 && g_master == 1, what);
 
-    start(); play(300, 0.85);
+    // the game from 30 to 60 fps while its sound is ahead (a game at 0.95 of its pace, the tempo held at 1): the first 60 fps frame's game time is short of where the
+    // time since the last 30 fps frame had taken it; the lead goes on from where it was (0.1 s later 5 ms more), not from 0
+    {
+        present(30, 0.95, 0); audio_sync_force(1.0); render(2.0, 0, 1);
+        double before = g_e; g_p.fps = 60; render(0.1, 0, 1);
+        snprintf(what, sizeof what, "a game from 30 to 60 fps: the lead %.1f ms, 0.1 s later %.1f ms", before / 1e6, g_e / 1e6);
+        check(before > 30e6 && fabs(g_e - before) < 20e6, what);
+    }
+
+    present(60, 0.85, 2000000); render(1.5, 0, 1);
     snprintf(what, sizeof what, "default, a game at 0.85 of its pace: tempo %.3f (the inaudible part only, 0.99)", audio_sync_tempo());
     check(fabs(audio_sync_tempo() - P_LO) < 0.002, what);
-    audio_sync_resync(); play(40, 0.85); audio_sync_resync(); play(100, 0.85);
+    audio_sync_resync(); render(0.2, 0, 1); audio_sync_resync(); render(0.5, 0, 1);
     snprintf(what, sizeof what, "after two resyncs within 60 s (a frame rate cap below the game's rate): tempo %.3f stays the inaudible part, the finding only logged", audio_sync_tempo());
     check(fabs(audio_sync_tempo() - P_LO) < 0.002 && atomic_load(&g_told), what);
-    start(); play(200, 1.0); audio_sync_resync(); play(20, 1.0); audio_sync_resync(); play(20, 1.0);
+    present(60, 1.0, 2000000); render(1.0, 0, 1); audio_sync_resync(); render(0.1, 0, 1); audio_sync_resync(); render(0.1, 0, 1);
     snprintf(what, sizeof what, "a game at its full pace: two resyncs are not taken as the game's (tempo %.3f)", audio_sync_tempo());
     check(!atomic_load(&g_told) && audio_sync_tempo() >= P_LO && audio_sync_tempo() <= 1.0, what);
 

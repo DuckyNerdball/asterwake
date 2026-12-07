@@ -200,7 +200,8 @@ audren-layout: $(B)/t_audren_layout
 # t_audio_sync: the audio renderer's output at the game's pace (audio_sync.c, included): the stretch's length, pitch and continuity at fixed tempos, its exact output at a
 # tempo of 1, and the default staying within 1 % of real time for a game below its pace, with or without resyncs; at a steady 60 and 30 fps (render calls late by
 # 0-3 ms) the tempo stays exactly 1 and the output untouched, 57 fps settles at 0.99, at the Thor's 59.84 Hz and at 0.998 of the pace the tempo follows steadily without
-# switching back to 1, the stretch's blocks stay even, and a renderer's close or reopen (about 18 s in real time)
+# switching back to 1, a game from 30 to 60 fps keeps its lead, the stretch's blocks stay even, and a renderer's close or reopen. The game and the render calls run in
+# virtual time on one thread (AUDIO_SYNC_TEST_CLOCK, set in the test: audio_sync.c's clock is a variable the test moves), so it takes well under a second on any machine
 run: audio-sync
 .PHONY: audio-sync
 audio-sync: $(B)/t_audio_sync

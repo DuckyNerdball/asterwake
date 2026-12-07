@@ -73,7 +73,12 @@ typedef struct {
 } as_t;
 static as_t *g_st[AS_R];
 
+#ifdef AUDIO_SYNC_TEST_CLOCK
+static uint64_t g_test_now;   // t_audio_sync's clock: the test moves it, so its game and renderers run in virtual time on one thread
+static uint64_t mono_ns(void) { return g_test_now; }
+#else
 static uint64_t mono_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
+#endif
 
 void audio_sync_frame(int fps) {
     if (fps <= 0) fps = 60;
