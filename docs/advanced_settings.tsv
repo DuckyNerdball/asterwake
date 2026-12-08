@@ -646,6 +646,7 @@ DM_VK_IMG_DEFICIT	developer	Memory			text			both
 DM_VK_IMG_DIAG	developer	Diagnostics			text			both							
 DM_VK_IMG_FB_AVAIL	developer	Memory			text			both							
 DM_VK_IMG_GPU_AVAIL_MB	developer	Memory			text			both							
+DM_VK_IMG_GPU_REDRAWN	developer	Memory			text			both							
 DM_VK_IMG_HOLD	developer	Memory			text			both							
 DM_VK_IMG_KEEP_FRAMES	developer	Memory			text			both							
 DM_VK_IMG_LIMIT_MB	advanced	Memory	Texture cache limit	the game is killed for memory (lower it) or textures keep reloading (raise it)	number	512..8192 MiB|1024,2048,3072,4096	Measured from free memory	both	Too high a limit lets Android kill the game.						
