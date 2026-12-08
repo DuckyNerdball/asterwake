@@ -39,6 +39,9 @@ final class ThorProfile {
     private static boolean onThor() {
         return "AYN Thor".equals(Build.MODEL) && ("QCS8550".equalsIgnoreCase(Build.SOC_MODEL) || "SM8550".equalsIgnoreCase(Build.SOC_MODEL));
     }
+    /** An Adreno GPU behind Qualcomm's KGSL kernel driver, the interface the bundled builds open. Tested and tuned on the Thor only; an Adreno that this Mesa
+     *  does not know fails at the driver's readiness check */
+    private static boolean onAdreno() { return new File("/dev/kgsl-3d0").exists(); }
     private static boolean supportsBundledDriver(String title) {
         return (OOT.equals(title) || KIRBY_AIR_RIDERS.equals(title)) && onThor();
     }
@@ -57,10 +60,10 @@ final class ThorProfile {
     static synchronized void ensureDriver(Context c, String title) throws IOException {
         if (needsDriver(c, title)) installOnce(c, driverFor(title), assetOf(driverFor(title)));
     }
-    /** The bundled builds on the Thor, so every game's driver picker lists them (Ocarina picks DRIVER by default, Kirby R3); a removed one comes back at
-     *  the next start, as the bundled companions do. Reads files: off the UI thread */
+    /** The bundled builds on any Adreno phone, so every game's driver picker lists them (only on the Thor does Ocarina pick DRIVER by default, Kirby R3); a
+     *  removed one comes back at the next start, as the bundled companions do. Reads files: off the UI thread */
     static synchronized void ensureBundled(Context c) throws IOException {
-        if (!onThor()) return;
+        if (!onAdreno()) return;
         if (BuildConfig.NX_THOR_DRIVER) installOnce(c, DRIVER, "thor/turnip.zip");
         if (BuildConfig.NX_THOR_DRIVER_PLAIN) installOnce(c, PLAIN, "thor/turnip-plain.zip");
         if (BuildConfig.NX_THOR_DRIVER_OQ) installOnce(c, OQ, "thor/turnip-oq.zip");
