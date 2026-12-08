@@ -261,6 +261,12 @@ int main(void) {
         CHECK(!vktl_gpu_gate(&gc, 0, 3.3, 0, 1152 * MIB), "MemAvailable not known: shut");
         gc.psi = 0;
         CHECK(!vktl_gpu_gate(&gc, 1, 30.0, 681 * MIB, 0) && vktl_gpu_gate(&gc, 0, -1, 681 * MIB, 1152 * MIB), "DM_VK_IMG_PSI=0: only the RAM gate"); }
+    {   // which GPU-written images may go under pressure (vktl_gpu_redrawn): only those the game draws again before reading them
+        CHECK(vktl_gpu_redrawn(5000, 5000, 4999, VKTL_KEEP_FRAMES), "a target drawn every frame it is read: may go");
+        CHECK(!vktl_gpu_redrawn(9000, 4000, 0, VKTL_KEEP_FRAMES), "Ocarina's floor map, drawn once at the area load and read since: stays");
+        CHECK(!vktl_gpu_redrawn(4000, 4000, 0, VKTL_KEEP_FRAMES), "drawn once, not read yet: stays");
+        CHECK(!vktl_gpu_redrawn(9000, 4000, 3999, VKTL_KEEP_FRAMES), "drawn in frames close together, then read long after: stays");
+        CHECK(!vktl_gpu_redrawn(4000, 4000, 1000, VKTL_KEEP_FRAMES), "drawn again only long after the write before: stays"); }
     CHECK(!vktl_evictable(100, 100, 0, 0, 0, 0, 0), "used this frame: kept");
     CHECK(!vktl_evictable(100, 99, 0, 0, 0, 0, 0), "used the previous frame: kept");
     CHECK(vktl_evictable(100, 98, 0, 0, 0, 0, 0), "two frames unused: a candidate");

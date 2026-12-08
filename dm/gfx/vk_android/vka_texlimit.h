@@ -204,6 +204,14 @@ static inline int vktl_evictable(uint64_t cur_frame, uint64_t last_frame, int ho
     if (gpu_owned) return allow_gpu && cur_frame - last_frame >= (uint64_t)VKTL_GPU_FRAMES;
     return cur_frame - last_frame >= (uint64_t)VKTL_KEEP_FRAMES;
 }
+// Whether a GPU-written image's content is made again by the game before it reads it: a target drawn in the frames that read it (the scene, a shadow map, a target redrawn
+// each frame), written in two frames close together and read no later than its last write. Only such an image may be evicted under pressure. One drawn once, or read in later
+// frames than its last write, has its content nowhere else (on the console in its storage), so made again it reads its storage's zeros until the game draws it again: Ocarina of
+// Time draws a 260x260 map of Kokiri Forest's floor once per area load and samples it every frame; evicted while the floor was out of view, the floor came back plaid
+// (2026-12-07). wr_frame, wr_prev: the frames of its last two GPU writes (vka_img_written); keep: VKTL_KEEP_FRAMES
+static inline int vktl_gpu_redrawn(uint64_t last_frame, uint64_t wr_frame, uint64_t wr_prev, uint64_t keep) {
+    return wr_prev && wr_frame >= wr_prev && wr_frame - wr_prev <= keep && last_frame <= wr_frame + keep;
+}
 // Whether a GPU-written image may be a candidate at all (vktl_evictable's allow_gpu): the pressure policy pressed past its shrink mark, or MemAvailable under gpu_avail
 // (DM_VK_IMG_GPU_AVAIL_MB, 0 = off). On a 12 GB phone lmkd ends the foreground game with MemAvailable near 650 MiB while PSI some avg10 stays far under the shrink mark
 // (Ocarina of Time on an Odin 2: 3.3 % at one kill; the one 26.9 % reading of another run gave back 747 MiB at once), so the shrink mark alone may never open it.
