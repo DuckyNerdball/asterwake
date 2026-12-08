@@ -25,7 +25,7 @@ public final class BuildConfig {
 class OptionTsv(unittest.TestCase):
     def test_oot_options_in_game_tsv(self):
         rows = [line.split('\t') for line in OOT_TSV.read_text(encoding='utf-8').splitlines() if line.startswith('option\t')]
-        self.assertEqual(len(rows), 21)
+        self.assertEqual(len(rows), 20)   # (Textures in storage removed 2026-12-08: the default for every game now)
         occ = next(r for r in rows if r[1] == 'DM_VK_OCCLUSION')
         self.assertIn('value=0', occ[4:])   # on writes 0: samples-passed reports not counted (Turnip recommendation)
         envs = [r[1].strip() for r in rows]

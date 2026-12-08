@@ -42,7 +42,7 @@
     X(DM_LSFG_TARGET,            VKS_AT_USE, live, present, "", 0, "=<fps>: a target frame rate for frame generation instead of the fixed multiplier (the multiplier follows it);...") \
     X(DM_MEM_FILEBACK,           VKS_AT_USE, restart, mem, "", 0, "0: memory pools of the kinds DM_MEM_FILEBACK_KINDS names become, at nvnMemoryPoolInitialize, a shared mapping...") \
     X(DM_MEM_FILEBACK_KEEP_MB,   VKS_AT_USE, restart, mem, "", 0, "=<MiB>: with DM_MEM_FILEBACK: a pool moved to the file at nvnMemoryPoolInitialize keeps its pages in memory...") \
-    X(DM_MEM_FILEBACK_KINDS,     VKS_AT_USE, env, mem, "", 0, "=shader: , shader,texture: shader = SHADER_CODE pools (unplaced while DM_VK_PLACE_SHADER_POOLS=0, the...") \
+    X(DM_MEM_FILEBACK_KINDS,     VKS_AT_USE, env, mem, "", 0, "=shader,texture (default, every game), shader (shader code only): shader = SHADER_CODE pools, texture = large pools that...") \
     X(DM_MEM_FILEBACK_MB,        VKS_AT_USE, env, mem, "", 0, "=<MiB>: with DM_MEM_FILEBACK_KINDS holding texture: smaller pools of that kind stay anonymous") \
     X(DM_MEM_KEEP,               VKS_AT_USE, restart, mem, "", 0, "0: no resident keeper: by default one thread, vk-keep, looks every 250 ms at up to 256 MiB of the file-backed...") \
     X(DM_MEM_KEEP_FLOOR_MB,      VKS_AT_USE, restart, mem, "", 0, "=<MiB>: with DM_MEM_KEEP: while MemAvailable (/proc/meminfo, read at most once a second) is under it the...") \

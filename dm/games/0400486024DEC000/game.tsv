@@ -238,7 +238,6 @@ option	DM_VK_OOT_LIGHT_ATLAS_PREFETCH	Preload lighting atlases	Prepares baked-li
 option	DM_VK_OCCLUSION	Skip occlusion counts	Every hidden-object test reads as visible, so Turnip no longer idles the GPU after each one: Hyrule Field 21.9-23.1 fps against 20.3-21.3, Castle Town 24.3 against 23.2-23.5	restart	value=0
 option	DM_VK_PROFILE_EDITS	Shader edits	This profile's checked shader edits: Castle Town ran 19.4 fps with them, 7.7 without, on the Thor	restart
 option	DM_VK_MESH_PAYLOAD_DIRECT	Direct mesh payload reads	Mesh shader reads the translator can resolve go straight to the payload	restart
-option	DM_MEM_FILEBACK_KINDS	Textures in storage	Texture memory in a file on storage instead of RAM, without the detail loss of RAM saver (RAM pools made Android swap 0.6 GB)	restart value=shader,texture
 option	DM_QOS_MAP	Favor game threads	The game's main threads run ahead of its loading threads: worst frame 82-89 ms against 110-121 in Castle Town	restart
 option	DM_VK_IMG_PARK	Reuse freed textures	An image let go waits 30 frames for the same texture again: Hyrule Field 20.0-20.2 fps against 17.8-19.0	restart value=30
 option	DM_VK_PREWARM	One prewarm thread after the hold	One background thread makes the remaining recorded pipelines once the game runs (Turnip)	restart
@@ -247,4 +246,4 @@ option	DM_VK_RC_GPU	GPU occlusion culling	The GPU skips hidden draws itself: Cas
 option	DM_MEM_KEEP_MB	Limit background read-ahead	Limits file-backed pool read-ahead to 8 MiB/s for steadier frame timing (Turnip)	restart value=8
 option	DM_VK_UNPLACE_ASYNC	Release memory pools in background	Returns freed graphics memory on a worker to reduce hitches (Turnip)	restart
 # Any driver on this GPU: each option's own measurement is in its description above (AYN Thor; README.md "Asterwake on Adreno 740")
-recommend	gpu.vendor=0x5143,gpu.device=0x43050a01	option.DM_VK_PROFILE_EDITS=on	option.DM_VK_MESH_PAYLOAD_DIRECT=on	option.DM_MEM_FILEBACK_KINDS=on	option.DM_QOS_MAP=on	option.DM_VK_IMG_PARK=on
+recommend	gpu.vendor=0x5143,gpu.device=0x43050a01	option.DM_VK_PROFILE_EDITS=on	option.DM_VK_MESH_PAYLOAD_DIRECT=on	option.DM_QOS_MAP=on	option.DM_VK_IMG_PARK=on
