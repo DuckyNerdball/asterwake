@@ -62,6 +62,7 @@ class Fixture {
     public static void main(String[] args) throws Exception {
         Context c = new Context();
         String k = "040077201BE50000", o = "0400486024DEC000";
+        File kgsl = new File(c.dir, "kgsl-3d0"); kgsl.createNewFile(); ThorProfile.kgsl = kgsl.getPath();   // an Adreno phone
         GpuDriver.selected = "system"; ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
         GpuDriver.selected = null; Prefs.in.put("gpu_driver",0); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
         Prefs.in.clear();
@@ -73,8 +74,10 @@ class Fixture {
         Prefs.in.put("ndsr_choice2",2); check(mode(c,k)==1 && mode(c,o)==2);   // a recommendation beats the global pick
         Prefs.in.put("ndsr_choice2"+k,3); check(mode(c,k)==3);
         check(ThorProfile.label(ThorProfile.DRIVER) == null && "label1".equals(ThorProfile.label(ThorProfile.PLAIN)) && "label2".equals(ThorProfile.label(ThorProfile.OQ)) && "label3".equals(ThorProfile.label(ThorProfile.SPARSE)));   // aw keeps its own name
-        Build.MODEL = "other"; check(!ThorProfile.bundledSelected(c,o));
-        new File(new File(c.dir, ThorProfile.PLAIN), "meta.json").delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==5);   // other phones get none
+        Build.MODEL = "other"; check(!ThorProfile.bundledSelected(c,o));   // another Adreno phone: no default
+        File plainMeta = new File(new File(c.dir, ThorProfile.PLAIN), "meta.json");
+        plainMeta.delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==6);   // but the picker's builds, a removed one back
+        kgsl.delete(); plainMeta.delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==6);   // phones without an Adreno get none
     }
 }'''
         with tempfile.TemporaryDirectory() as tmp:

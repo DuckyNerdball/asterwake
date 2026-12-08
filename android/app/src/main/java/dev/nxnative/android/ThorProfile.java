@@ -40,8 +40,9 @@ final class ThorProfile {
         return "AYN Thor".equals(Build.MODEL) && ("QCS8550".equalsIgnoreCase(Build.SOC_MODEL) || "SM8550".equalsIgnoreCase(Build.SOC_MODEL));
     }
     /** An Adreno GPU behind Qualcomm's KGSL kernel driver, the interface the bundled builds open. Tested and tuned on the Thor only; an Adreno that this Mesa
-     *  does not know fails at the driver's readiness check */
-    private static boolean onAdreno() { return new File("/dev/kgsl-3d0").exists(); }
+     *  does not know fails at the driver's readiness check. kgsl is its device node, a field so the tests can point it at a file of their own */
+    static String kgsl = "/dev/kgsl-3d0";
+    private static boolean onAdreno() { return new File(kgsl).exists(); }
     private static boolean supportsBundledDriver(String title) {
         return (OOT.equals(title) || KIRBY_AIR_RIDERS.equals(title)) && onThor();
     }
