@@ -116,6 +116,7 @@
     <string name="home_companion_added">%1$s 作为游戏的更新和 DLC，以独立文件保留在游戏旁边。重新准备之前，游戏运行已准备好的版本；重新准备会构建最新版本的代码，并复用已转换的着色器。存档保留。</string>
     <string name="thor_driver_stock">Turnip 944ddb8 · 原版 Mesa</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake，不等待查询（有风险）</string>
+    <string name="thor_driver_sparse">Turnip 944ddb8 · Asterwake，稀疏纹理（测试）</string>
     <string name="home_lossless_dll_installed">已安装 Lossless.dll</string>
     <string name="home_more">更多</string>
     <string name="home_needed_to_read_a_dump">用于在原位置读取转储文件夹。.nup 文件无需此权限，也可以改为将转储文件夹复制到应用中。</string>

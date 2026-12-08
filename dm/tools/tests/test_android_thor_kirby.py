@@ -23,9 +23,9 @@ class Context {
     InputStream open(String ignored) { return new java.io.ByteArrayInputStream(new byte[0]); }
 }
 class Build { static String MODEL = "AYN Thor", SOC_MODEL = "QCS8550"; }
-class R { static class string { static final int thor_driver_stock = 1, thor_driver_oq = 2; } }
+class R { static class string { static final int thor_driver_stock = 1, thor_driver_oq = 2, thor_driver_sparse = 3; } }
 class Tx { static String s(int id) { return "label" + id; } }
-class BuildConfig { static boolean NX_THOR_DRIVER = true, NX_THOR_DRIVER_PLAIN = true, NX_THOR_DRIVER_OQ = true, NX_THOR_DRIVER_R3 = true; }
+class BuildConfig { static boolean NX_THOR_DRIVER = true, NX_THOR_DRIVER_PLAIN = true, NX_THOR_DRIVER_OQ = true, NX_THOR_DRIVER_SPARSE = true, NX_THOR_DRIVER_R3 = true; }
 class Prefs extends java.util.HashMap<String,Integer> {
     static Prefs in = new Prefs();
     static Prefs of(Context c) { return in; }
@@ -62,19 +62,22 @@ class Fixture {
     public static void main(String[] args) throws Exception {
         Context c = new Context();
         String k = "040077201BE50000", o = "0400486024DEC000";
+        File kgsl = new File(c.dir, "kgsl-3d0"); kgsl.createNewFile(); ThorProfile.kgsl = kgsl.getPath();   // an Adreno phone
         GpuDriver.selected = "system"; ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
         GpuDriver.selected = null; Prefs.in.put("gpu_driver",0); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
         Prefs.in.clear();
         ThorProfile.ensureDriver(c,k); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==1);
         check(new File(c.dir, ThorProfile.R3).isDirectory() && ThorProfile.driverFor(k).equals(ThorProfile.R3) && ThorProfile.driverFor(o).equals(ThorProfile.DRIVER));   // Kirby starts on r3
-        ThorProfile.ensureBundled(c); ThorProfile.ensureBundled(c); check(GpuDriver.installs==4 && new File(c.dir, ThorProfile.DRIVER).isDirectory() && new File(c.dir, ThorProfile.PLAIN).isDirectory() && new File(c.dir, ThorProfile.OQ).isDirectory());   // the other builds beside it, once
+        ThorProfile.ensureBundled(c); ThorProfile.ensureBundled(c); check(GpuDriver.installs==5 && new File(c.dir, ThorProfile.DRIVER).isDirectory() && new File(c.dir, ThorProfile.PLAIN).isDirectory() && new File(c.dir, ThorProfile.OQ).isDirectory() && new File(c.dir, ThorProfile.SPARSE).isDirectory());   // the other builds beside it, once
         check(ThorProfile.bundledSelected(c,k) && ThorProfile.bundledSelected(c,o));
         check(mode(c,k)==1 && mode(c,o)==4);   // Kirby's recommended upscaler, Ocarina the global default
         Prefs.in.put("ndsr_choice2",2); check(mode(c,k)==1 && mode(c,o)==2);   // a recommendation beats the global pick
         Prefs.in.put("ndsr_choice2"+k,3); check(mode(c,k)==3);
-        check(ThorProfile.label(ThorProfile.DRIVER) == null && "label1".equals(ThorProfile.label(ThorProfile.PLAIN)) && "label2".equals(ThorProfile.label(ThorProfile.OQ)));   // aw keeps its own name
-        Build.MODEL = "other"; check(!ThorProfile.bundledSelected(c,o));
-        new File(new File(c.dir, ThorProfile.PLAIN), "meta.json").delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==4);   // other phones get none
+        check(ThorProfile.label(ThorProfile.DRIVER) == null && "label1".equals(ThorProfile.label(ThorProfile.PLAIN)) && "label2".equals(ThorProfile.label(ThorProfile.OQ)) && "label3".equals(ThorProfile.label(ThorProfile.SPARSE)));   // aw keeps its own name
+        Build.MODEL = "other"; check(!ThorProfile.bundledSelected(c,o));   // another Adreno phone: no default
+        File plainMeta = new File(new File(c.dir, ThorProfile.PLAIN), "meta.json");
+        plainMeta.delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==6);   // but the picker's builds, a removed one back
+        kgsl.delete(); plainMeta.delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==6);   // phones without an Adreno get none
     }
 }'''
         with tempfile.TemporaryDirectory() as tmp:

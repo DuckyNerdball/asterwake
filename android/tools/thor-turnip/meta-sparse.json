@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "Turnip_944ddb8_aw_sparse",
+  "description": "Turnip_944ddb8_aw with sparse residency images on every GPU with partially resident memory (sparse.patch): Mesa keeps them to A750 and newer, though they never use UBWC. On the Thor's A740 a large sparse texture then gets memory only behind the tiles the game maps, at every level, instead of a dense copy with its finest levels left out.",
+  "author": "Mesa contributors; Asterwake build",
+  "packageVersion": "1",
+  "vendor": "Mesa",
+  "driverVersion": "27.0.0-devel-944ddb8-aw-quickcap-sparse",
+  "minApi": 28,
+  "libraryName": "libvulkan_freedreno.so"
+}

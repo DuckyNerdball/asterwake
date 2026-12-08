@@ -80,7 +80,7 @@ public final class MainActivity extends Activity {
             android.content.Context app = getApplicationContext();
             new Thread(() -> CompanionFile.installBundled(app), "companion-bundled").start();
         }
-        if (!bundledDrivers) {   // once per process: the APK's Turnip builds on the Thor (ThorProfile.ensureBundled)
+        if (!bundledDrivers) {   // once per process: the APK's Turnip builds on Adreno phones (ThorProfile.ensureBundled)
             bundledDrivers = true;
             android.content.Context app = getApplicationContext();
             new Thread(() -> {

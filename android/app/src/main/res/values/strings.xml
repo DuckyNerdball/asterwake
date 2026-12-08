@@ -129,6 +129,7 @@
     <string name="home_companion_added">%1$s stays a file of its own beside the game, as its update and DLC. The game plays the version it is prepared for until you prepare it again: that builds the newest version’s code and reuses the shaders already translated. Saves stay.</string>
     <string name="thor_driver_stock">Turnip 944ddb8 · stock Mesa</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, no query waits (risky)</string>
+    <string name="thor_driver_sparse">Turnip 944ddb8 · Asterwake, sparse textures (test)</string>
     <string name="home_lossless_dll_installed">Lossless.dll installed</string>
     <string name="home_more">More</string>
     <string name="home_needed_to_read_a_dump">Needed to read a dump folder where it is. A .nup file works without it, and a dump folder can be copied into the app instead.</string>

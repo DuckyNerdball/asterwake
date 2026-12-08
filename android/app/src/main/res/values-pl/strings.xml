@@ -116,6 +116,7 @@
     <string name="home_companion_added">%1$s pozostaje osobnym plikiem obok gry, jako jej aktualizacja i DLC. Gra działa w przygotowanej wersji, dopóki nie przygotujesz jej ponownie: to zbuduje kod najnowszej wersji i ponownie użyje już przetłumaczonych shaderów. Zapisy zostają.</string>
     <string name="thor_driver_stock">Turnip 944ddb8 · niezmieniona Mesa</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, bez oczekiwania na zapytania (ryzykowne)</string>
+    <string name="thor_driver_sparse">Turnip 944ddb8 · Asterwake, tekstury rzadkie (test)</string>
     <string name="home_lossless_dll_installed">Lossless.dll zainstalowany</string>
     <string name="home_more">Więcej</string>
     <string name="home_needed_to_read_a_dump">Potrzebne, by odczytać folder zrzutu tam, gdzie leży. Plik .nup działa bez tego, a folder zrzutu można skopiować do aplikacji.</string>

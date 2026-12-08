@@ -1,18 +1,20 @@
 #!/bin/sh
-# build.sh <mesa checkout> <work dir> [plain|oq]: the Thor's bundled Turnip (NX_THOR_DRIVER). Mesa at MESA_COMMIT with quickcap.patch (pipeline libraries holding one
+# build.sh <mesa checkout> <work dir> [plain|oq|sparse]: the Thor's bundled Turnip (NX_THOR_DRIVER). Mesa at MESA_COMMIT with quickcap.patch (pipeline libraries holding one
 # shader half, the step a draw waits on, stop the shader optimizer after 2 rounds; whole pipelines get every round), a KGSL release build tuned for
 # Cortex-X3, stripped and zipped with meta.json as <work dir>/turnip-944ddb8-aw.zip. With plain: the same build without the patch (meta-plain.json,
 # <work dir>/turnip-944ddb8.zip), bundled beside it to compare against (NX_THOR_DRIVER_PLAIN). With oq: the patched build plus oqnowfi.patch, no wait for idle after
-# each occlusion query end (meta-oq.json, <work dir>/turnip-944ddb8-oq.zip, NX_THOR_DRIVER_OQ; a risky test build). The checkout must be clean.
+# each occlusion query end (meta-oq.json, <work dir>/turnip-944ddb8-oq.zip, NX_THOR_DRIVER_OQ; a risky test build). With sparse: the patched build plus sparse.patch,
+# sparse residency images on the A740 too (meta-sparse.json, <work dir>/turnip-944ddb8-sparse.zip, NX_THOR_DRIVER_SPARSE). The checkout must be clean.
 # Needs ANDROID_NDK_HOME (r28), meson, ninja and bison 3 or newer on PATH. A rebuild does not reproduce the zip byte for byte: put its SHA-256 in build.gradle.
 set -eu
 MESA_COMMIT=944ddb88a181fdc2b9545e17356b00854f2f2518
 src=$1 work=$2 plain=${3:-} here=$(cd "$(dirname "$0")" && pwd)
-case $plain in plain) meta=meta-plain.json out=turnip-944ddb8.zip ;; oq) meta=meta-oq.json out=turnip-944ddb8-oq.zip ;; *) meta=meta.json out=turnip-944ddb8-aw.zip ;; esac
+case $plain in plain) meta=meta-plain.json out=turnip-944ddb8.zip ;; oq) meta=meta-oq.json out=turnip-944ddb8-oq.zip ;; sparse) meta=meta-sparse.json out=turnip-944ddb8-sparse.zip ;; *) meta=meta.json out=turnip-944ddb8-aw.zip ;; esac
 bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64/bin
 git -C "$src" checkout -q --detach "$MESA_COMMIT"
 [ "$plain" = plain ] || git -C "$src" apply "$here/quickcap.patch"
 [ "$plain" != oq ] || git -C "$src" apply "$here/oqnowfi.patch"
+[ "$plain" != sparse ] || git -C "$src" apply "$here/sparse.patch"
 mkdir -p "$work/zip"
 cat > "$work/cross.ini" <<EOF
 [binaries]
