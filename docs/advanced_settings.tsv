@@ -170,7 +170,7 @@ DM_MEM_COOL_BELOW_MB	developer	Memory			text			both
 DM_MEM_COOL_MB	developer	Memory			text			both							
 DM_MEM_FILEBACK	advanced	Memory	RAM saver		toggle			game		Game settings > RAM saver					
 DM_MEM_FILEBACK_KEEP_MB	developer	Memory			text			both							
-DM_MEM_FILEBACK_KINDS	advanced	Memory	Textures in storage	the game is killed for memory or slows from swapping (keeps texture detail, unlike RAM saver)	choice	On=shader,texture	Shader code only; textures too with RAM saver, or where a game's profile recommends it (Ocarina of Time, Kirby Air Riders on the Adreno 740)	both	Each area load writes the textures it streams to storage.				lmk-kill;killed;out of memory		
+DM_MEM_FILEBACK_KINDS	advanced	Memory	Textures in storage	Storage is nearly full, or you want fewer writes to it (Off keeps texture pools in RAM)	choice	Off=shader;On=shader,texture	On: shader code and large texture pools in a file, every game (since 2026-12-08)	both	Each area load writes the textures it streams to storage.						
 DM_MEM_FILEBACK_MB	developer	Memory			text			both							
 DM_MEM_KEEP	developer	Memory			text			both							
 DM_MEM_KEEP_FLOOR_MB	developer	Memory			text			both							
