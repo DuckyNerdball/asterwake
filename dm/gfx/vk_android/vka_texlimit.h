@@ -212,6 +212,18 @@ static inline int vktl_evictable(uint64_t cur_frame, uint64_t last_frame, int ho
 static inline int vktl_gpu_redrawn(uint64_t last_frame, uint64_t wr_frame, uint64_t wr_prev, uint64_t keep) {
     return wr_prev && wr_frame >= wr_prev && wr_frame - wr_prev <= keep && last_frame <= wr_frame + keep;
 }
+// Whether a parked GPU-written image is kept past DM_VK_IMG_PARK frames (vka_tex.c park_drawn_once): one the game read more than keep frames after its last write, content it
+// went on using long after drawing it, like Ocarina of Time's floor maps (drawn at the area load, read for minutes). Its content is nowhere else. A target drawn and read in the
+// same frames (drawn every frame, or once for a pass) goes after DM_VK_IMG_PARK frames as before: the game draws it again before it reads it, and keeping it only holds memory
+// (2026-12-08: up to 256 of them, 127 MiB, on a field walk when every image not drawn again was kept)
+static inline int vktl_park_keep(uint64_t last_frame, uint64_t wr_frame, uint64_t keep) { return wr_frame && last_frame > wr_frame + keep; }
+// Whether a parked image goes now (vka_tex.c park_expire): after park_frames frames, or at once when parking is off. A kept one (vktl_park_keep) stays until its storage is
+// reused by another image or its pool goes: Ocarina of Time makes new texture objects
+// over its floor maps when Link moves between rooms of a dungeon and does not draw them again (on the console their storage still holds them), and a map whose image had
+// gone after 30 frames came back from its zero storage, the floor plaid (2026-12-08)
+static inline int vktl_park_expired(uint64_t cur, uint64_t parked, int park_frames, int keep) { return !park_frames || (!keep && cur - parked >= (uint64_t)park_frames); }
+// Whether two storage ranges share a byte (a parked image drawn once goes when a new image is made over any of its storage)
+static inline int vktl_ranges_overlap(uintptr_t a, uint64_t an, uintptr_t b, uint64_t bn) { return an && bn && a < b + bn && b < a + an; }
 // Whether a GPU-written image may be a candidate at all (vktl_evictable's allow_gpu): the pressure policy pressed past its shrink mark, or MemAvailable under gpu_avail
 // (DM_VK_IMG_GPU_AVAIL_MB, 0 = off). On a 12 GB phone lmkd ends the foreground game with MemAvailable near 650 MiB while PSI some avg10 stays far under the shrink mark
 // (Ocarina of Time on an Odin 2: 3.3 % at one kill; the one 26.9 % reading of another run gave back 747 MiB at once), so the shrink mark alone may never open it.

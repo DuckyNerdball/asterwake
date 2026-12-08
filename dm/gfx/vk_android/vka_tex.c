@@ -330,13 +330,36 @@ static int zomb_keep_locked(vka_img *im) {
 // Only images whose content is still right when taken again are parked: GPU-written ones (as a live image another texture object takes over) and tracked ones (a CPU
 // write since shows by its stamp, nvn_dirty_since_span). Not one uploaded once (ST_FILL) or cleared and never written: a new image would read the storage again, a parked
 // one would keep what it had. Nor is one taken by a texture object the CPU wrote before its first use or that has a packaged layout (vka_tex_get): a new image takes that
+// DM_VK_IMG_PARK_DRAWN_ONCE (live, default 1): a parked GPU-written image the game read long after it drew it (vktl_park_keep) stays parked until a new image is made over its
+// storage or its pool goes, not DM_VK_IMG_PARK frames (vktl_park_expired), and the PARK_N entries (the cap on the others) do not refuse it; 0 = every one expires, as before
 enum { PARK_N = 256 };
-static struct { vka_img *im; uint64_t frame; } g_park[PARK_N];
-static int g_npark, g_park_ok; static uint64_t g_park_n, g_park_revived, g_park_expired;   // (under g_tmu)
+static struct park_ent { vka_img *im; uint64_t frame, stamp; int keep, prot; } *g_park;   // prot, stamp: a drawn-once one's storage protected once it was parked DM_VK_IMG_PARK frames (park_expire, park_cpu_wrote)
+static int g_npark, g_parkcap, g_npark_keep, g_park_ok; static uint64_t g_park_n, g_park_revived, g_park_expired, g_park_reused;   // (under g_tmu)
 static uint64_t g_sup_n, g_sup_ev;   // DM_VK_IMG_SUPERSEDE: GPU-written images marked superseded, and evicted so (under g_tmu)
 static int park_frames(void) { int n = VKA_ENV("DM_VK_IMG_PARK", 0); return n > 0 ? n : 0; }
-static int park_add(vka_img *im) { if (g_npark >= PARK_N) return 0; g_park[g_npark].im = im; g_park[g_npark].frame = vka_frame(); g_npark++; g_park_n++; return 1; }
-static int park_del(vka_img *im) { for (int i = 0; i < g_npark; i++) if (g_park[i].im == im) { g_park[i] = g_park[--g_npark]; return 1; } return 0; }
+static int park_drawn_once(const vka_img *im) {   // its content is nowhere else and the game went on reading it after drawing it (vktl_park_keep)
+    return VKA_ENV("DM_VK_IMG_PARK_DRAWN_ONCE", 1) && im->gpu_owned && im->mem && vktl_park_keep(im->last_frame, im->wr_frame, VKTL_KEEP_FRAMES);
+}
+static int park_add(vka_img *im) {
+    int keep = park_drawn_once(im);
+    if (!keep && g_npark - g_npark_keep >= PARK_N) return 0;
+    if (g_npark == g_parkcap) { int n = g_parkcap ? g_parkcap * 2 : PARK_N; struct park_ent *a = realloc(g_park, (size_t)n * sizeof *a); if (!a) return 0; g_park = a; g_parkcap = n; }
+    g_park[g_npark++] = (struct park_ent){im, vka_frame(), 0, keep, 0}; g_npark_keep += keep; g_park_n++; return 1;
+}
+static int mem_any_mapped(const uint8_t *c, const tex_t *t);
+// Whether a kept parked image (vktl_park_keep) must not be taken again by a new texture t of its storage and shape: parked longer than DM_VK_IMG_PARK frames (the window every parked image
+// had before; its storage is protected then, park_expire, so a target parked again every frame costs no protection), the CPU wrote its storage since, and the storage holds data. GPU draws never reach the storage, so data there that the CPU wrote since is the new texture's
+// content (Mario Kart World stores its tiles into reused slots before nvnTextureInitialize). A write over a storage still all zero (a neighbour's in the same page) is not
+// content, nor are bytes left from before with no write since: the image is taken again. Refused, a new image is made from the storage and this one goes (park_reused_locked)
+static int park_cpu_wrote(const vka_img *im, const tex_t *t) {
+    for (int i = 0; i < g_npark; i++) if (g_park[i].im == im) {
+        const struct park_ent *e = &g_park[i];
+        return e->keep && e->prot && nvn_dirty_since(im->mem, im->L.size, e->stamp) && mem_any_mapped(t->mem, t);
+    }
+    return 0;
+}
+static void park_take(int i) { g_npark_keep -= g_park[i].keep; g_park[i] = g_park[--g_npark]; }   // entry i leaves the list (the last entry takes its slot)
+static int park_del(vka_img *im) { for (int i = 0; i < g_npark; i++) if (g_park[i].im == im) { park_take(i); return 1; } return 0; }
 static void unref_locked(vka_img *im);
 static int park_drop_locked(vka_img *im) {   // a parked image goes now (evicted, its pool dropped, or expired); 0 = not parked
     if (im->refs || !park_del(im)) return 0;
@@ -366,12 +389,22 @@ static void unref_locked(vka_img *im) {
     if (kept) return;
     vka_after(f, img_destroy, im);
 }
+// A new image to be made over the storage of kept parked images (vktl_park_keep): that storage is another texture's now, so they go (the console would hold the new content there). Called
+// before the new image's mode is chosen: a parked GPU-written image over the storage would make first_mode (gpu_image_over) refuse the CPU's content there
+static void park_reused_locked(const uint8_t *mem, uint64_t size) {
+    for (int i = g_npark - 1; i >= 0; i--) {
+        vka_img *im = g_park[i].im;
+        if (g_park[i].keep && vktl_ranges_overlap((uintptr_t)im->mem, im->L.size, (uintptr_t)mem, size) && park_drop_locked(im)) g_park_reused++;
+    }
+}
 static void park_expire(uint64_t cur) {   // caller holds g_tmu: parked images past DM_VK_IMG_PARK frames (all of them once it is 0) go
     int pf = park_frames();
     for (int i = g_npark - 1; i >= 0; i--) {   // (from the end: park_drop_locked swaps the last entry, one already seen, into its slot)
         vka_img *im = g_park[i].im;
-        if (im->refs) { g_park[i] = g_park[--g_npark]; g_park_revived++; continue; }   // (taken by another path: no longer parked)
-        if (!pf || cur - g_park[i].frame >= (uint64_t)pf) park_drop_locked(im);
+        if (im->refs) { park_take(i); g_park_revived++; continue; }   // (taken by another path: no longer parked)
+        struct park_ent *e = &g_park[i];
+        if (vktl_park_expired(cur, e->frame, pf, e->keep && VKA_ENV("DM_VK_IMG_PARK_DRAWN_ONCE", 1))) { park_drop_locked(im); continue; }   // (the switch turned off: they expire too)
+        if (e->keep && !e->prot && vktl_park_expired(cur, e->frame, pf, 0)) { e->stamp = nvn_dirty_now(); nvn_dirty_protect(im->mem, im->L.size); e->prot = 1; }   // (kept past the window: a CPU write from now on shows, park_cpu_wrote)
     }
 }
 
@@ -2015,8 +2048,11 @@ void vka_tex_kind_log(void) {
              ik_name[img_kind(im)], ir_name[img_keep_reason(im, cur, done, ws_kept(cur, im->last_frame))], im->last_frame ? (long long)(cur - im->last_frame) : -1LL, im->holds, im->nsamp,
              im->soft ? ", soft" : "", im->is_video ? ", video" : "");
     }
-    VLOG("ctl: parked images (DM_VK_IMG_PARK %d frames): %d now, %llu parked, %llu taken again, %llu let go; superseded GPU-written images (DM_VK_IMG_SUPERSEDE %d): %llu marked, %llu evicted",
-         park_frames(), g_npark, (unsigned long long)g_park_n, (unsigned long long)g_park_revived, (unsigned long long)g_park_expired, VKA_ENV("DM_VK_IMG_SUPERSEDE", 0),
+    uint64_t keep_bytes = 0; for (int i = 0; i < g_npark; i++) if (g_park[i].keep) keep_bytes += g_park[i].im->bytes;
+    VLOG("ctl: parked images (DM_VK_IMG_PARK %d frames): %d now (%d kept until their storage is reused, %.1f MiB: DM_VK_IMG_PARK_DRAWN_ONCE %d), %llu parked, %llu taken again, %llu let go (%llu for a new image over their storage); "
+         "superseded GPU-written images (DM_VK_IMG_SUPERSEDE %d): %llu marked, %llu evicted",
+         park_frames(), g_npark, g_npark_keep, keep_bytes / 1048576.0, VKA_ENV("DM_VK_IMG_PARK_DRAWN_ONCE", 1), (unsigned long long)g_park_n, (unsigned long long)g_park_revived,
+         (unsigned long long)g_park_expired, (unsigned long long)g_park_reused, VKA_ENV("DM_VK_IMG_SUPERSEDE", 0),
          (unsigned long long)g_sup_n, (unsigned long long)g_sup_ev);
     pthread_mutex_unlock(&g_tmu);
     made_log();
@@ -2492,7 +2528,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
         for (vka_img *o = t->mem ? live_first(t->mem, &lk) : NULL; o && !im; o = live_next(o, t->mem, &lk)) {
             if (o->mem == t->mem && o->f.bpb == f.bpb && compressed(&o->f) != compressed(&f)) { block_candidate = 1; continue; }
             if (!same_shape(o, t, &f, 1) || (o->base && sparse_gpu(t, &f)) || (img_pool_dead(o) && !o->gpu_owned)) continue;
-            if (!o->refs && (t->has_layout || vksm_get(&g_cpuw, t->serial))) continue;   // (a parked image, DM_VK_IMG_PARK: not for content the CPU put in the storage since; it expires)
+            if (!o->refs && (t->has_layout || vksm_get(&g_cpuw, t->serial) || park_cpu_wrote(o, t))) continue;   // (a parked image, DM_VK_IMG_PARK: not for content the CPU put in the storage since; it expires)
             im = o; im->refs++;
             if (im->refs == 1 && park_del(im)) g_park_revived++;   // (a parked image taken again: DM_VK_IMG_PARK)
             // DM_VK_GPU_TAKEOVER_RELOAD (live): 1 = a new texture taking over a GPU-drawn image of a finalized pool gets its content from its own storage, as on the console
@@ -2521,6 +2557,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             t_new = now_ns(); maj0 = thr_majflt(); min0 = thr_minflt();
             vka_tex_prune_locked();
             t_pruned = now_ns();
+            if (g_npark_keep) park_reused_locked(t->mem, t->L.size);   // (kept parked images over this storage: DM_VK_IMG_PARK_DRAWN_ONCE)
             mode = first_mode(t, &f, cpuw_take(t->serial, 0));
             t_scanned = now_ns();
             soft = !base && soft_want(t, &f, mode);

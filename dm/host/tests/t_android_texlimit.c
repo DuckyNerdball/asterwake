@@ -267,6 +267,19 @@ int main(void) {
         CHECK(!vktl_gpu_redrawn(4000, 4000, 0, VKTL_KEEP_FRAMES), "drawn once, not read yet: stays");
         CHECK(!vktl_gpu_redrawn(9000, 4000, 3999, VKTL_KEEP_FRAMES), "drawn in frames close together, then read long after: stays");
         CHECK(!vktl_gpu_redrawn(4000, 4000, 1000, VKTL_KEEP_FRAMES), "drawn again only long after the write before: stays"); }
+    {   // which parked GPU-written images are kept (vktl_park_keep): only those read after their last write's frames
+        CHECK(vktl_park_keep(9000, 4000, VKTL_KEEP_FRAMES), "Ocarina's floor map, drawn at the area load and read for minutes: kept");
+        CHECK(!vktl_park_keep(4001, 4000, VKTL_KEEP_FRAMES), "a target drawn and read in the same frames: not kept");
+        CHECK(!vktl_park_keep(5000, 5000, VKTL_KEEP_FRAMES), "a target drawn every frame it is read: not kept");
+        CHECK(!vktl_park_keep(9000, 0, VKTL_KEEP_FRAMES), "never written: not kept"); }
+    {   // when a parked image goes (vktl_park_expired), and which storage reuse lets a kept one go (vktl_ranges_overlap)
+        CHECK(!vktl_park_expired(1029, 1000, 30, 0), "a target parked 29 frames ago: still parked");
+        CHECK(vktl_park_expired(1030, 1000, 30, 0), "a target parked 30 frames ago: goes");
+        CHECK(!vktl_park_expired(90000, 1000, 30, 1), "a map drawn once, parked long ago: stays");
+        CHECK(vktl_park_expired(1001, 1000, 0, 1), "parking turned off: every parked image goes, a drawn-once one too");
+        CHECK(vktl_ranges_overlap(0x1000, 0x1000, 0x1fff, 0x10), "a new texture over the last byte: overlaps");
+        CHECK(!vktl_ranges_overlap(0x1000, 0x1000, 0x2000, 0x1000), "a new texture right after it: no overlap");
+        CHECK(!vktl_ranges_overlap(0x1000, 0, 0x1000, 0x1000), "an empty range overlaps nothing"); }
     CHECK(!vktl_evictable(100, 100, 0, 0, 0, 0, 0), "used this frame: kept");
     CHECK(!vktl_evictable(100, 99, 0, 0, 0, 0, 0), "used the previous frame: kept");
     CHECK(vktl_evictable(100, 98, 0, 0, 0, 0, 0), "two frames unused: a candidate");
