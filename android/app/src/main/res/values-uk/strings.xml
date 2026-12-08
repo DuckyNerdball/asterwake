@@ -116,6 +116,7 @@
     <string name="home_companion_added">%1$s лишається окремим файлом поруч із грою, як її оновлення та DLC. Гра працює у підготовленій версії, доки ви не підготуєте її знову: це збере код найновішої версії та повторно використає вже перекладені шейдери. Збереження лишаються.</string>
     <string name="thor_driver_stock">Turnip 944ddb8 · незмінна Mesa</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, без очікування запитів (ризиковано)</string>
+    <string name="thor_driver_sparse">Turnip 944ddb8 · Asterwake, розріджені текстури (тест)</string>
     <string name="home_lossless_dll_installed">Lossless.dll встановлено</string>
     <string name="home_more">Більше</string>
     <string name="home_needed_to_read_a_dump">Потрібно для читання папки дампа на її поточному місці. Файл .nup працює без цього, а папку дампа можна натомість скопіювати в додаток.</string>

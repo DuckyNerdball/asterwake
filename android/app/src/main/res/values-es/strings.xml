@@ -116,6 +116,7 @@
     <string name="home_companion_added">%1$s sigue siendo un archivo propio junto al juego, como su actualización y DLC. El juego usa la versión para la que está preparado hasta que lo vuelvas a preparar: eso crea el código de la versión más reciente y reutiliza los shaders ya traducidos. Las partidas se conservan.</string>
     <string name="thor_driver_stock">Turnip 944ddb8 · Mesa original</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, sin esperas de consultas (arriesgado)</string>
+    <string name="thor_driver_sparse">Turnip 944ddb8 · Asterwake, texturas dispersas (prueba)</string>
     <string name="home_lossless_dll_installed">Lossless.dll instalado</string>
     <string name="home_more">Más</string>
     <string name="home_needed_to_read_a_dump">Necesario para leer una carpeta de volcado donde está. Un archivo .nup funciona sin él, y una carpeta de volcado se puede copiar en la app.</string>

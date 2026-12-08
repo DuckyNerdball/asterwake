@@ -116,6 +116,7 @@
     <string name="home_companion_added">%1$s bleibt als eigene Datei neben dem Spiel, als dessen Update und DLC. Das Spiel läuft in der vorbereiteten Version, bis du es erneut vorbereitest: Das erstellt den Code der neuesten Version und verwendet die bereits übersetzten Shader weiter. Spielstände bleiben.</string>
     <string name="thor_driver_stock">Turnip 944ddb8 · Mesa unverändert</string>
     <string name="thor_driver_oq">Turnip 944ddb8 · Asterwake, ohne Abfrage-Wartezeiten (riskant)</string>
+    <string name="thor_driver_sparse">Turnip 944ddb8 · Asterwake, Sparse-Texturen (Test)</string>
     <string name="home_lossless_dll_installed">Lossless.dll installiert</string>
     <string name="home_more">Mehr</string>
     <string name="home_needed_to_read_a_dump">Nötig, um einen Dump-Ordner dort zu lesen, wo er liegt. Eine .nup-Datei funktioniert auch ohne, und ein Dump-Ordner lässt sich stattdessen in die App kopieren.</string>

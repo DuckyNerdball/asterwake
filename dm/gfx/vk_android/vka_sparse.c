@@ -137,6 +137,9 @@ vks_img *vks_new(VkImage img, uint32_t type, uint32_t w, uint32_t h, uint32_t le
         if (sr[i].formatProperties.aspectMask & VK_IMAGE_ASPECT_METADATA_BIT) { VRED_ONCE("sparse image: the driver asks for a metadata aspect (%llu bytes): dense images instead", (unsigned long long)sr[i].imageMipTailSize); return NULL; }
         if (sr[i].formatProperties.aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) k = (int)i;
     }
+    // Qualcomm's 512.676 (Adreno 740) gives a block-compressed format's tile in compressed blocks (ASTC 8x8 64x64, BC1 128x64), and its binds of such tiles fail (vkQueueBindSparse -3
+    // and a hung queue, in texels or in blocks; a tile past the first in texels crashes the driver) while uncompressed tiles bind (2026-12-08). Read as texels the tile differs from
+    // NVN's, so those images stay dense: do not take block units here without a driver whose compressed binds work
     if (k < 0 || sr[k].formatProperties.imageGranularity.width != tw || sr[k].formatProperties.imageGranularity.height != th || (sr[k].formatProperties.flags & VK_SPARSE_IMAGE_FORMAT_NONSTANDARD_BLOCK_SIZE_BIT)) {
         VRED_ONCE("sparse image: the driver's tile (%ux%u, flags %#x) is not NVN's %ux%u: dense images instead", k < 0 ? 0 : sr[k].formatProperties.imageGranularity.width,
                   k < 0 ? 0 : sr[k].formatProperties.imageGranularity.height, k < 0 ? 0 : sr[k].formatProperties.flags, tw, th);

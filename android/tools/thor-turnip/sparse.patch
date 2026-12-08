@@ -1,0 +1,38 @@
+diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
+index f54d401..e784a80 100644
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -498,11 +498,15 @@ tu_get_features(struct tu_physical_device *pdevice,
+    features->shaderInt16 = true;
+    features->sparseBinding = pdevice->has_sparse;
+    features->sparseResidencyBuffer = pdevice->has_sparse_prr;
+-   features->sparseResidencyImage2D = pdevice->has_sparse_prr &&
++   /* Sparse residency images never use UBWC (tu_image.cc ubwc_possible), so
++    * single-sampled ones do not need A750's format-compatible UBWC: every GPU
++    * with PRR gets them. Multisampled ones keep the A750+ condition.
++    */
++   features->sparseResidencyImage2D = pdevice->has_sparse_prr;
++   features->sparseResidency2Samples = pdevice->has_sparse_prr &&
+       pdevice->info->props.ubwc_all_formats_compatible;
+-   features->sparseResidency2Samples = features->sparseResidencyImage2D;
+-   features->sparseResidency4Samples = features->sparseResidencyImage2D;
+-   features->sparseResidency8Samples = features->sparseResidencyImage2D;
++   features->sparseResidency4Samples = features->sparseResidency2Samples;
++   features->sparseResidency8Samples = features->sparseResidency2Samples;
+    features->sparseResidencyAliased = pdevice->has_sparse_prr;
+    features->shaderResourceResidency = pdevice->has_sparse_prr;
+    features->shaderResourceMinLod = true;
+diff --git a/src/freedreno/vulkan/tu_formats.cc b/src/freedreno/vulkan/tu_formats.cc
+index d750f10..8b59a39 100644
+--- a/src/freedreno/vulkan/tu_formats.cc
++++ b/src/freedreno/vulkan/tu_formats.cc
+@@ -587,7 +587,8 @@ tu_get_image_format_properties(
+    }
+ 
+    if (info->flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) {
+-      if (!(physical_device->has_sparse_prr && physical_device->info->props.ubwc_all_formats_compatible))
++      /* No UBWC on sparse residency images (tu_image.cc): A750's format-compatible UBWC is not needed */
++      if (!physical_device->has_sparse_prr)
+          return tu_image_unsupported_format(pImageFormatProperties);
+ 
+       /* Don't support multi-planar formats with sparse yet */
