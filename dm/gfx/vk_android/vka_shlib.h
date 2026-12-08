@@ -42,6 +42,9 @@ static inline uint64_t vka_shlib_mod_off(const dmsh_vk_module *m) { return (uint
 static inline const uint8_t *vka_shlib_c1(const vka_shlib *L, const dmsh_vk_entry *e) { return e->c1_len ? L->blob + vka_shlib_c1_off(e) : NULL; }
 // The module's SPIR-V words, decompressed when stored with zstd: malloc'd (the caller frees), *nbytes its size. NULL with err on a bad module
 uint32_t *vka_shlib_spirv(const vka_shlib *L, const dmsh_vk_module *m, size_t *nbytes, char *err, size_t errn);
+// The device's VkSubgroupFeatureFlags (vka_dev.c, once known): a profile edit whose module declares a subgroup capability outside them is not applied (vka_shlib_spirv).
+// Until it is called every edit applies, as before
+void vka_shlib_device_subgroup_ops(uint32_t ops);
 // What an entry is, as one number for the pipeline cache's stamp (vka_pso.c, vka_pckeep.h): the 64-byte entry with its positions in the file zeroed (first module, first
 // binding, c1 offset), its binding records, its c1 bytes, and each module record (offset zeroed) with its bytes as stored. Two libraries give the same number for an entry
 // whose shader is byte for byte the same, wherever it lies in each file and whatever their headers say (a restamped library, a delta update's reused entries); never 0

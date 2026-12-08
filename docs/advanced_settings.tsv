@@ -638,6 +638,7 @@ DM_VK_HANG_EXIT	developer	Graphics			text			both
 DM_VK_HANG_S	developer	Graphics			text			both							
 DM_VK_HOOKDIR	developer	Diagnostics			text			both							
 DM_VK_HOSTMEM	developer	Diagnostics			text			both							
+DM_VK_I64_PTR	developer	Graphics			text		1 where the device reports no shaderInt64, 0 elsewhere	both							
 DM_VK_ID_LOG	developer	Diagnostics			text			both							
 DM_VK_ID_LOG_N	developer	Diagnostics			text			both							
 DM_VK_IMGMEM	developer	Memory			text			both							

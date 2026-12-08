@@ -253,6 +253,40 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
     return 1;
 }
 
+// ---------- Physical pointers without 64-bit integers (vka_spv_i64_ptr), on a device that reports no shaderInt64 ----------
+// The library's raw global memory accesses declare Int64 only to make their pointers. Qualcomm's 512.676 on the Adreno 740 (AYN Thor, 0x802a4035) reports
+// shaderInt64 = 0 and refuses those pipelines with -13 at once, so their draws and dispatches are skipped and the import's GPU preparation returns -2 (GitHub #9,
+// Mario Kart World on a Thor Pro). Ocarina of Time's 16 compute modules refused that way all compile once lowered (each alone on the Thor, 2026-12-07); the one
+// refusal left in its run, 48d00da84b3484df, declares no Int64 (agl's upscaler: the driver gives up on 186 inlined HMMA helpers). The hook sits under the pool reads' one (vka_dev.c installs it first), so every
+// module the host makes is lowered last, after the variants and rewrites above it. DM_VK_I64_PTR (restart; read once): unset = on where the device reports no
+// shaderInt64, 0 = off, 1 = on on every device (an A/B on Turnip). A module that uses 64-bit integers for more than pointers is made as it is, with a red line
+static PFN_vkCreateShaderModule g_i64_next; static _Atomic uint64_t g_i64_mods, g_i64_sites, g_i64_refused;
+static VkResult VKAPI_CALL csm_i64(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
+    if (!ci || !ci->pCode || ci->codeSize < 20) return g_i64_next(d, ci, a, m);
+    size_t on = 0; int sites = 0; char err[160] = "";
+    uint32_t *o = vka_spv_i64_ptr(ci->pCode, ci->codeSize / 4, &on, &sites, err, sizeof err);
+    if (!o) {
+        if (err[0] && atomic_fetch_add(&g_i64_refused, 1) < 8)
+            VRED("64-bit integers: a module that declares Int64 is used as it is (%s): this device reports no shaderInt64, so its pipelines may be refused", err);
+        return g_i64_next(d, ci, a, m);
+    }
+    VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
+    VkResult r = g_i64_next(d, &c2, a, m);
+    free(o);
+    if (r) return r;
+    uint64_t nm = atomic_fetch_add(&g_i64_mods, 1) + 1, ns = atomic_fetch_add(&g_i64_sites, (uint64_t)sites) + (uint64_t)sites;
+    if (nm == 1 || !(nm & (nm - 1)))
+        VLOGQ(shader, "64-bit integers: %llu modules made without Int64, %llu physical pointers bitcast from their two 32-bit words (DM_VK_I64_PTR)", (unsigned long long)nm, (unsigned long long)ns);
+    return r;
+}
+void vka_shader_i64_hook(void) {
+    const char *e = getenv("DM_VK_I64_PTR");
+    int on = e && *e ? strcmp(e, "0") != 0 : !V.int64;
+    if (!on || !vk.vkCreateShaderModule || vk.vkCreateShaderModule == csm_i64) return;
+    g_i64_next = vk.vkCreateShaderModule; vk.vkCreateShaderModule = csm_i64;
+    VLOGQ(shader, "64-bit integers: modules that declare Int64 only for physical pointers are made without it (%s)", e && *e ? "DM_VK_I64_PTR=1" : "the device reports no shaderInt64; DM_VK_I64_PTR=0: off");
+}
+
 // ---------- Texture pool reads: every module made reports the pool IDs it reads (vka_spv_pool_fb; vka_tex.c "Texture pool reads") ----------
 // The hook sits over vkCreateShaderModule, so every module of the library and every variant made from it at pipeline time (vertex inputs, outputs, textures retyped,
 // instanced, geometry claim and link, folded constants) carries the code; the replay's own modules read no pool and pass unchanged. A pixel module given

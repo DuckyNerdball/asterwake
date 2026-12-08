@@ -191,6 +191,48 @@ static int storage_of(const uint32_t *w, size_t n, uint32_t var) {
     for (size_t i = 5; i < n && (w[i] >> 16); i += w[i] >> 16) if ((w[i] & 0xffff) == 59 && w[i + 2] == var) return (int)w[i + 3];
     return -1;
 }
+// Physical pointers without 64-bit integers (vka_spv_i64_ptr), spirv-as --target-env vulkan1.1 of a compute shader in the translator's raw global memory form:
+// %cc = OpCompositeConstruct %v2uint %lo %hi; %a64 = OpBitcast %ulong %cc; %p = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_v4uint %a64; OpLoad %v4uint %p Aligned 4,
+// with OpName %ulong "ulong" (Int64 declared for that alone). SPV_I64_ADD adds the 64-bit value to itself before the pointer (a real 64-bit use: refused)
+static const uint32_t SPV_I64_PTR[] = {
+    0x07230203, 0x00010300, 0x00070000, 0x0000001d, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x000014e3, 0x00020011, 0x0000000b, 0x0009000a,
+    0x5f565053, 0x5f52484b, 0x73796870, 0x6c616369, 0x6f74735f, 0x65676172, 0x6675625f, 0x00726566, 0x0003000e, 0x000014e4, 0x00000001, 0x0005000f,
+    0x00000005, 0x00000001, 0x6e69616d, 0x00000000, 0x00060010, 0x00000001, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040005, 0x00000002,
+    0x6e6f6c75, 0x00000067, 0x00030047, 0x00000003, 0x00000002, 0x00050048, 0x00000003, 0x00000000, 0x00000023, 0x00000000, 0x00040047, 0x00000004,
+    0x00000022, 0x00000000, 0x00040047, 0x00000004, 0x00000021, 0x00000000, 0x00030047, 0x00000005, 0x00000002, 0x00050048, 0x00000005, 0x00000000,
+    0x00000023, 0x00000000, 0x00040047, 0x00000006, 0x00000022, 0x00000000, 0x00040047, 0x00000006, 0x00000021, 0x00000001, 0x00020013, 0x00000007,
+    0x00030021, 0x00000008, 0x00000007, 0x00040015, 0x00000009, 0x00000020, 0x00000000, 0x00040015, 0x00000002, 0x00000040, 0x00000000, 0x00040017,
+    0x0000000a, 0x00000009, 0x00000002, 0x00040017, 0x0000000b, 0x00000009, 0x00000004, 0x0003001e, 0x00000003, 0x00000009, 0x00040020, 0x0000000c,
+    0x0000000c, 0x00000003, 0x0004003b, 0x0000000c, 0x00000004, 0x0000000c, 0x0003001e, 0x00000005, 0x0000000a, 0x00040020, 0x0000000d, 0x0000000c,
+    0x00000005, 0x0004003b, 0x0000000d, 0x00000006, 0x0000000c, 0x00040020, 0x0000000e, 0x0000000c, 0x00000009, 0x00040020, 0x0000000f, 0x0000000c,
+    0x0000000a, 0x00040020, 0x00000010, 0x000014e5, 0x0000000b, 0x0004002b, 0x00000009, 0x00000011, 0x00000000, 0x00050036, 0x00000007, 0x00000001,
+    0x00000000, 0x00000008, 0x000200f8, 0x00000012, 0x00050041, 0x0000000f, 0x00000013, 0x00000006, 0x00000011, 0x0004003d, 0x0000000a, 0x00000014,
+    0x00000013, 0x00050051, 0x00000009, 0x00000015, 0x00000014, 0x00000000, 0x00050051, 0x00000009, 0x00000016, 0x00000014, 0x00000001, 0x00050050,
+    0x0000000a, 0x00000017, 0x00000015, 0x00000016, 0x0004007c, 0x00000002, 0x00000018, 0x00000017, 0x00040078, 0x00000010, 0x00000019, 0x00000018,
+    0x0006003d, 0x0000000b, 0x0000001a, 0x00000019, 0x00000002, 0x00000004, 0x00050051, 0x00000009, 0x0000001b, 0x0000001a, 0x00000000, 0x00050041,
+    0x0000000e, 0x0000001c, 0x00000004, 0x00000011, 0x0003003e, 0x0000001c, 0x0000001b, 0x000100fd, 0x00010038
+};
+static const uint32_t SPV_I64_ADD[] = {
+    0x07230203, 0x00010300, 0x00070000, 0x0000001e, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x000014e3, 0x00020011, 0x0000000b, 0x0009000a,
+    0x5f565053, 0x5f52484b, 0x73796870, 0x6c616369, 0x6f74735f, 0x65676172, 0x6675625f, 0x00726566, 0x0003000e, 0x000014e4, 0x00000001, 0x0005000f,
+    0x00000005, 0x00000001, 0x6e69616d, 0x00000000, 0x00060010, 0x00000001, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040005, 0x00000002,
+    0x6e6f6c75, 0x00000067, 0x00030047, 0x00000003, 0x00000002, 0x00050048, 0x00000003, 0x00000000, 0x00000023, 0x00000000, 0x00040047, 0x00000004,
+    0x00000022, 0x00000000, 0x00040047, 0x00000004, 0x00000021, 0x00000000, 0x00030047, 0x00000005, 0x00000002, 0x00050048, 0x00000005, 0x00000000,
+    0x00000023, 0x00000000, 0x00040047, 0x00000006, 0x00000022, 0x00000000, 0x00040047, 0x00000006, 0x00000021, 0x00000001, 0x00020013, 0x00000007,
+    0x00030021, 0x00000008, 0x00000007, 0x00040015, 0x00000009, 0x00000020, 0x00000000, 0x00040015, 0x00000002, 0x00000040, 0x00000000, 0x00040017,
+    0x0000000a, 0x00000009, 0x00000002, 0x00040017, 0x0000000b, 0x00000009, 0x00000004, 0x0003001e, 0x00000003, 0x00000009, 0x00040020, 0x0000000c,
+    0x0000000c, 0x00000003, 0x0004003b, 0x0000000c, 0x00000004, 0x0000000c, 0x0003001e, 0x00000005, 0x0000000a, 0x00040020, 0x0000000d, 0x0000000c,
+    0x00000005, 0x0004003b, 0x0000000d, 0x00000006, 0x0000000c, 0x00040020, 0x0000000e, 0x0000000c, 0x00000009, 0x00040020, 0x0000000f, 0x0000000c,
+    0x0000000a, 0x00040020, 0x00000010, 0x000014e5, 0x0000000b, 0x0004002b, 0x00000009, 0x00000011, 0x00000000, 0x00050036, 0x00000007, 0x00000001,
+    0x00000000, 0x00000008, 0x000200f8, 0x00000012, 0x00050041, 0x0000000f, 0x00000013, 0x00000006, 0x00000011, 0x0004003d, 0x0000000a, 0x00000014,
+    0x00000013, 0x00050051, 0x00000009, 0x00000015, 0x00000014, 0x00000000, 0x00050051, 0x00000009, 0x00000016, 0x00000014, 0x00000001, 0x00050050,
+    0x0000000a, 0x00000017, 0x00000015, 0x00000016, 0x0004007c, 0x00000002, 0x00000018, 0x00000017, 0x00050080, 0x00000002, 0x00000019, 0x00000018,
+    0x00000018, 0x00040078, 0x00000010, 0x0000001a, 0x00000019, 0x0006003d, 0x0000000b, 0x0000001b, 0x0000001a, 0x00000002, 0x00000004, 0x00050051,
+    0x00000009, 0x0000001c, 0x0000001b, 0x00000000, 0x00050041, 0x0000000e, 0x0000001d, 0x00000004, 0x00000011, 0x0003003e, 0x0000001d, 0x0000001c,
+    0x000100fd, 0x00010038
+};
+static int has_cap(const uint32_t *w, size_t n, uint32_t cap) { for (size_t i = 5; i < n && (w[i] & 0xffff) == 17; i += w[i] >> 16) if (w[i + 1] == cap) return 1; return 0; }
+static int int_types(const uint32_t *w, size_t n, uint32_t width) { int k = 0; for (size_t i = 5; i < n; i += w[i] >> 16) { if (!(w[i] >> 16)) break; k += (w[i] & 0xffff) == 21 && w[i + 2] == width; } return k; }
 int main(void) {
     int val = have_val();
     size_t n = sizeof SPV_TRI_VERT / 4, on = 0; char err[200] = "";
@@ -570,6 +612,26 @@ int main(void) {
             }
             printf("t_android_spvpatch: %s: raw loads %d calls (mode 1), %d (mode 9)\n", rl, got[0], got[1]);
             free(w); }
+    }
+    {   // vka_spv_i64_ptr: the pointer made from the two words, no Int64 left; a real 64-bit use refused; a module without Int64 untouched
+        size_t pn = sizeof SPV_I64_PTR / 4, xn = 0; int sites = -1;
+        uint32_t *x = vka_spv_i64_ptr(SPV_I64_PTR, pn, &xn, &sites, err, sizeof err);
+        CHECK(x && sites == 1, "the raw global memory pointer lowered (%d sites): %s", sites, err);
+        if (x) {
+            CHECK(!has_cap(x, xn, 11) && has_cap(x, xn, 5347), "Int64 gone, PhysicalStorageBufferAddresses kept");
+            CHECK(!int_types(x, xn, 64) && int_types(x, xn, 32) == 1, "no 64-bit integer type left");
+            CHECK(count_op(x, xn, 120) == 0 && count_op(x, xn, 124) == 1, "the OpConvertUToPtr is an OpBitcast of the uvec2, the 64-bit bitcast gone");
+            CHECK(count_op(x, xn, 5) == count_op(SPV_I64_PTR, pn, 5) - 1, "the 64-bit type's name dropped");
+            CHECK(x[3] == SPV_I64_PTR[3], "the bound kept");
+            if (val) CHECK(validate(x, xn, "physical pointer without Int64"), "valid SPIR-V");
+            size_t yn = 0; int s2 = -1; uint32_t *y = vka_spv_i64_ptr(x, xn, &yn, &s2, err, sizeof err);
+            CHECK(!y && !err[0] && !s2, "a lowered module declares no Int64: nothing to do (%s)", err); free(y);
+            free(x);
+        }
+        x = vka_spv_i64_ptr(SPV_I64_ADD, sizeof SPV_I64_ADD / 4, &xn, &sites, err, sizeof err);
+        CHECK(!x && err[0] && !sites, "a 64-bit addition before the pointer is refused with a reason (%s)", err); free(x);
+        x = vka_spv_i64_ptr(SPV_TRI_VERT, n, &xn, &sites, err, sizeof err);
+        CHECK(!x && !err[0], "the selftest vertex shader declares no Int64: nothing to do (%s)", err); free(x);
     }
     printf("t_android_spvpatch: %s%s\n", g_fail ? "FAILED" : "ok", val ? "" : " (no spirv-val: structure only)");
     return g_fail != 0;
