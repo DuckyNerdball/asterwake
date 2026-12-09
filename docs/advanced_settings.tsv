@@ -634,6 +634,7 @@ DM_VK_GUEST_FPCR	developer	Diagnostics			text			both
 DM_VK_GW_HOSTWRITE	developer	Diagnostics			text			both							
 DM_VK_GW_HOSTWRITE_LOG	developer	Diagnostics			text			both							
 DM_VK_GW_SORT_KEEP	developer	Graphics			text			both							
+DM_VK_HALF_BCAST	developer	Graphics			text		1 (task and mesh shaders) with Turnip, 0 with other drivers	both							
 DM_VK_HANG_EXIT	developer	Graphics			text			both							
 DM_VK_HANG_S	developer	Graphics			text			both							
 DM_VK_HOOKDIR	developer	Diagnostics			text			both							
@@ -642,15 +643,19 @@ DM_VK_I64_PTR	developer	Graphics			text		1 where the device reports no shaderInt
 DM_VK_ID_LOG	developer	Diagnostics			text			both							
 DM_VK_ID_LOG_N	developer	Diagnostics			text			both							
 DM_VK_IMGMEM	developer	Memory			text			both							
+DM_VK_IMGMEM_BLOCK_MB	developer	Memory			text			both							
+DM_VK_IMGMEM_FIT	developer	Memory			text			both							
 DM_VK_IMG_AGE	developer	Memory			text			both							
 DM_VK_IMG_DEFICIT	developer	Memory			text			both							
 DM_VK_IMG_DIAG	developer	Diagnostics			text			both							
+DM_VK_IMG_DRAIN_MB	developer	Memory			text			both							
 DM_VK_IMG_FB_AVAIL	developer	Memory			text			both							
 DM_VK_IMG_GPU_AVAIL_MB	developer	Memory			text			both							
 DM_VK_IMG_GPU_REDRAWN	developer	Memory			text			both							
 DM_VK_IMG_HOLD	developer	Memory			text			both							
 DM_VK_IMG_KEEP_FRAMES	developer	Memory			text			both							
 DM_VK_IMG_LIMIT_MB	advanced	Memory	Texture cache limit	the game is killed for memory (lower it) or textures keep reloading (raise it)	number	512..8192 MiB|1024,2048,3072,4096	Measured from free memory	both	Too high a limit lets Android kill the game.						
+DM_VK_IMG_MOVE_MB	developer	Memory			text			both							
 DM_VK_IMG_PARK	advanced	Performance	Reuse freed textures	the game stutters as it streams new areas (textures are made again instead of reused)	toggle	Off=0;On=30	Off; Ocarina of Time's profile recommends it on the Adreno 740 (Game settings)	both	Measured on Ocarina of Time only.				stutter;slow;fps		
 DM_VK_IMG_PARK_DRAWN_ONCE	developer	Memory			text			both							
 DM_VK_IMG_PSI	advanced	Memory	Memory pressure guard	textures reload and stutter although the phone has free memory (Off gives the older behaviour)	toggle	Off=0;On=1	On: the texture cache shrinks when Android stalls on memory	both							

@@ -9,7 +9,9 @@
 //               unmapped or freed but the kernel still holds
 //   guest       inside the guest block otherwise: the game's heap, stacks, alias region (anonymous)
 //   file        any other named file: the libraries, the APK, fonts, caches
-//   anon        everything else: the host's malloc, thread stacks, the driver's compiler blocks, [anon:...]
+//   malloc      [anon:scudo...], [anon:libc_malloc], [anon:GWP-ASan...]: the host's malloc (dumpsys meminfo's Native Heap)
+//   anon_noname anonymous with no name: mmaps nobody named, the driver's compiler blocks (dumpsys meminfo's Unknown with the guest block)
+//   anon        everything else: thread stacks, other [anon:...]
 #ifndef VKA_RSSLOG_H
 #define VKA_RSSLOG_H
 #include <stddef.h>
@@ -19,8 +21,8 @@
 #include <stdlib.h>
 #include "vka_mapbudget.h"
 
-enum { VKRS_DRIVER, VKRS_POOLS, VKRS_GUEST_NONE, VKRS_GUEST, VKRS_FILE, VKRS_ANON, VKRS_N };
-static const char *const vkrs_name[VKRS_N] = {"driver", "pools in files", "guest unmapped", "guest", "files", "other anon"};
+enum { VKRS_DRIVER, VKRS_POOLS, VKRS_GUEST_NONE, VKRS_GUEST, VKRS_FILE, VKRS_ANON, VKRS_MALLOC, VKRS_NONAME, VKRS_N };
+static const char *const vkrs_name[VKRS_N] = {"driver", "pools in files", "guest unmapped", "guest", "files", "other anon", "malloc", "unnamed anon"};
 
 typedef struct {
     uint64_t rss[VKRS_N], pss[VKRS_N], swap[VKRS_N];   // kB, as smaps gives them
@@ -39,6 +41,8 @@ static inline int vkrs_class(uint64_t lo, const char perms[5], const char *nm, s
     if (nl > 10 && nm[0] == '/' && !memcmp(nm + nl - 10, " (deleted)", 10)) return VKRS_POOLS;
     if (lo >= glo && lo < ghi) return perms[0] == '-' && perms[1] == '-' && perms[2] == '-' ? VKRS_GUEST_NONE : VKRS_GUEST;
     if (nl && nm[0] == '/') return VKRS_FILE;
+    if (!nl) return VKRS_NONAME;
+    if (vkrs_has(nm, nl, "[anon:scudo") || vkrs_has(nm, nl, "[anon:libc_malloc") || vkrs_has(nm, nl, "[anon:GWP-ASan")) return VKRS_MALLOC;
     return VKRS_ANON;
 }
 static inline void vkrs_init(vkrs_t *s) { memset(s, 0, sizeof *s); s->cur = -1; }

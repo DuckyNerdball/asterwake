@@ -2367,6 +2367,171 @@ static int prune_ids_gather(const prune_ent *c, int nc) {
     if (ok) qsort(g_rdp, g_nrdp, sizeof *g_rdp, rdp_cmp);
     return ok;
 }
+// Block drain (DM_VK_IMG_DRAIN_MB=<MiB>, live, default 256; 0 = off). Small images share 64 MiB blocks (vka_imgmem.c), and a block's memory goes back only with its last
+// image, so evicting an image whose block keeps others frees no RAM: neither the limit's prune nor the age-out shrank the blocks. Ocarina of Time's grew to 2,048-2,240 MiB
+// over a route, 807-1,496 MiB of it free space (2026-12-08), the GPU memory climb that pushed its file-backed pools out of the page cache and the game toward lmkd.
+// At most every 60 frames, while the blocks' free space is over the cap, the blocks whose every image may go now and be uploaded again (img_age_out's rule, unused for
+// DM_VK_IMG_KEEP_FRAMES) are emptied, the emptiest first, up to DRAIN_STEP_MB of images a pass. An image comes back in the fullest block it fits when the game binds it
+// again (DM_VK_IMGMEM_FIT). A block that keeps an image in use, a GPU-written one (its content is nowhere else), a held one or one read through the texture pool in the
+// last ten keeps (pfb_frame) is left as it is (counted in the log line).
+// Moves (DM_VK_IMG_MOVE_MB=<MiB>, live, default 32; 0 = off): on Ocarina of Time's route no block qualified: every block over half free kept an image in use, read through the
+// pool or GPU-written (aw359, 2026-12-08). So the pass runs at a submission's start (vka_tex_prepare, with cb: nothing recorded in it has used an image yet), and a block over
+// half free whose images may each go or be moved (img_movable) is emptied too: the ones that may go evicted, the others moved with their content (img_move) into other
+// blocks, up to DM_VK_IMG_MOVE_MB of moved images a pass. Without cb (DM_VK_IMG_MOVE_MB=0) only evictions, as before
+typedef struct { const void *blk; vka_img *im; uint8_t cls; } drain_ent;   // cls: 0 may go, 1 in use, held or read through the pool, 2 GPU-written, 3 to be moved
+typedef struct { int at, n; vka_imem_blkinfo b; } drain_blk;
+static int drain_cmp(const void *a, const void *b) { uintptr_t x = (uintptr_t)((const drain_ent *)a)->blk, y = (uintptr_t)((const drain_ent *)b)->blk; return (x > y) - (x < y); }
+static int drain_blk_cmp(const void *a, const void *b) { uint64_t x = ((const drain_blk *)a)->b.room, y = ((const drain_blk *)b)->b.room; return (x < y) - (x > y); }   // emptiest first
+// Whether an image may be moved to other memory with its content (img_move): not held from outside recording (the present reads img unlocked), not a level child or a level
+// child's parent (the children share its VkImage), written at least once (its layout is GENERAL), not sparse, soft, video or zero-shared, and at most 16 levels.
+// Single-sample only. Depth and stencil images move too (Ocarina of Time's half-free blocks were all kept by them, up to 202 images in 27 blocks): the copy is recorded into
+// the submission's own command buffer with no pass open, as ds_here records a depth image's first content (the Turnip device loss came from a depth image first written in
+// the upload batch), and Turnip's vkCmdCopyImage2 disables LRZ for a depth destination (tu_disable_lrz). Not the old image of a put-off slot write (slot_late_locked): that slot names it by its view,
+// which a move destroys, and the ID's serial maps to the new image, so the move's ID rewrite does not reach the slot
+// img_unmovable: the first reason an image may not be moved (g_mv_why, named in the drain's log), or -1
+static int late_names(uint64_t serial);
+enum { MV_NWHY = 10 };
+static const char *const g_mv_why[MV_NWHY] = {"held from outside recording", "an old zero-shared image", "a level child or parent", "never written", "sparse", "soft", "video",
+                                             "over 16 levels", "multisampled", "the old image of a put-off slot write"};
+static int img_unmovable(const vka_img *im) {
+    return im->holds ? 0 : im->zold ? 1 : im->par || im->nkids ? 2 : !im->inited ? 3 : im->rs ? 4 : im->soft ? 5 : im->is_video ? 6 : im->levels > 16 ? 7
+         : im->samples != 1 ? 8 : late_names(im->serial) ? 9 : -1;
+}
+static int img_movable(const vka_img *im) { return im->img && !im->m.z && img_unmovable(im) < 0; }
+// An image moved to other memory with its content: made again from its texture's description (img_create; vka_imem_avoid keeps it out of the blocks the pass empties), every
+// level and layer copied on the GPU, and swapped in place as img_storage_upgrade does (every serial and view that shares it follows); the old image goes after the
+// submission being recorded. The caller writes its texture IDs again and moves the recording memo on (g_tgen). Caller holds g_tmu, at a submission's start (vka_tex_prepare):
+// nothing recorded in cb has used the image, and earlier submissions' writes are visible (the barrier at its start). 1 = moved; 0 = left where it was
+static int img_move(vka_img *im, VkCommandBuffer cb) {
+    tex_t t = {0}; t.serial = im->serial; t.mem = (uint8_t *)im->mem; t.d = im->d; t.L = im->L;
+    if (im->usage & VK_IMAGE_USAGE_STORAGE_BIT) t.d.flags |= NVN_TEXTURE_FLAGS_IMAGE;   // (made with storage use, or upgraded to it)
+    vka_img *n = img_create(&t, &im->f, im->base);
+    if (!n) return 0;
+    if (n->rs || n->soft || n->base != im->base || n->w != im->w || n->h != im->h || n->depth != im->depth || n->levels != im->levels || n->layers != im->layers || n->samples != im->samples
+        || n->f.vk != im->f.vk || n->aspect != im->aspect || (im->usage & ~n->usage)) { g_img_bytes -= n->bytes; img_destroy(n); return 0; }   // (not the same image: it stays)
+    vka_img_barrier(cb, n->img, n->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    VkImageCopy c[16]; uint32_t nc = 0;
+    for (uint32_t lv = 0; lv < im->levels && nc < 16; lv++) {
+        VkImageSubresourceLayers sr = {im->aspect, lv, 0, im->layers};
+        c[nc++] = (VkImageCopy){sr, {0, 0, 0}, sr, {0, 0, 0}, {im->w >> lv ? im->w >> lv : 1, im->h >> lv ? im->h >> lv : 1, im->depth >> lv ? im->depth >> lv : 1}};
+    }
+    vk.vkCmdCopyImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, n->img, VK_IMAGE_LAYOUT_GENERAL, nc, c);
+    VkImage oi = im->img; vka_imem od = im->m; void *ov = im->views; uint64_t ob = im->bytes;
+    im->img = n->img; im->m = n->m; im->views = NULL; im->usage = n->usage; im->cflags = n->cflags; im->nvf = n->nvf; memcpy(im->vf, n->vf, sizeof im->vf); im->bytes = n->bytes; im->fl = n->fl;
+    im->pool_fit = n->pool_fit; im->first_fence = vka_rp_prep_fence();   // (its content is now in this submission's copy: a slot that takes it later waits for that, slot_late_locked)
+    n->img = oi; n->m = od; n->views = ov; n->bytes = ob; g_img_bytes -= ob;
+    vka_after(vka_fence_last() + 1, img_destroy, n);   // (after the submission being recorded, whose copy reads it)
+    return 1;
+}
+// Moves wait for a prepare at which every submission before the one being recorded (its fence from the replay worker: vka_rp_prep_fence) is done (up to DRAIN_IDLE_WAIT frames; then the pass evicts only). A moved image's
+// texture IDs name its new image at once, and every part handed to the GPU reads the pool set when it runs (slot_late_locked): one still on the GPU would sample the new
+// image before the copy. Putting the slot write off instead leaves the part being recorded reading the old image while its draws write the new one
+static uint64_t g_drain_mv_pass, g_drain_mv_timeout;
+static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // caller holds g_tmu; cb: the submission's, at its start (vka_tex_prepare), for moves
+    enum { DRAIN_STEP_MB = 64, DRAIN_IDLE_WAIT = 60, DRAIN_MOVE_MAX = 128 };   // DRAIN_MOVE_MAX: images moved a pass (each one an image made, bound and copied on this thread)
+    int cap = VKA_ENV("DM_VK_IMG_DRAIN_MB", 256), mmb = cb ? VKA_ENV("DM_VK_IMG_MOVE_MB", 32) : 0; static uint64_t last;
+    if (cap <= 0 || !cur_frame || cur_frame - last < 60 || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;   // (EAGER_TEX: see img_age_out)
+    uint64_t pf = vka_rp_prep_fence();   // (this submission's fence: 0, not known, never moves)
+    if (mmb > 0 && (!pf || vka_done() + 1 < pf)) {
+        if (cur_frame - last < 60 + DRAIN_IDLE_WAIT) return;
+        mmb = 0; g_drain_mv_timeout++;
+    } else if (mmb > 0) g_drain_mv_pass++;
+    last = cur_frame;
+    uint64_t t_pass = now_ns(), slack = vka_imem_slack(), capb = (uint64_t)cap << 20;
+    if (slack <= capb) return;
+    static drain_ent *e; static drain_blk *g; static prune_ent *sel; static int ecap;
+    if (ecap < g_nlive) {
+        int n = g_nlive + 256; drain_ent *a = realloc(e, (size_t)n * sizeof *a); if (!a) return; e = a;
+        drain_blk *b = realloc(g, (size_t)n * sizeof *b); if (!b) return; g = b;
+        prune_ent *c = realloc(sel, (size_t)n * sizeof *c); if (!c) return; sel = c; ecap = n;
+    }
+    enum { DRAIN_MIN_FRAMES = 300, DRAIN_POOL_MULT = 10 };   // (never colder than DRAIN_MIN_FRAMES, whatever DM_VK_IMG_KEEP_FRAMES says: a working-set image would go and come back each pass)
+    uint64_t done_fence = vka_done(), keep = (uint64_t)img_keep_frames_env(); int video = dm_movie_playing(), ne = 0;
+    if (keep < DRAIN_MIN_FRAMES) keep = DRAIN_MIN_FRAMES;
+    for (int i = 0; i < g_nlive; i++) {
+        vka_img *im = g_live[i];
+        if (!im->m.blk || im->m.z) continue;
+        int gpu = im->gpu_owned && !im->superseded;
+        // pfb_frame: a texture the GPU read through the pool gets the null view when evicted and reads 0 for a frame when it is read again ("Texture pool reads"), so one
+        // read that way stays until DRAIN_POOL_MULT times the keep went by since (a lightmap of an area left long ago no longer holds its block for good).
+        // refs == smap_n: vksm_cache_only's test from the image's own count (vksm_cache_only walks the whole map, per image: too slow for every cold image each pass)
+        int pool_hot = im->pfb_frame && cur_frame - im->pfb_frame <= keep * DRAIN_POOL_MULT;
+        int go = !gpu && !im->nkids && !pool_hot && im->last_frame && cur_frame - im->last_frame > keep && im->refs == (int)im->smap_n
+                 && vktl_evictable(cur_frame, im->last_frame, im->holds, 0, im->is_video && video, im->last_fence && done_fence < im->last_fence, 0);
+        e[ne++] = (drain_ent){im->m.blk, im, (uint8_t)(go ? 0 : mmb > 0 && img_movable(im) ? 3 : gpu ? 2 : 1)};
+    }
+    qsort(e, (size_t)ne, sizeof *e, drain_cmp);
+    int ng = 0, nblk = 0, by_gpu = 0, by_use = 0;   // blocks over half free that stay: one keeps a GPU-written image, or only images in use, held or read through the pool (none movable)
+    // Why those stay: by_runs blocks hold runs of no image in the cache (runs_out: parked images, or memory freed and waiting for its fence); why[]: their images that may
+    // not move, by img_unmovable's reason; busy: images not moved because this pass waited out an idle GPU (DRAIN_IDLE_WAIT)
+    int by_runs = 0, why[MV_NWHY] = {0}, busy = 0; uint32_t runs_out = 0;
+    for (int i = 0; i < ne;) {
+        int j = i, ngo = 0, nmv = 0, ngpu = 0;
+        for (; j < ne && e[j].blk == e[i].blk; j++) ngo += !e[j].cls, nmv += e[j].cls == 3, ngpu += e[j].cls == 2;
+        vka_imem_blkinfo bi; vka_imem_blk_info(&e[i].im->m, &bi);
+        nblk++;
+        // (runs over n: another image of the block, not in the cache, or one whose memory is not back yet; a block with moves only when over half free: the copy is worth it)
+        if (ngo + nmv == j - i && bi.runs == (uint32_t)(j - i) && (!nmv || bi.room > bi.used)) g[ng++] = (drain_blk){i, j - i, bi};
+        else if (bi.room > bi.used) {
+            if (ngpu) by_gpu++; else by_use++;
+            if (bi.runs != (uint32_t)(j - i)) { by_runs++; runs_out += bi.runs > (uint32_t)(j - i) ? bi.runs - (uint32_t)(j - i) : 0; }
+            for (int q = i; q < j; q++) if (e[q].cls == 1 || e[q].cls == 2) { int w = mmb > 0 ? img_unmovable(e[q].im) : -1; if (w >= 0) why[w]++; else busy++; }
+        }
+        i = j;
+    }
+    qsort(g, (size_t)ng, sizeof *g, drain_blk_cmp);
+    // left: the free space once this pass's blocks are emptied. A freed block takes its room out of it; the memory type's kept empty block (the first emptied of a type
+    // with none, vka_imem_free) stays, and adds its images' bytes to it
+    // mv_b: the bytes of the images moved this pass (DM_VK_IMG_MOVE_MB); a block whose moves would pass it waits for a later pass. sel[k].gpu: 1 = to be moved
+    // av: the blocks moved images must not go to: every block this pass empties, and the ones waiting for the move budget (a moved image put there would move again)
+    // A freed block takes its room and the moved bytes (placed in other blocks' free space) out of left; the kept empty block adds its evicted bytes
+    int ns = 0, nb = 0, nav = 0, over = 0, mv_n = 0; uint64_t img_b = 0, mv_b = 0, left = slack, mvcap = (uint64_t)(mmb > 0 ? mmb : 0) << 20; uint8_t spare[VK_MAX_MEMORY_TYPES] = {0};
+    enum { NAV = 64 };
+    const void *av[NAV];
+    for (int k = 0; k < ng && img_b < (uint64_t)DRAIN_STEP_MB << 20 && left > capb; k++) {
+        uint64_t bm = 0; int bn = 0; for (int q = g[k].at; q < g[k].at + g[k].n; q++) if (e[q].cls == 3) bm += e[q].im->bytes, bn++;
+        if (bm && (mv_b + bm > mvcap || mv_n + bn > DRAIN_MOVE_MAX || nav == NAV)) { over++; if (nav < NAV) av[nav++] = e[g[k].at].blk; continue; }
+        if (nav < NAV) av[nav++] = e[g[k].at].blk;
+        mv_b += bm; mv_n += bn; nb++;
+        for (int q = g[k].at; q < g[k].at + g[k].n; q++) { sel[ns++] = (prune_ent){e[q].im, e[q].im->last_frame, e[q].cls == 3}; img_b += e[q].im->bytes; }
+        uint32_t t = g[k].b.type < VK_MAX_MEMORY_TYPES ? g[k].b.type : 0;
+        if (g[k].b.spare || spare[t]) left = left > g[k].b.room + bm ? left - g[k].b.room - bm : 0;
+        else { spare[t] = 1; left += g[k].b.used > bm ? g[k].b.used - bm : 0; }
+    }
+    enum { DRAIN_LOG_MAX = 1000 };   // (a pass every 60 frames or more: about 300 lines in a 7-minute route)
+    static _Atomic int nlog;
+    char wb[512]; int wl = 0; wb[0] = 0;
+    for (int w = 0; w < MV_NWHY && wl < (int)sizeof wb; w++) if (why[w]) wl += snprintf(wb + wl, sizeof wb - (size_t)wl, "%s%d %s", wl ? ", " : "", why[w], g_mv_why[w]);
+    if (!ns) {
+        if (atomic_fetch_add(&nlog, 1) < DRAIN_LOG_MAX)
+            VLOGQ(tex, "image memory blocks: %.0f MiB free in %d blocks, none can be emptied now (over half free and kept: %d by a GPU-written image, %d by images in use, held or read through the pool; "
+                       "%d of them hold %u runs of no image in the cache; images there that may not move: %s; %d not moved for want of an idle GPU; %d waiting for the move budget; pass %.2f ms; "
+                       "DM_VK_IMG_DRAIN_MB %d, DM_VK_IMG_MOVE_MB %d)", slack / 1048576.0, nblk, by_gpu, by_use, by_runs, runs_out, wl ? wb : "none", busy, over, (now_ns() - t_pass) / 1e6, cap, mmb);
+        return;
+    }
+    uint64_t before = g_img_bytes, moved_b = 0, t0 = now_ns(); int nmoved = 0, nmfail = 0, nev = 0;
+    if (nav) vka_imem_avoid(av, nav);
+    int rd = prune_ids_gather(sel, ns); uint32_t rd_at = 0;
+    for (int k = 0; k < ns; k++) {
+        // (a moved image's texture IDs are written again too: their slots named its old view; an evicted one's get the null view as at any eviction)
+        if (rd) { while (rd_at < g_nrdp && g_rdp[rd_at].k < (uint32_t)k) rd_at++; for (; rd_at < g_nrdp && g_rdp[rd_at].k == (uint32_t)k; rd_at++) redirty_id((int)g_rdp[rd_at].id); }
+        if (!sel[k].gpu) { img_evict_(sel[k].im, !rd); nev++; continue; }
+        uint64_t b = sel[k].im->bytes;
+        if (img_move(sel[k].im, cb)) { nmoved++; moved_b += b; if (!rd) redirty_ids(sel[k].im); } else nmfail++;
+    }
+    if (nav) vka_imem_avoid(NULL, 0);
+    uint64_t dt = now_ns() - t0;
+    if (nmoved) { vka_barrier(cb); atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release); }   // (the copies before anything later in the submission writes or reads the
+    // new images; views made of the old ones are gone: the recording memo is made again)
+    uint64_t freed = before > g_img_bytes ? before - g_img_bytes : 0;   // (a move takes its old bytes out and the same new ones in: the evictions' bytes)
+    g_img_evict_n += (uint64_t)nev; g_img_evict_b += freed;
+    if (atomic_fetch_add(&nlog, 1) < DRAIN_LOG_MAX) VLOGQ(tex, "image memory blocks drained: %d blocks emptied: %d images evicted (%.1f MiB, unused for %llu+ frames), %d moved with their content (%.1f MiB copied, "
+                                               "%d could not be: their blocks stay; %.2f ms; passes with moves %llu, %llu without them for want of an idle GPU), %.0f MiB free in %d blocks before (over half free and kept: %d by a GPU-written image, %d by images in use, held or read "
+                                               "through the pool; %d of them hold %u runs of no image in the cache; images there that may not move: %s; %d not moved for want of an idle GPU; "
+                                               "%d waiting for the move budget; pass %.2f ms; DM_VK_IMG_DRAIN_MB %d, DM_VK_IMG_MOVE_MB %d)",
+                                               nb, nev, freed / 1048576.0, (unsigned long long)keep, nmoved, moved_b / 1048576.0, nmfail, dt / 1e6, (unsigned long long)g_drain_mv_pass, (unsigned long long)g_drain_mv_timeout, slack / 1048576.0, nblk, by_gpu, by_use, by_runs, runs_out, wl ? wb : "none", busy, over,
+                                               (now_ns() - t_pass) / 1e6, cap, mmb);
+}
 static void vka_tex_prune_locked(void) {
     uint64_t cur_frame = vka_frame();
     if (!cur_frame) return;
@@ -3104,7 +3269,7 @@ enum { PFB_BYTES = 1 << 17, PFB_RING = 8, PFB_WANT = 1, PFB_NULL = 2, PFB_MADE =
 static _Atomic int g_pfb = -1;   // -1 not decided; 0 off; 1 on (the bitmap and the ring made)
 static vka_span g_pfb_map, g_pfb_ring;
 static VkDescriptorSetLayout g_pfb_dsl; static VkDescriptorPool g_pfb_dpool; static VkDescriptorSet g_pfb_set;   // the bitmap's set (made in bindless_init)
-static struct { uint64_t fence; uint32_t n; int busy, tag; } g_pfb_r[PFB_RING];   // (under g_tmu)
+static struct { uint64_t fence, frame; uint32_t n; int busy, tag; } g_pfb_r[PFB_RING];   // (under g_tmu)
 static _Atomic int g_pfb_any;   // the submission being recorded has a draw or dispatch that reads the pool
 static uint8_t *g_pfb_st;   // (under g_tmu) per texture ID: PFB_WANT, PFB_NULL (its slot was last written with the null view)
 static uint64_t g_pfb_nrb, g_pfb_skip, g_pfb_hits, g_pfb_wants, g_pfb_made, g_pfb_made_b, g_pfb_again, g_pfb_logged;   // (under g_tmu)
@@ -3170,7 +3335,7 @@ int vka_tex_pfb_capture(VkCommandBuffer cb, uint64_t fence, int tag) {
     uint32_t n = (uint32_t)(((uint64_t)g_ntreg + 31) / 32 * 4), k = PFB_RING; if (n > PFB_BYTES) n = PFB_BYTES;
     for (uint32_t i = 0; i < PFB_RING && k == PFB_RING; i++) if (!g_pfb_r[i].busy) k = i;
     if (!n || k == PFB_RING) { g_pfb_skip++; atomic_store(&g_pfb_any, 1); pthread_mutex_unlock(&g_tmu); return 0; }   // (every slot waiting: the bits stay for the next submission's copy)
-    g_pfb_r[k].fence = fence; g_pfb_r[k].n = n; g_pfb_r[k].busy = 1; g_pfb_r[k].tag = tag;
+    g_pfb_r[k].fence = fence; g_pfb_r[k].frame = vka_frame(); g_pfb_r[k].n = n; g_pfb_r[k].busy = 1; g_pfb_r[k].tag = tag;
     pthread_mutex_unlock(&g_tmu);
     VkMemoryBarrier b0 = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT};
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &b0, 0, NULL, 0, NULL);
@@ -3186,13 +3351,13 @@ int vka_tex_pfb_capture(VkCommandBuffer cb, uint64_t fence, int tag) {
 }
 static void dirty(int **list, int *n, int *cap, uint8_t **flag, int nslots, int id);
 // Texture ID id was read through the pool (caller holds g_tmu)
-static void pfb_hit(int id, uint64_t frame, uint64_t fence) {
+static void pfb_hit(int id, uint64_t frame, uint64_t fence, uint64_t read_frame) {
     if (id <= 0 || id >= g_ntreg || (uint32_t)id >= g_ntex_slots) return;
     const treg_ent *e = &g_treg[id];
     if (!e->t.serial || e->img || (e->t.pool && e->pgen && nvn_pool_live(e->t.pool, NULL, NULL) != e->pgen)) return;   // (a storage image's ID is another table; a finalized pool's: null)
     g_pfb_hits++;
     smap_ent *se = map_get(e->t.serial); vka_img *im = se ? se->im : NULL;
-    if (im) { if (im->last_frame < frame) im->last_frame = frame; if (im->last_fence < fence) im->last_fence = fence; }
+    if (im) { if (im->last_frame < frame) im->last_frame = frame; if (im->last_fence < fence) im->last_fence = fence; if (im->pfb_frame < read_frame) im->pfb_frame = read_frame; }
     if (im && !(g_pfb_st[id] & PFB_NULL)) return;   // (its slot names its image)
     if (!(g_pfb_st[id] & PFB_WANT)) {
         g_pfb_st[id] |= PFB_WANT; g_pfb_wants++;
@@ -3236,7 +3401,7 @@ static void pfb_consume_locked(void) {
                  hits, (unsigned long long)g_pfb_r[k].fence);
         }
         for (uint32_t i = 0, nw = g_pfb_r[k].n / 4; i < nw; i++)
-            for (uint32_t x = wd[i]; x; x &= x - 1) pfb_hit((int)(i * 32 + (uint32_t)__builtin_ctz(x)), frame, fence);
+            for (uint32_t x = wd[i]; x; x &= x - 1) pfb_hit((int)(i * 32 + (uint32_t)__builtin_ctz(x)), frame, fence, g_pfb_r[k].frame);
         g_pfb_r[k].busy = 0; g_pfb_nrb++;
     }
     if (g_pfb_nrb >= g_pfb_logged + 1800 || (g_pfb_nrb && !g_pfb_logged)) {
@@ -3834,6 +3999,7 @@ static int slot_late_locked(int id, uint64_t serial) {
                                        id, (unsigned long long)serial, im->w, im->h, im->d.format, (unsigned long long)old, (unsigned long long)(done + 1), (unsigned long long)(im->first_fence - 1), (unsigned long long)n, (unsigned long long)g_late_gaveup, LATE_FRAMES, (unsigned long long)g_zomb_n);
     return 1;
 }
+static int late_names(uint64_t serial) { for (int k = 0; k < g_nlate; k++) if (g_late[k].old == serial) return 1; return 0; }   // (img_movable; caller holds g_tmu)
 // The images kept past their release (zomb_keep_locked) whose frames are over and whose slot no put-off write waits on: destroyed once the parts recorded so far are done
 static void zomb_poll_locked(void) {
     uint64_t fr = vka_frame();
@@ -4369,6 +4535,8 @@ static void rel_rewrite_locked(void) {   // the IDs whose slot names a released 
 void vka_tex_prepare(VkCommandBuffer cb) {
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
     pthread_mutex_lock(&g_tmu);
+    pfb_consume_locked();   // completed pool reads protect their images before either eviction pass
+    img_drain_blocks(vka_frame(), cb);   // first: its moves' copies come before every upload below, which then write the moved images' new memory
     {   // DM_VK_POOL_REWRITE=<n> (diagnostic, live): each new nonzero value forgets what the pool slots hold and marks every registered texture ID dirty, so this prepare writes every slot again
         static int last; int rw = VKA_ENV("DM_VK_POOL_REWRITE", 0);
         if (rw && rw != last) {
@@ -4397,7 +4565,6 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         }
     }
     hostwrite_match_locked(cb);
-    pfb_consume_locked();   // the texture IDs read through the pool in submissions done: their images stamped used, null slots written again with their images ("Texture pool reads")
     vka_tex_prune_locked();   // (the limit measured again every 60 frames; nothing to do under it)
     for (int k = 0; k < g_nnp;) { int id = g_np[k]; if (id <= 0 || id >= g_ntreg || !g_pfb_st || !(g_pfb_st[id] & PFB_NULL)) g_np[k] = g_np[--g_nnp]; else k++; }   // (named since: vka_tex_null_flush)
     int n_up = 0;
