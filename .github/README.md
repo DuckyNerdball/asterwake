@@ -8,7 +8,7 @@ Built and tested on the AYN Thor.</p>
 <p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/tag/v1.0.12">Download Asterwake 1.0.12</a></b> ·
 <a href="#install">Install</a> · <a href="../ASTERWAKE.md">Build</a> · <a href="https://github.com/Link-248/asterwake/releases">All releases</a></p>
 
-<p align="center"><a href="https://ko-fi.com/dan_dev"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Tip the developer on Ko-fi"></a><br>
+<p align="center"><a href="https://ko-fi.com/dare_dev"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Tip the developer on Ko-fi"></a><br>
 <sub>An optional personal tip to the developer. It buys nothing: no builds, features, early access or support, and Asterwake is the same for everyone.</sub></p>
 
 > [!NOTE]
