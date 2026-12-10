@@ -58,6 +58,12 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('picture.add(new Ui.Setting(a, "🧶", "Texture detail", v -> texDetail(a, g, again))', self.gs, 'a Picture row for every game')
         self.assertIn('return p != null && p.texSoft ? 1 : 0;', prefs, 'the default is Full unless the profile says tex_soft on')
 
+    def test_step_slider_default_locks(self):   # Default ticked: the slider can't move (a move was dropped at OK); unticked: OK keeps where the slider is
+        ss = (SRC / 'StepSlider.java').read_text(encoding='utf-8')
+        self.assertIn('sb.setEnabled(!on);', ss, 'Default ticked locks the slider')
+        self.assertIn('if (on && di >= 0) sb.setProgress(di);', ss, 'Default ticked shows the default step')
+        self.assertIn('set.accept(d != null && d.isChecked() ? null : sb.getProgress());', ss, 'OK saves the slider position')
+
     def test_short_titles(self):
         t = titles(self.gs)
         self.assertGreater(len(t), 25)
