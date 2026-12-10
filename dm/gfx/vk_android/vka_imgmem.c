@@ -220,5 +220,14 @@ int vka_imem_blk_info(const vka_imem *m, vka_imem_blkinfo *o) {
     return 1;
 }
 uint64_t vka_imem_slack(void) { pthread_mutex_lock(&g_imu); uint64_t s = S.blocks * BLOCK - S.run_bytes; pthread_mutex_unlock(&g_imu); return s; }   // the blocks' free space
+uint64_t vka_imem_cache_bytes(uint64_t *slack) {
+    pthread_mutex_lock(&g_imu);
+    uint64_t blocks = S.blocks * BLOCK, zero;
+    vkz_stats(&Z, NULL, NULL, &zero, NULL);
+    uint64_t bytes = blocks + S.ded_bytes + zero;
+    *slack = blocks - S.run_bytes;
+    pthread_mutex_unlock(&g_imu);
+    return bytes;
+}
 uint64_t vka_imem_allocations(void) { pthread_mutex_lock(&g_imu); uint64_t c = S.blocks + S.ded + (uint64_t)Z.n; pthread_mutex_unlock(&g_imu); return c; }
 #endif

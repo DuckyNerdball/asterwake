@@ -623,6 +623,7 @@ static int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layo
 static int vka_is_ndve_key(uint64_t k) { return k == 4; }   // one this renderer never makes
 static int gate_heavy(const vka_shader *a, const vka_shader *b) { (void)a; (void)b; return 0; }
 static void vka_pso_save(int force) { (void)force; }
+static unsigned g_pw_load_n;
 static int g_pred_on, planned, g_prep_guard = 1, g_prep_floor = 1024;
 static int low_mem, interrupted;
 static uint64_t mem_avail_mb(void) { return low_mem ? 512 : 4096; }
@@ -668,12 +669,13 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "fail")) fail_key = 6;
     if (!strcmp(mode, "stop")) stop_key = 3;
     prep_arm(); g_prep_decided = 1;
-    g_pw_target = 1; g_pred_on = 1; hold_plan();   // the hold's start: its whole count before anything is built
+    g_pw_load_n = 1; g_pw_target = strcmp(mode, "filtered") != 0;   // RAM saver can defer every recipe
+    g_pred_on = 1; hold_plan();   // the hold's start: its whole count before anything is built
     assert(atomic_load(&g_hold_planned) && atomic_load(&g_hc_total) == 4 && planned == 1 && !built);
     hold_compute();
     printf("%s: %d built, %u of %u checked\n", mode, built, atomic_load(&g_hc_checked), atomic_load(&g_hc_total));
     assert(atomic_load(&g_hc_total) == 4 && g_gate.busy == 0 && !atomic_load(&g_pred_busy));
-    if (!strcmp(mode, "all")) assert(built == 3 && has("1 1234567890abcdef 4 4 1\n") && atomic_load(&g_prep));   // NDVE skipped, the rest made; the hold goes on
+    if (!strcmp(mode, "all") || !strcmp(mode, "filtered")) assert(built == 3 && has("1 1234567890abcdef 4 4 1\n") && atomic_load(&g_prep));   // NDVE skipped, the rest made
     else if (low_mem) assert(!built && !has("1 1234567890abcdef 4 4 1\n"));
     else if (interrupted) assert(built == 2 && has(NULL));
     else if (!strcmp(mode, "fail")) assert(built == 3 && has(NULL));
@@ -685,7 +687,7 @@ int main(int argc, char **argv) {
             exe = Path(td) / 'compute'
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
                            input=fixture, text=True, check=True)
-            for mode in ('list', 'all', 'fail', 'stop', 'lowmem', 'interrupted'):
+            for mode in ('list', 'all', 'filtered', 'fail', 'stop', 'lowmem', 'interrupted'):
                 subprocess.run([exe, mode, Path(td) / (mode + '.progress')], check=True)
 
 if __name__ == '__main__':

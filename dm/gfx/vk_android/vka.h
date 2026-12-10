@@ -318,6 +318,7 @@ void vka_imem_stats(char *b, size_t n);
 typedef struct { uint32_t runs, type; uint64_t used, room; int spare; } vka_imem_blkinfo;
 int vka_imem_blk_info(const vka_imem *m, vka_imem_blkinfo *o);   // m's block: its images, used and free bytes, memory type, whether emptying it frees it (0: m is not in a block)
 uint64_t vka_imem_slack(void);   // bytes free in the blocks
+uint64_t vka_imem_cache_bytes(uint64_t *slack);   // allocated image memory and the free bytes in its blocks
 void vka_imem_avoid(const void *const *blks, int n);   // blocks no image is placed in until the next call (n 0: none; at most 16): the ones a move pass empties
 uint64_t vka_imem_allocations(void);   // VkDeviceMemory objects the images hold (blocks + dedicated)
 typedef struct vka_img {
@@ -377,6 +378,7 @@ typedef struct vka_img {
     uint32_t nsamp, novl; uint64_t ovl[4];
     // A soft texture's image (vka_soft.h, profile tex_soft): base 1, its finest level left out; soft_saved: the storage bytes that level takes (the stats' soft line)
     uint8_t soft; uint64_t soft_saved;
+    uint8_t saver_recurs;   // made again soon after the RAM saver evicted its texture: the saver takes it only after VKTL_SHIELD_WINDOW frames unused (vka_texlimit.h vktl_gone_*)
     // The texture cache's own bookkeeping (vka_tex.c "Live images"): its place in the live list + 1 (0: not in it), the next live image in its storage address's chain,
     // and the video pool registrations count (dm_codec_video_epoch) at which it was last checked for lying in a video pool
     int live_ix; struct vka_img *mnext; uint64_t vep;

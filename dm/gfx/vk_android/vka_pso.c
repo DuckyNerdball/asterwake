@@ -187,7 +187,7 @@ static VkPipelineCache g_pc; static char g_pc_path[1024], g_pw_path[1100], g_pw_
 static uint64_t g_ngfx, g_ncs, g_nfail, g_ncs_over, g_create_ns, g_frame_made;   // all pipelines made (frame path, background and prewarm); g_frame_made / g_create_ns: on the frame path only
 static uint64_t g_probe_hit, g_probe_miss, g_probe_miss_ns;          // GPL: the cache-only try before a link (VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)
 static _Atomic uint64_t g_save_ns_total, g_hy_draws, g_pw_wait_ns;
-static void pw_load(void); static void pw_start(void); static int pw_save(void); static void unf_load(void);
+static void pw_load(void); static void pw_start(void); static int pw_save(void); static void unf_load(void); static int pw_pick_on(void);
 static void *saver_main(void *a);
 static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER;   // one save at a time (the saver thread, a forced save)
 static vka_save_queue g_save_queue = VKA_SAVE_QUEUE_INIT;
@@ -196,6 +196,26 @@ static int g_sv_up;
 static int g_pred_on;   // DM_VK_PREDICT and its files usable (pred_conf, before the saver thread and the prewarm threads start)
 static int pred_plan_once(void); static void pred_conf(int fresh); static void pred_files_load_once(void); static void pred_files_save(void); static void pred_poke(uint64_t t); static void pred_phase(void); static void pred_store_uncache(void);
 static void pred_mesh_summary(void);
+// The cache file's entries left where they lie (android/tools/thor-turnip/pcache-ref.patch, in the bundled oq Turnip). Asked through a private structure chained to
+// the create info, that Turnip keeps each entry as a reference into the mapped file and makes the shader, and uploads it, only when a pipeline first looks it up. Eager
+// loading took 685 MiB of malloc for Ocarina of Time's 593 MB file (2026-12-09), 252 MiB of it shaders no pipeline of the run used, and put every one in GPU memory.
+// Its answer (honoured) means the mapping must stay for the process. It never changes under the entries: a save writes another file and renames it over this one
+// (vka_cachefile.h), and this mapping keeps the old one. Any other Turnip ignores the structure and copies as before; it goes to no other driver
+#define VKA_PC_REF_STYPE ((VkStructureType)0x41575043)
+typedef struct { VkStructureType sType; const void *pNext; uint32_t requested, honoured; } vka_pc_ref;
+static const void *g_pc_map; static size_t g_pc_map_len;
+// The mapped file's pages out of memory once read (the load walks every entry, a save copies every entry still in the file): an entry a pipeline asks for later is read
+// again from flash, a few KB
+static void pc_map_release(void) { if (g_pc_map) madvise((void *)g_pc_map, g_pc_map_len, MADV_PAGEOUT); }
+// Before a save's copy: the file read in order on the saver's thread. The copy (vkGetPipelineCacheData) holds the driver's cache lock while it reads every entry still in
+// the file, in its hash order: from flash that is hundreds of MB of scattered faults with every pipeline lookup waiting on the lock; read here first, it copies from memory
+static void pc_map_prefetch(void) {
+    if (!g_pc_map) return;
+    madvise((void *)g_pc_map, g_pc_map_len, MADV_WILLNEED);
+    volatile uint8_t sink = 0; const volatile uint8_t *p = g_pc_map;
+    for (size_t o = 0; o < g_pc_map_len; o += 4096) sink ^= p[o];
+    (void)sink;
+}
 static void pc_open_once(void) {
     const char *e = getenv("DM_VK_PCACHE"), *t = getenv("DM_TEMP"), *home = getenv("HOME");
     if ((e && !strcmp(e, "0")) || vka_fp_guest()) g_pc_path[0] = 0;
@@ -258,13 +278,18 @@ static void pc_open_once(void) {
         if (!vka_pck_reads(d)) vka_pck_free(&g_pck);
         vka_pck_free(&old);
     }
-    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = n, .pInitialData = n ? data : NULL};
+    vka_pc_ref ref = {VKA_PC_REF_STYPE, NULL, 1, 0};
+    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .pNext = n && V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? &ref : NULL,
+                                    .initialDataSize = n, .pInitialData = n ? data : NULL};
     VkResult r = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pc);
-    if (data) { munmap((void *)data, mapped); vka_cache_drop_file(g_pc_path); }   // (the driver holds its own copy now: the file's pages are not needed this run)
+    int by_ref = data && !r && n && ref.honoured;
+    if (by_ref) { g_pc_map = data; g_pc_map_len = mapped; pc_map_release(); }   // (kept for the process: the driver's entries point into it)
+    else if (data) munmap((void *)data, mapped);   // (the driver holds its own copy now: the file's pages are not needed this run)
+    if (data) vka_cache_drop_file(g_pc_path);
     if (r && n) { ci.initialDataSize = 0; ci.pInitialData = NULL; r = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pc); vka_pck_free(&g_pck); n = 0; }   // (started empty after all)
     if (r) { g_pc = VK_NULL_HANDLE; VRED("vkCreatePipelineCache %d: pipelines are built without a cache", r); }
-    else VLOGQ(pso, "pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)", g_pc_path[0] ? g_pc_path : e && !strcmp(e, "0") ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
-              g_pck.n, (unsigned long long)g_pck.dead);
+    else VLOGQ(pso, "pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)%s", g_pc_path[0] ? g_pc_path : e && !strcmp(e, "0") ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
+              g_pck.n, (unsigned long long)g_pck.dead, by_ref ? "; its entries stay in the mapped file until a pipeline asks for them" : n ? "; the driver copied every entry" : "");
     if (!r && n) atomic_store(&g_save_ns, now_ns());   // the loaded snapshot already covers startup; an ordinary save is due after its interval
     g_pc_persisted = !r && n && g_pc_lib;
     if (g_pc_persisted) {   // (a size query copies nothing: Mesa adds up its objects' sizes)
@@ -307,6 +332,7 @@ static int save_now(void) {
         // The cache grows between the size query and the copy while prewarm and optimizer threads add pipelines: the copy then answers VK_INCOMPLETE with a partial
         // blob. Retry with a quarter more room after an incomplete copy.
         VkResult gr = same ? VK_SUCCESS : VK_INCOMPLETE;
+        if (!same) pc_map_prefetch();
         for (int tr = 0; tr < 3 && gr == VK_INCOMPLETE && !vka_hung(); tr++) {
             size_t q = 0;
             gr = vk.vkGetPipelineCacheData(V.dev, g_pc, &q, NULL);
@@ -333,6 +359,7 @@ static int save_now(void) {
                                          : vka_cache_publish(g_pc_path, snapshot.data, n, 1, vka_hung);
         }
         vka_cache_snapshot_close(&snapshot);
+        if (!same) pc_map_release();   // (the copy read the entries still in the mapped file)
         if (!published && vka_hung()) return 0;
         if (gr != VK_SUCCESS) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("pipeline cache not saved: vkGetPipelineCacheData %d; the next save tries again", (int)gr); }
         else {
@@ -1132,17 +1159,19 @@ int plat_maps_count(int *max);
 static pthread_mutex_t g_gate_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_gate_cv = PTHREAD_COND_INITIALIZER;
 static vkpg_state g_gate; static _Atomic int g_gate_slots = 1, g_gate_slots_logged, g_gate_maps = -1, g_gate_mx; static _Atomic uint64_t g_gate_spec_held, g_gate_spec_since, g_gate_spec_cached; static _Atomic uint64_t g_gate_t, g_gate_frame_wait_ns, g_gate_spec_wait_ns;
 // DM_VK_PSO_SLOTS's default: 1 on Turnip (driverID), 4 elsewhere (vka_psogate.h vkpg_cap_default)
-// RAM saver Strong (DM_VK_RAM_SAVER=2) keeps it at 1 everywhere: each compile in the driver holds tens to hundreds of MiB while it runs
+// RAM saver (DM_VK_RAM_SAVER) defaults to 1 while playing: each compile in the driver holds tens to hundreds of MiB while it runs
 // During the boot hold (g_prep, vka_pso_prepare_hold below) the cap is DM_VK_PREPARE_SLOTS (VKPG_CAP_MAX, 8) if that is more, on Turnip too: the game submits
 // nothing while it holds, and the device loss that keeps Turnip at one compile in play (docs/reference/rendering.md "Concurrent background pipeline compiles lose the
 // device on Turnip"; Mario Kart World, Adreno 840) came with the GPU busy. Ocarina of Time on the Thor (Adreno 740, 2026-11-29): a fresh cache's 4,335 seed keys took
 // ~40 min on one compile and 514-521 s on four, three holds with no lost device. vkpg_slots still gives fewer while MemAvailable or the memory maps' headroom are
-// short, a known long compile still runs alone (vkpg_may_enter), and RAM saver Strong keeps one
+// short, and a known long compile still runs alone (vkpg_may_enter)
 static _Atomic int g_prep;
-static int prep_raises(void) { return VKA_ENV("DM_VK_RAM_SAVER", 0) < 2; }
 static int gate_cap(void) {
-    int cap = VKA_ENV("DM_VK_PSO_SLOTS", VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 ? 1 : vkpg_cap_default(V.driver_id == VK_DRIVER_ID_MESA_TURNIP));
-    return vkpg_hold_cap(cap, atomic_load_explicit(&g_prep, memory_order_relaxed), prep_raises(), VKA_ENV("DM_VK_PREPARE_SLOTS", VKPG_CAP_MAX));
+    int holding = atomic_load_explicit(&g_prep, memory_order_relaxed);
+    // VKA_ENV caches the default at each call site. The hold can end without a switch change.
+    int cap = !holding && VKA_ENV("DM_VK_RAM_SAVER", 0) > 0 ? VKA_ENV("DM_VK_PSO_SLOTS", 1)
+                                                           : VKA_ENV("DM_VK_PSO_SLOTS", vkpg_cap_default(V.driver_id == VK_DRIVER_ID_MESA_TURNIP));
+    return vkpg_hold_cap(cap, holding, VKA_ENV("DM_VK_PREPARE_SLOTS", VKPG_CAP_MAX));
 }
 static int gate_slots(void) {
     uint64_t t = now_ns(), last = atomic_load(&g_gate_t);
@@ -1153,8 +1182,8 @@ static int gate_slots(void) {
         atomic_store(&g_gate_maps, maps); atomic_store(&g_gate_mx, mx);
         if ((n != was || !last) && atomic_fetch_add(&g_gate_slots_logged, 1) < 32)
             VLOGQ(pso, "background pipeline compiles: %d at once (was %d): MemAvailable %llu MiB, memory maps %d of %d (DM_VK_PSO_SLOTS at most %d%s)", n, was, (unsigned long long)av, maps, mx,
-                 cap, atomic_load(&g_prep) && prep_raises() ? ", DM_VK_PREPARE_SLOTS while the boot hold runs" : getenv("DM_VK_PSO_SLOTS") ? "" : VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 ? ", 1 by default with RAM saver Strong"
-                 : V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? ", 1 on Turnip by default, also in the boot hold" : "");
+                 cap, atomic_load(&g_prep) ? ", DM_VK_PREPARE_SLOTS while the boot hold runs" : getenv("DM_VK_PSO_SLOTS") ? "" : VKA_ENV("DM_VK_RAM_SAVER", 0) > 0 ? ", 1 by default with RAM saver"
+                 : V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? ", 1 on Turnip by default" : "");
     }
     return atomic_load(&g_gate_slots);
 }
@@ -1531,6 +1560,8 @@ static void pw_observe(uint64_t hash, uint64_t cost_ns, int requested) {
         g_pw_dirty = 1;
     }
     if (!g_pw_cost_path[0]) return;
+    // RAM saver: remember that this device made it (saved with sessions 0), so the saver's prewarm can leave it to a pipeline cache hit at first use
+    if (!slot->built && pw_pick_on()) { slot->built = 1; g_pw_cost_dirty = 1; }
     if (vka_pw_measure(slot, cost_ns, requested)) g_pw_cost_dirty = 1;
 }
 // Called under g_mu, once per prewarmed pipeline actually requested by the game.
@@ -1551,7 +1582,9 @@ static void pw_cost_load(void) {
     if (fread(magic, 1, sizeof magic, f) == sizeof magic && !memcmp(magic, "NXVKPRI1", 8)) {
         while (fread(&cost, sizeof cost, 1, f) == 1) {
             pw_entry *slot = pw_slot(cost.hash);
-            if (slot && cost.hash && slot->cost.hash == cost.hash) slot->cost = cost;
+            // built only with the pipeline cache read back (g_pc_persisted): the pick defers a built recipe to first use as a cache hit, so after a cache that started
+            // empty (another driver build, a stale library) the marks would turn those first uses into full compiles on the frame path; the run marks them again as it makes them
+            if (slot && cost.hash && slot->cost.hash == cost.hash) { slot->cost = cost; slot->built = g_pc_persisted; }
         }
     }
     fclose(f);
@@ -1727,7 +1760,8 @@ static int pw_save(void) {   // the saver thread or a forced save: the list when
         uint8_t *buf = malloc(len + g_pw_setn * sizeof(pw_cost));
         if (buf) {
             memcpy(buf, "NXVKPRI1", 8);
-            for (size_t i = 0; i < g_pw_setcap; i++) if (g_pw_set[i].cost.sessions) {
+            int saver = pw_pick_on();   // (with the saver's pick, made-but-never-requested entries too: pw_observe's built mark)
+            for (size_t i = 0; i < g_pw_setcap; i++) if (g_pw_set[i].cost.sessions || (saver && g_pw_set[i].built)) {
                 memcpy(buf + len, &g_pw_set[i].cost, sizeof(pw_cost)); len += sizeof(pw_cost);
             }
             g_pw_cost_dirty = 0;
@@ -1842,39 +1876,71 @@ static int pw_memu_rec(const pwrec *r) {
     for (int s = 0; s < (vka_pw_is_compute(r->kind) ? 1 : 5); s++) if (r->key[s] && vka_shader_memu_key(r->key[s])) return 1;
     return 0;
 }
+static int pw_saver_heavy(const pwrec *r) {
+    for (int s = 0; s < 5; s++) {
+        uint64_t key = r->key[s];
+        if (s < 2 && r->inst[s]) key ^= VKA_INST_KEY_XOR;
+        if (key && heavy_has(key)) return 1;
+    }
+    return 0;
+}
+// DM_VK_PREWARM_PICK (restart, default 1): the prewarm pick (vka_pw_saver_keep) and its bookkeeping (built marks, saved with sessions 0). It came with RAM saver and is the
+// default since 2026-12-09: Ocarina, 4 pairs of 12-minute runs, image-making long frames 30 -> 13 and peak GPU memory 4.61 -> 4.28 GB, fps equal, while the saver's budget
+// never bound; 0 prewarms every recipe as before
+static int pw_pick_on(void) { return VKA_ENV("DM_VK_PREWARM_PICK", 1) != 0; }
 static size_t *g_pw_order;
 static uint32_t g_pw_mesh;
-static int pw_order(void) {
-    uint32_t n = g_pw_load_n, measured = 0;
+static int pw_order(int saver) {
+    uint32_t n = g_pw_load_n, measured = 0, eligible = 0, max_sessions = 0, min_ms = 0;
+    uint64_t min_sessions = 0;
+    if (saver) {
+        for (size_t i = 0; i < g_pw_setcap; i++)
+            if (g_pw_set[i].cost.sessions > max_sessions) max_sessions = g_pw_set[i].cost.sessions;
+        min_sessions = vka_pw_min_sessions(max_sessions, VKA_ENV("DM_VK_RAM_SAVER_PREWARM_PCT", 12));
+        int ms = VKA_ENV("DM_VK_RAM_SAVER_PREWARM_MS", 50);
+        min_ms = ms > 0 ? (uint32_t)ms : 0;
+    }
     vka_pw_pick *items = malloc((size_t)n * sizeof *items);
     g_pw_order = malloc((size_t)g_pw_target * sizeof *g_pw_order);
     if (!items || !g_pw_order) { free(items); free(g_pw_order); return 0; }
     size_t off = 0;
     for (uint32_t i = 0; i < n; i++) {
-        pwrec r; memcpy(&r, g_pw_load + off, sizeof r);
-        uint64_t h = vka_pw_hash(&r, g_pw_load + off + sizeof r);
+        size_t rec_off = off;
+        pwrec r; memcpy(&r, g_pw_load + rec_off, sizeof r);
+        off += pw_size(&r);
+        uint64_t h = vka_pw_hash(&r, g_pw_load + rec_off + sizeof r);
         pw_entry *entry = pw_slot(h ? h : 1);
         uint64_t score = entry ? vka_pw_score(entry->cost.peak_ms, entry->cost.sessions) : 0;
         measured += score != 0;
+        if (saver) {
+            // The import pass uses base compute pipelines, and mesh predictions count on recorded base compute recipes.
+            int required = r.kind == VKA_PW_CS || r.kind == VKA_PW_MESH;
+            const pw_cost *cost = entry && entry->built ? &entry->cost : NULL;   // NULL: never made here, made ahead once
+            if (!vka_pw_saver_keep(saver, cost, min_sessions, min_ms, !required && pw_saver_heavy(&r), required)) continue;
+        }
         uint32_t lane = r.kind == VKA_PW_MESH ? 0 : vka_pw_is_compute(r.kind) ? 1 : 2;
         // Base compute pipelines are also compiled during import. Give unplayed starter
         // graphics first use of this window, while retaining the device's learned order.
         if (r.kind == VKA_PW_CS && entry && entry->starter_offset) lane = 3;
-        items[i] = (vka_pw_pick){score, off, i, lane};
-        off += pw_size(&r);
+        items[eligible] = (vka_pw_pick){score, rec_off, eligible, lane};
+        eligible++;
     }
-    int ok = vka_pw_order(items, n, g_pw_target, g_pw_order, &g_pw_mesh);
+    if (g_pw_target > eligible) g_pw_target = eligible;
+    int ok = !g_pw_target || vka_pw_order(items, eligible, g_pw_target, g_pw_order, &g_pw_mesh);
     free(items);
     if (ok) VLOGQ(pso, "prewarm order: %u/%u recipes with measured gameplay demand, %u selected (%u native mesh)", measured, n, g_pw_target, g_pw_mesh);
     else free(g_pw_order);
+    if (ok && saver)
+        VLOG("prewarm pick (DM_VK_PREWARM_PICK): %u of %u keys made ahead (sessions >= %llu of max %u, or >= %u ms, or heavy); %u left to first use",
+             g_pw_target, n, (unsigned long long)min_sessions, max_sessions, min_ms, n - g_pw_target);
     return ok;
 }
 // ---------- The boot hold (DM_VK_PREPARE; upstream pull requests 575 and 576, fitted to this fork) ----------
-// DM_VK_PREPARE (restart; default 1; 0 off), every game: the prewarm list (the device's keys and the profile's seed) is made before the game goes on. The game's first
+// DM_VK_PREPARE (restart; default 1; 0 off), every game: the selected prewarm keys are made before the game goes on. The game's first
 // submission (mtl_prepare, vka_exec.c) starts the prewarm threads if nothing has yet (pc_open) and, while they run, waits in vka_pso_prepare_hold until vkpg_hold
 // lets it go: every prewarm thread done (failed records count as done: pw_main ends with the list either way), the player skips (nxhost_pso_prepare_skip), the
 // threads stalled for memory maps that do not come back (nothing more gets made), the device lost, or DM_VK_PREPARE_MAX_S passes. That limit is 0 (none) by default,
-// unlike upstream's 90 s: the owner's decision, so that play never starts with the list unfinished and the frame path never makes what the list holds. Upstream holds
+// unlike upstream's 90 s: the owner's decision, so that the selected keys can finish before play starts. Upstream holds
 // at the frame path's next pipeline call, inside the graphics gate (dm_gfx_enter), where going to the background (dm_gfx_suspend on the launcher's main thread) waited
 // for the hold to end; here it holds before the submission enters the gate, as the Mac's first-submission prepare step does, so a suspend drains and returns at once.
 // Meanwhile the gate admits DM_VK_PREPARE_SLOTS compiles at once (gate_cap; Turnip its own 1), the guest clock stands still (prep_clock), the prewarm threads save the
@@ -2036,7 +2102,8 @@ static int hold_decided(void) {
 static pthread_once_t g_hc_once = PTHREAD_ONCE_INIT; static uint64_t *g_hc_keys; static unsigned g_hc_n;
 static _Atomic unsigned g_hc_next, g_hc_ok, g_hc_skip, g_hc_in; static _Atomic int g_hc_short, g_hc_end;
 static int pred_enter(void); static void pred_leave(void);
-static void hc_list(void) { if (g_pw_target) g_hc_n = vka_compute_pass_list(&g_hc_keys); }   // a declaration-only hold takes just its predictions
+// A declaration-only hold takes just its predictions. RAM saver can defer every loaded recipe while the library compute pass still has work.
+static void hc_list(void) { if (g_pw_load_n) g_hc_n = vka_compute_pass_list(&g_hc_keys); }
 static int hc_one(uint64_t key) {   // 1 made, 0 one this renderer skips, -1 failed or not made (the cache alone, over the maps' share), -2 the hold stopped
     vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay;
     if (!pred_enter()) return -2;
@@ -2306,18 +2373,19 @@ static void pw_start(void) {
     else atomic_store(&g_source_progress, -1);
     int mesh_hold = g_pred_on && V.memu && max && VKA_ENV("DM_VK_PREPARE", 1);
     if (nt <= 0 || (!g_pw_target && !mesh_hold)) { atomic_store(&g_prepare_state, -1); if (g_pw_load_n) VLOGQ(pso, "prewarm: off (%s): %u keys not made ahead", getenv("DM_VK_PREWARM") ? "DM_VK_PREWARM=0" : "default on Qualcomm's driver before 512.800; DM_VK_PREWARM=4 on", g_pw_load_n); return; }
-    if (g_pw_target && !pw_order()) { atomic_store(&g_prepare_state, -3); return; }
-    // With the boot hold, as many threads as its slots (DM_VK_PREPARE_SLOTS): the game waits for them, and once it goes on the gate's own cap (one on Turnip) admits
-    // the rest one at a time. Without it, at most 4
-    int hold = VKA_ENV("DM_VK_PREPARE", 1) && prep_raises() ? VKA_ENV("DM_VK_PREPARE_SLOTS", VKPG_CAP_MAX) : 0;
+    int saver = pw_pick_on();   // (DM_VK_PREWARM_PICK, default the saver)
+    if (saver) heavy_load();   // select with the shaders earlier runs found long on this driver
+    if (g_pw_target && !pw_order(saver)) { atomic_store(&g_prepare_state, -3); return; }
+    // With the boot hold, as many threads as its slots (DM_VK_PREPARE_SLOTS); once play starts, the gate's play cap applies. Without the hold, at most 4 threads.
+    int hold = VKA_ENV("DM_VK_PREPARE", 1) ? VKA_ENV("DM_VK_PREPARE_SLOTS", VKPG_CAP_MAX) : 0;
     if (hold > nt) nt = hold;
     if (nt > (hold ? VKPG_CAP_MAX : 4)) nt = hold ? VKPG_CAP_MAX : 4;
-    heavy_load();   // the shaders earlier runs found long on this driver (build_end)
+    if (!saver) heavy_load();   // the shaders earlier runs found long on this driver (build_end)
     g_pw_t0 = now_ns(); g_pw_threads = 0;
     atomic_store(&g_prepare_state, 0);
     for (int i = 0; i < nt; i++) { pthread_t th; if (!vka_compiler_thread(&th, pw_main, NULL)) { pthread_detach(th); g_pw_threads++; } }
     if (!g_pw_threads) { free(g_pw_order); atomic_store(&g_prepare_state, -3); }
-    VLOGQ(pso, "prewarm: %u pipeline keys of earlier runs made ahead on %d background threads (DM_VK_PREWARM=0 off)", g_pw_load_n, g_pw_threads);
+    VLOGQ(pso, "prewarm: %u pipeline keys of earlier runs made ahead on %d background threads (DM_VK_PREWARM=0 off)", saver ? g_pw_target : g_pw_load_n, g_pw_threads);
 }
 
 // ---------- Graphics pipelines: the lookup ----------

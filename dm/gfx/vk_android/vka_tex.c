@@ -22,6 +22,7 @@
 #include "vka_zshare.h"
 #include "vka_gml.h"
 #include "vka_texlimit.h"
+#include "vka_rsslog.h"
 #include "vka_lowram.h"
 #include "vka_spvpatch.h"
 #include "game_profile.h"
@@ -1936,7 +1937,8 @@ void vka_lrz_touch(VkCommandBuffer cb, vka_img *cur, int loads) {
 }
 
 // ---------- Soft textures (vka_soft.h; profile tex_soft) ----------
-// How many of the finest levels a soft texture leaves out: DM_VK_TEX_SOFT_LEVELS (live, 1 by default, 2 with RAM saver Strong, DM_VK_RAM_SAVER=2; 1 to 3), leaving at least two levels. Each level out quarters what
+// How many of the finest levels a soft texture leaves out: DM_VK_TEX_SOFT_LEVELS (live, 1 by default, 2 with DM_VK_RAM_SAVER=2 from older settings (Strong); 1 to 3; Game settings ›
+// Texture detail: Softer 1, Softest 2), leaving at least two levels. Each level out quarters what
 // is left: 1 keeps a quarter of the texture, 2 a sixteenth. For a game whose textures in use alone overrun memory (Mario Kart World on a 12 GB device: 3.9 GB of images in use)
 static uint32_t soft_levels(uint32_t levels) {
     uint32_t n = (uint32_t)VKA_ENV("DM_VK_TEX_SOFT_LEVELS", VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 ? 2 : 1); if (n < 1) n = 1; if (n > 3) n = 3;
@@ -1953,9 +1955,9 @@ static uint32_t d_levels_of(const tex_t *t) { return t->d.levels ? (uint32_t)t->
 // a texture's pool is placed Vulkan memory once the GPU has an address in it (vka_mem.c): one VkDeviceMemory, committed when allocated, mapped at the pool's address, so
 // dropping those pages (madvise) frees nothing; releasing them would take splitting the pool's allocation (open). DM_VK_TEX_SOFT=0 / 1 overrides the profile (live: images made from then on)
 static int soft_on(void) {
-    // RAM saver (DM_VK_RAM_SAVER) turns it on for a game whose profile does not forbid it (ram_saver_soft off); DM_VK_TEX_SOFT=0 / 1 still wins
-    int on = VKA_ENV("DM_VK_TEX_SOFT", DM_GAME_TEX_SOFT || (DM_GAME_RAM_SAVER_SOFT && VKA_ENV("DM_VK_RAM_SAVER", 0))) != 0;
-    static _Atomic int logged; if (on && !atomic_exchange(&logged, 1)) VLOGQ(tex, "soft textures: large block-compressed textures from the game's files kept without their finest level (profile tex_soft; DM_VK_TEX_SOFT=0 turns it off)");
+    // The profile's tex_soft (Mario Kart World: memory; Ocarina of Time: fewer image-making hitches); DM_VK_TEX_SOFT=0 / 1 wins (Game settings › Texture detail)
+    int on = VKA_ENV("DM_VK_TEX_SOFT", DM_GAME_TEX_SOFT) != 0;
+    static _Atomic int logged; if (on && !atomic_exchange(&logged, 1)) VLOGQ(tex, "soft textures: large block-compressed textures from the game's files kept without their finest level (profile tex_soft or Texture detail; DM_VK_TEX_SOFT=0, Full, turns it off)");
     return on;
 }
 static int soft_want(const tex_t *t, const vka_fmt *f, int mode) {   // caller holds g_tmu
@@ -2163,6 +2165,14 @@ static void img_evict_locked(vka_img *im) { img_evict_(im, 1); }
 // used first, never one used in this frame or the last, and never one of the working set (the scene's own images, which evicting only makes the next frames upload again); a working
 // set larger than the limit stays (logged), as uploading it again every frame costs far more than the memory
 static uint64_t g_img_lim, g_lim_frame, g_prune_dry, g_img_ws, g_img_keep, g_img_keep_fr;   // g_img_ws: the working set at the last limit update (vktl_in ws_bytes); g_img_keep, g_img_keep_fr: what the prune keeps, in bytes and frames (vktl_keep_set, vktl_keep_frames)
+static uint64_t g_img_base_lim;   // the ordinary limit also governs eviction of GPU-written images
+static struct {
+    uint64_t budget, anon, swap, gpu, cache, cap, slack, keep, dry_bytes, dry_frame, drain_freed, remade, remade_bytes, evicted, evicted_bytes;
+    const char *gpu_source;
+    int cpu_known, keep_frames;
+    vktl_kgsl kgsl;
+} g_img_saver;   // the saver policy and its last limit update's sample (g_tmu)
+static vktl_gone g_saver_gone[VKTL_GONE_N];   // textures the saver alone evicted, and when (vka_texlimit.h vktl_gone_*; g_tmu)
 static vktl_psi g_psi;   // the pressure policy across updates (vktl_psi_update: hysteresis, so a spike does not flap the limit)
 static uint64_t meminfo_kb(const char *buf, const char *key) { const char *p = strstr(buf, key); return p ? strtoull(p + strlen(key), NULL, 10) : 0; }
 // /proc/pressure/memory: the share of the last 10 s that some (full: every) task stalled on memory, in percent (-1 = not known). Android's lmkd decides by these, not by MemAvailable
@@ -2178,8 +2188,7 @@ static void psi_read(double *some, double *full) {   // either may be NULL
     if (some && sv >= 0.0) *some = sv;
     if (full && fv >= 0.0) *full = fv;
 }
-// The bytes of the images used in the last `frames` frames: VKTL_WS_FRAMES, what the scene is drawing with, which evicting only makes it upload them again
-// (vktl_pressure_limit); DM_VK_IMG_KEEP_FRAMES (live, default 300), what the file-backed pools' deficit keeps (vktl_keep_set)
+// Bytes used within `frames`: the working set (VKTL_WS_FRAMES) or the longer keep window for the file-backed deficit or the RAM saver.
 static uint64_t img_used_bytes(uint64_t cur_frame, uint64_t frames) {   // caller holds g_tmu
     if (!cur_frame) return 0;
     uint64_t b = 0;
@@ -2230,9 +2239,37 @@ static void img_diag(const vktl_in *in, uint64_t lim, uint64_t imgs, const vktl_
          (unsigned long long)(g_img_made_n - last_n), (g_img_made_b - last_b) / 1048576.0, (unsigned long long)(g_img_evict_n - last_en), (g_img_evict_b - last_eb) / 1048576.0);
     last_n = g_img_made_n; last_b = g_img_made_b; last_en = g_img_evict_n; last_eb = g_img_evict_b;
 }
+static int img_kgsl_counter(const char *counter, uint64_t *bytes) {
+    char path[96];
+    snprintf(path, sizeof path, "/sys/class/kgsl/kgsl/proc/%d/%s", getpid(), counter);
+    FILE *f = fopen(path, "re");
+    if (!f) return 0;
+    unsigned long long value;
+    int ok = fscanf(f, "%llu", &value) == 1;
+    fclose(f);
+    if (ok) *bytes = value;
+    return ok;
+}
+static void img_saver_log(int requested) {   // caller holds g_tmu
+    static unsigned logged;
+    if (!requested && ++logged > 8 && logged % 8) return;
+    VLOG("RAM saver: budget %.0f MiB, total %.1f MiB (anon %.1f, swap %.1f, GPU %.1f MiB via %s%s), allocated cache %.1f MiB, cap %.1f MiB, bound %s, "
+         "%.1f MiB free in blocks, drain freed %.1f MiB of live images, saver evicted %llu images (%.1f MiB), %llu (%.1f MiB) made again within %d frames: kept until unused that long",
+         g_img_saver.budget / (double)VKTL_MIB, (g_img_saver.anon + g_img_saver.swap + g_img_saver.gpu) / (double)VKTL_MIB,
+         g_img_saver.anon / (double)VKTL_MIB, g_img_saver.swap / (double)VKTL_MIB, g_img_saver.gpu / (double)VKTL_MIB,
+         g_img_saver.gpu_source, g_img_saver.cpu_known ? "" : ", /proc/self/status unavailable", g_img_saver.cache / (double)VKTL_MIB,
+         g_img_saver.cap / (double)VKTL_MIB, g_img_lim < g_img_base_lim ? "yes" : "no",
+         g_img_saver.slack / (double)VKTL_MIB, g_img_saver.drain_freed / (double)VKTL_MIB, (unsigned long long)g_img_saver.evicted, g_img_saver.evicted_bytes / (double)VKTL_MIB,
+         (unsigned long long)g_img_saver.remade, g_img_saver.remade_bytes / (double)VKTL_MIB, VKTL_SHIELD_WINDOW);
+}
+static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg);
 void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's texture-cache state (vka_ctl.c): the same numbers as img_diag, plus the counters since start
     vktl_cfg c = img_cfg();
     pthread_mutex_lock(&g_tmu);
+    if (c.saver > 0) {
+        if (g_img_saver.cap) img_saver_log(1);
+        else img_limit_update(vka_frame(), c);   // the first limit update logs its sample
+    }
     vktl_in in = {.img_bytes = g_img_bytes + vka_imem_zbytes(), .ws_bytes = g_img_ws, .fb_bytes = img_fb_bytes()};
     int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) { char buf[2048]; ssize_t r = read(fd, buf, sizeof buf - 1); close(fd);
@@ -2247,17 +2284,41 @@ void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's textur
              (unsigned long long)g_img_made_n, g_img_made_b / 1048576.0, (unsigned long long)g_img_evict_n, g_img_evict_b / 1048576.0);
     pthread_mutex_unlock(&g_tmu);
 }
-static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
-    vktl_cfg cfg = img_cfg();
+// MemTotal in bytes, read once (it does not change): the RAM saver's budget needs it on every path, also with DM_VK_IMG_LIMIT_MB, which skips the meminfo read below; 0 = not known
+static uint64_t mem_total_once(void) {
+    static _Atomic uint64_t total;
+    uint64_t t = atomic_load(&total);
+    if (t) return t;
+    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd); if (n > 0) { buf[n] = 0; t = meminfo_kb(buf, "MemTotal:") << 10; } }
+    atomic_store(&total, t);
+    return t;
+}
+static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller holds g_tmu
     int env = VKA_ENV("DM_VK_IMG_LIMIT_MB", 0);
     g_img_pinned = env > 0;
     // DM_VK_IMG_UPDATE_MS=<ms> (live, default 0 = off): also measured again once that much time went by, whatever the frame count (60 frames at 9 fps are 6.6 s, in which a
     // scene that makes 170 MiB of images a second ran MemAvailable down before the limit and the GPU-written gate saw it)
-    static uint64_t lim_ns; int ums = VKA_ENV("DM_VK_IMG_UPDATE_MS", 0); uint64_t tnow = ums > 0 ? now_ns() : 0;
-    if (g_img_lim && cur_frame < g_lim_frame + (g_psi.pressed ? 15 : 60) && !(ums > 0 && tnow - lim_ns >= (uint64_t)ums * 1000000ull)) return;
+    static uint64_t lim_ns, saver_log_ns;
+    int ums = VKA_ENV("DM_VK_IMG_UPDATE_MS", 0), saver = cfg.saver > 0;
+    uint64_t tnow = ums > 0 || saver ? now_ns() : 0;
+    int saver_log_due = saver && (!saver_log_ns || tnow - saver_log_ns >= 30000000000ull);
+    if (g_img_lim && !saver_log_due && saver == (g_img_saver.cap != 0) && cur_frame < g_lim_frame + (g_psi.pressed ? 15 : 60)
+        && !(ums > 0 && tnow - lim_ns >= (uint64_t)ums * 1000000ull)) return;
     g_lim_frame = cur_frame; lim_ns = tnow;
     uint64_t imgs = g_img_bytes + vka_imem_zbytes();
     vktl_in in = {.img_bytes = imgs, .psi_some10 = -1};
+    int keep_frames = 0;
+    uint64_t gpu_bytes = 0;
+    const char *gpu_source = NULL;
+    if (saver) {
+        uint64_t mapped = 0, unmapped = 0;
+        int ok = img_kgsl_counter("gpumem_mapped", &mapped) && img_kgsl_counter("gpumem_unmapped", &unmapped);
+        if (vktl_kgsl_update(&g_img_saver.kgsl, ok, mapped + unmapped)) {
+            gpu_bytes = g_img_saver.kgsl.bytes;
+            gpu_source = ok ? "KGSL" : "last KGSL sample";
+        }
+    }
     if (env <= 0) {
         int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
         if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
@@ -2265,6 +2326,8 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
         in.fb_bytes = img_fb_bytes();   // (vktl_fb_counted: off MemAvailable in the RAM rule only)
         // Memory pressure (vktl_pressure_limit): /proc/pressure/memory, read before the limit so the reserve rule and the pressure term decide on the same state
         if (cfg.psi) psi_read(&in.psi_some10, NULL);
+    }
+    if (env <= 0 || (saver && !gpu_source)) {
         uint32_t heap = V.local_type < V.memp.memoryTypeCount ? V.memp.memoryTypes[V.local_type].heapIndex : 0;
         if (heap < V.memp.memoryHeapCount) in.heap_size = V.memp.memoryHeaps[heap].size;
         static PFN_vkGetPhysicalDeviceMemoryProperties2 gmp2;
@@ -2273,9 +2336,17 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
             VkPhysicalDeviceMemoryBudgetPropertiesEXT bp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
             VkPhysicalDeviceMemoryProperties2 mp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, .pNext = &bp};
             gmp2(V.pd, &mp); in.heap_budget = bp.heapBudget[heap]; in.heap_usage = bp.heapUsage[heap];
+            if (saver && !gpu_source) {
+                for (uint32_t h = 0; h < mp.memoryProperties.memoryHeapCount; h++)
+                    if (mp.memoryProperties.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) gpu_bytes += bp.heapUsage[h];
+                if (gpu_bytes) gpu_source = "VK_EXT_memory_budget";
+            }
         }
-        in.ws_bytes = img_ws_bytes(cur_frame);
-        in.recent_bytes = img_used_bytes(cur_frame, (uint64_t)img_keep_frames_env());
+    }
+    if (env <= 0 || saver) in.ws_bytes = img_ws_bytes(cur_frame);
+    if (env <= 0) {
+        keep_frames = img_keep_frames_env();
+        in.recent_bytes = img_used_bytes(cur_frame, (uint64_t)keep_frames);
     }
     if (env > 0) g_psi.pressed = 0;   // (DM_VK_IMG_LIMIT_MB replaces the limit: pressure is not measured, so its state must not stay pressed: 15-frame updates, no margin)
     int was = g_psi.pressed, pressed = env <= 0 ? vktl_psi_update(&g_psi, &cfg, in.psi_some10, in.mem_total, in.mem_avail) : 0;
@@ -2283,13 +2354,36 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     // DM_VK_IMG_HOLD=1 (live, default 0 = off): while MemAvailable is under the reserve the limit does not rise above the last one (never under the working set). Under the
     // reserve the limit is the cache's own bytes (less half the shortfall with DM_VK_IMG_DEFICIT=1), so a cache that grew by a scene's load grew its limit with it: Ocarina of
     // Time at Lon Lon Ranch on an Odin 2 made 1 GiB of images in 10 s, the limit went 988 -> 1418 MiB with images at 1675 and a working set of 716, 72 MiB was evicted, and lmkd ended the game
-    if (env <= 0 && VKA_ENV("DM_VK_IMG_HOLD", 0) && old && in.mem_avail && in.mem_avail < vktl_reserve(in.mem_total, &cfg, pressed) && lim > old) {
-        uint64_t held = old > in.ws_bytes ? old : in.ws_bytes;
+    if (env <= 0 && VKA_ENV("DM_VK_IMG_HOLD", 0) && g_img_base_lim && in.mem_avail && in.mem_avail < vktl_reserve(in.mem_total, &cfg, pressed) && lim > g_img_base_lim) {
+        uint64_t held = g_img_base_lim > in.ws_bytes ? g_img_base_lim : in.ws_bytes;
         if (held < lim) lim = held;
     }
     // The profile's low-RAM ceiling (low_ram_img_cache_max_mb, vka_lowram.h): on top of the measured limit, which still acts below it; DM_VK_IMG_LIMIT_MB replaces both
     uint64_t measured = lim, ceil_mb = env <= 0 && DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB && vka_low_ram() ? DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB : 0;
-    lim = vklr_ceiling(lim, ceil_mb << 20);
+    lim = g_img_base_lim = vklr_ceiling(lim, ceil_mb << 20);
+    g_img_keep = env <= 0 ? vktl_keep_set(&in, &cfg) : 0;
+    g_img_keep_fr = vktl_keep_frames(&in, &cfg, keep_frames);
+    if (saver) {
+        static int source_logged;
+        int frames = vktl_saver_keep_frames(VKA_ENV("DM_VK_RAM_SAVER_KEEP_FRAMES", VKTL_SAVER_KEEP_FRAMES));
+        if (frames != keep_frames) in.recent_bytes = img_used_bytes(cur_frame, (uint64_t)frames);
+        g_img_saver.keep_frames = frames;
+        g_img_saver.keep = vktl_saver_keep(&in);
+        g_img_saver.dry_bytes = 0;
+        g_img_saver.anon = g_img_saver.swap = 0;
+        g_img_saver.cpu_known = vkrs_status(&g_img_saver.anon, &g_img_saver.swap);
+        in.saver_budget = vktl_saver_budget(&cfg, VKA_ENV("DM_VK_RAM_BUDGET_MB", 0), mem_total_once());
+        in.cache_allocated = vka_imem_cache_bytes(&g_img_saver.slack);
+        uint64_t cpu_bytes = g_img_saver.anon + g_img_saver.swap;
+        in.process_total = vktl_saver_total(cpu_bytes, gpu_bytes, gpu_source != NULL, in.cache_allocated);
+        g_img_saver.budget = in.saver_budget;
+        g_img_saver.gpu = in.process_total - cpu_bytes;
+        g_img_saver.gpu_source = gpu_source ? gpu_source : "cache allocation estimate";
+        g_img_saver.cache = in.cache_allocated;
+        g_img_saver.cap = vktl_saver_cap(&in);
+        lim = vktl_saver_limit(lim, vktl_saver_live_limit(g_img_saver.cap, g_img_saver.slack, g_img_saver.keep));
+        if (!source_logged) { source_logged = 1; VLOG("RAM saver GPU memory source: %s", g_img_saver.gpu_source); }
+    } else { g_img_saver.cap = 0; saver_log_ns = 0; }
     // The state vktl_pressure_limit gives RAM back in, and so the one vktl_evictable may take a GPU-written image in: the policy's own shrink mark, not a literal. With the
     // pressure term off there is no such state, so the gate stays shut, as the build before this rule had it
     // DM_VK_IMG_GPU_AVAIL_MB=<MiB> (live, default 0 = off): MemAvailable under that many MiB opens the gate as well (vktl_gpu_gate)
@@ -2306,12 +2400,13 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
                                                  pressed ? (in.psi_some10 >= cfg.shrink ? "shrinking" : "holding") : "eased, the RAM rule again", (unsigned long long)(lim >> 20), imgs / 1048576.0,
                                                  in.ws_bytes / 1048576.0, in.mem_avail / 1048576.0, vktl_reserve(in.mem_total, &cfg, pressed) / 1048576.0);
     }
-    g_img_lim = lim; g_img_ws = in.ws_bytes; g_img_keep = vktl_keep_set(&in, &cfg); g_img_keep_fr = env <= 0 ? vktl_keep_frames(&in, &cfg, img_keep_frames_env()) : 0;
+    g_img_lim = lim; g_img_ws = in.ws_bytes;
+    if (saver_log_due) { saver_log_ns = tnow; img_saver_log(0); }
     uint64_t d = lim > old ? lim - old : old - lim;
     static _Atomic int nl;
     if ((!old || d >= 512 * VKTL_MIB) && atomic_fetch_add(&nl, 1) < 16) {
         if (env > 0) VLOG("image cache limit %llu MiB (DM_VK_IMG_LIMIT_MB; images %.0f MiB)", (unsigned long long)(lim >> 20), imgs / 1048576.0);
-        else if (lim < measured) VLOGQ(tex, "image cache limit %llu MiB: the profile's ceiling on a low-RAM device (low_ram_img_cache_max_mb; measured %llu MiB): images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB",
+        else if (lim == g_img_base_lim && lim < measured) VLOGQ(tex, "image cache limit %llu MiB: the profile's ceiling on a low-RAM device (low_ram_img_cache_max_mb; measured %llu MiB): images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB",
                                       (unsigned long long)(lim >> 20), (unsigned long long)(measured >> 20), imgs / 1048576.0, in.mem_total / 1048576.0, in.mem_avail / 1048576.0);
         else VLOGQ(tex, "image cache limit %llu MiB: images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB (reserve %.0f), image heap %.0f MiB, budget %.0f MiB, usage %.0f MiB%s",
                   (unsigned long long)(lim >> 20), imgs / 1048576.0, in.mem_total / 1048576.0, in.mem_avail / 1048576.0, vktl_reserve(in.mem_total, &cfg, pressed) / 1048576.0,
@@ -2319,7 +2414,7 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     }
     img_diag(&in, lim, imgs, &cfg, pressed);
 }
-typedef struct { vka_img *im; uint64_t last; int gpu; } prune_ent;
+typedef struct { vka_img *im; uint64_t last; uint8_t gpu, base, saver; } prune_ent;
 static int prune_cmp(const void *a, const void *b) { const prune_ent *x = a, *y = b; return vktl_order(x->gpu, x->last, y->gpu, y->last); }
 // Age-out (DM_VK_IMG_AGE=<frames>, live, default 0 = off): at most every 60 frames, images unused for that many frames go whatever memory is left, so the cache does not
 // carry the areas the player left until an area change pushes it over (Ocarina of Time on an Odin 2: ~800 MiB outside the working set at each area change). Only images the
@@ -2493,7 +2588,7 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
         if (bm && (mv_b + bm > mvcap || mv_n + bn > DRAIN_MOVE_MAX || nav == NAV)) { over++; if (nav < NAV) av[nav++] = e[g[k].at].blk; continue; }
         if (nav < NAV) av[nav++] = e[g[k].at].blk;
         mv_b += bm; mv_n += bn; nb++;
-        for (int q = g[k].at; q < g[k].at + g[k].n; q++) { sel[ns++] = (prune_ent){e[q].im, e[q].im->last_frame, e[q].cls == 3}; img_b += e[q].im->bytes; }
+        for (int q = g[k].at; q < g[k].at + g[k].n; q++) { sel[ns++] = (prune_ent){.im = e[q].im, .last = e[q].im->last_frame, .gpu = e[q].cls == 3}; img_b += e[q].im->bytes; }
         uint32_t t = g[k].b.type < VK_MAX_MEMORY_TYPES ? g[k].b.type : 0;
         if (g[k].b.spare || spare[t]) left = left > g[k].b.room + bm ? left - g[k].b.room - bm : 0;
         else { spare[t] = 1; left += g[k].b.used > bm ? g[k].b.used - bm : 0; }
@@ -2524,6 +2619,7 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
     if (nmoved) { vka_barrier(cb); atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release); }   // (the copies before anything later in the submission writes or reads the
     // new images; views made of the old ones are gone: the recording memo is made again)
     uint64_t freed = before > g_img_bytes ? before - g_img_bytes : 0;   // (a move takes its old bytes out and the same new ones in: the evictions' bytes)
+    if (g_img_saver.cap) g_img_saver.drain_freed += freed;
     g_img_evict_n += (uint64_t)nev; g_img_evict_b += freed;
     if (atomic_fetch_add(&nlog, 1) < DRAIN_LOG_MAX) VLOGQ(tex, "image memory blocks drained: %d blocks emptied: %d images evicted (%.1f MiB, unused for %llu+ frames), %d moved with their content (%.1f MiB copied, "
                                                "%d could not be: their blocks stay; %.2f ms; passes with moves %llu, %llu without them for want of an idle GPU), %.0f MiB free in %d blocks before (over half free and kept: %d by a GPU-written image, %d by images in use, held or read "
@@ -2537,17 +2633,31 @@ static void vka_tex_prune_locked(void) {
     if (!cur_frame) return;
     park_expire(cur_frame);
     vktl_cfg cfg = img_cfg();
-    img_limit_update(cur_frame);
+    img_limit_update(cur_frame, cfg);
     img_age_out(cur_frame);
     int pressed = g_psi.pressed;
-    uint64_t limit_bytes = g_img_lim, total_bytes = g_img_bytes + vka_imem_zbytes();
+    uint64_t total_bytes = g_img_bytes + vka_imem_zbytes();
     // DM_VK_PRUNE_MS=<ms> (0, the default: all at once): the most replay-thread time a frame gives to evictions. A prune takes the cache from its limit down a sixteenth,
     // about 900 images in Mario Kart World at a 2300 MiB limit, and that took 0.8-1.2 s in one frame on Turnip (Adreno 740; each race lap met one). With a budget the
-    // evictions go on in the next frames (g_prune_more) until the target is reached; the cache is over its limit by what was made meanwhile
-    static uint64_t prune_frame, prune_ns; static int g_prune_more;
+    // evictions go on in the next frames until the target is reached; the cache is over its limit by what was made meanwhile
+    static uint64_t prune_frame, prune_ns; static int base_more, saver_more;
     uint64_t budget_ns = (uint64_t)VKA_ENV("DM_VK_PRUNE_MS", 0) * 1000000ull, t_prune = 0;
-    if (!budget_ns) g_prune_more = 0;
-    if (!vktl_prune_due(total_bytes, limit_bytes, vktl_target(limit_bytes, g_img_keep, &cfg, pressed), g_prune_more)) { g_prune_more = 0; return; }
+    if (!budget_ns) base_more = saver_more = 0;
+    uint64_t base_target = vktl_target(g_img_base_lim, g_img_keep, &cfg, pressed);
+    int base_due = vktl_prune_due(total_bytes, g_img_base_lim, base_target, base_more);
+    uint64_t saver_keep = g_img_saver.keep, saver_limit = 0, saver_target = 0;
+    if (g_img_saver.cap) {
+        saver_limit = vktl_saver_live_limit(g_img_saver.cap, vka_imem_slack(), saver_keep);
+        saver_target = vktl_target(saver_limit, saver_keep, &cfg, pressed);
+        if (total_bytes <= saver_limit) g_img_saver.dry_bytes = 0;
+    }
+    uint64_t limit_bytes = vktl_saver_limit(g_img_base_lim, saver_limit);
+    int saver_due = saver_limit && saver_limit < g_img_base_lim && g_img_saver.dry_frame != cur_frame + 1 &&
+                    vktl_saver_prune_due(total_bytes, saver_limit, saver_target, saver_more, g_img_saver.dry_bytes);
+    if (!base_due) base_more = 0;
+    if (!saver_due) saver_more = 0;
+    if (!base_due && !saver_due) return;
+    uint64_t target = !base_due || (saver_due && saver_target < base_target) ? saver_target : base_target;
     if (g_prune_dry == cur_frame) return;   // (dry: this frame had nothing to evict; a miss after it finds nothing new)
     if (budget_ns) {
         if (prune_frame != cur_frame) { prune_frame = cur_frame; prune_ns = 0; }
@@ -2578,23 +2688,30 @@ static void vka_tex_prune_locked(void) {
         vka_img *im = g_live[i];
         if (pool_keep && im->pool_frame == cur_frame) continue;
         if (im->nkids) continue;   // (a level child's parent: its children see its image)
-        if (vktl_skip_ws(&cfg, pinned, cur_frame, im->last_frame) || vktl_skip_keep(g_img_keep_fr, cur_frame, im->last_frame)) continue;
+        int base = base_due && !vktl_skip_ws(&cfg, pinned, cur_frame, im->last_frame) && !vktl_skip_keep(g_img_keep_fr, cur_frame, im->last_frame);
+        // Only uploadable images with their own counted bytes can go to meet the process budget. The ordinary prune keeps its own eligibility and target.
+        int saver = saver_due && vktl_saver_candidate((uint64_t)g_img_saver.keep_frames, cur_frame, im->last_frame, im->bytes, im->holds, im->gpu_owned, im->is_video, im->saver_recurs);
+        if (!base && !saver) continue;
         int gpu = im->gpu_owned && !(im->superseded && cur_frame - im->last_frame >= 30);   // (DM_VK_IMG_SUPERSEDE: a superseded one goes like an uploadable image)
         if (gpu && !gpu_redrawn(im)) { gpu_kept += im->bytes; ngpu_kept++; continue; }   // (its content is nowhere else: vktl_gpu_redrawn)
         if (vktl_evictable(cur_frame, im->last_frame, im->holds, gpu, im->is_video && video, im->last_fence && done_fence < im->last_fence, g_psi_shrink))
-            c[nc++] = (prune_ent){im, im->last_frame, gpu};
+            c[nc++] = (prune_ent){im, im->last_frame, gpu, base, saver};
         else if (im->gpu_owned) { gpu_kept += im->bytes; ngpu_kept++; }
     }
     qsort(c, (size_t)nc, sizeof *c, prune_cmp);
-    uint64_t target = vktl_target(limit_bytes, g_img_keep, &cfg, pressed), bytes_freed = 0; int pruned = 0;
+    uint64_t bytes_freed = 0; int pruned = 0;
     // An eviction is whole images, so one of them can cross what the target respects: refused when what would be left is under what the policy keeps. A zero-shared image
     // (im->bytes 0, its bytes the shared allocation's, counted once in total_bytes and released with the last image of its create info) is not predicted here: it is never
     // in the working set either (that exclusion ran above), and the working set is what this guard protects. The prerequisite is vktl_sub's: a lone image is the whole cache
     uint64_t last_age = 0;
     int cut = 0, rd = 0; uint32_t rd_at = 0;   // rd: the candidates' IDs gathered (1), not yet (0), or no memory for them (-1: redirty_ids per image)
     for (int k = 0; k < nc && total_bytes > target; k++) {
+        int base = c[k].base && total_bytes > base_target, saver = c[k].saver && total_bytes > saver_target;
+        if (!base && !saver) continue;
         if (budget_ns && vktl_budget_spent(budget_ns, k, prune_ns + (now_ns() - t_prune))) { cut = 1; break; }
-        if (vktl_guard_ws(&cfg, pinned, total_bytes, (uint64_t)c[k].im->bytes, g_img_keep)) continue;
+        uint64_t bytes = c[k].im->bytes;
+        int base_ok = base && !vktl_guard_ws(&cfg, pinned, total_bytes, bytes, g_img_keep);
+        if (!base_ok && !(saver && vktl_sub(total_bytes, bytes) >= saver_keep)) continue;
         if (!vksm_cache_only(&g_smap, c[k].im, c[k].im->refs)) continue;
         uint64_t before = g_img_bytes + vka_imem_zbytes();
         if (c[k].gpu) {   // (only under hard memory pressure or low MemAvailable, vktl_gpu_gate: the image comes back empty, so say so)
@@ -2606,11 +2723,22 @@ static void vka_tex_prune_locked(void) {
         if (c[k].im->superseded) g_sup_ev++;
         if (!rd) rd = prune_ids_gather(c, nc) ? 1 : -1;
         if (rd > 0) { while (rd_at < g_nrdp && g_rdp[rd_at].k < (uint32_t)k) rd_at++; for (; rd_at < g_nrdp && g_rdp[rd_at].k == (uint32_t)k; rd_at++) redirty_id((int)g_rdp[rd_at].id); }
+        if (!base_ok) {   // (the saver alone took it)
+            vktl_gone_note(g_saver_gone, vktl_gone_key(c[k].im->mem, c[k].im->d.width, c[k].im->d.height, c[k].im->d.format), cur_frame);
+            g_img_saver.evicted++; g_img_saver.evicted_bytes += bytes;
+        }
         img_evict_(c[k].im, rd < 0);
         uint64_t after = g_img_bytes + vka_imem_zbytes(), b = before > after ? before - after : 0;
         pruned++; bytes_freed += b; total_bytes = after; last_age = cur_frame - c[k].last;   // (skipped candidates break the array's order: not c[pruned - 1])
     }
-    if (budget_ns) { prune_ns += now_ns() - t_prune; g_prune_more = cut; }
+    if (budget_ns) {
+        prune_ns += now_ns() - t_prune;
+        base_more = cut && base_due && total_bytes > base_target;
+        saver_more = cut && saver_due && total_bytes > saver_target;
+    }
+    // A completed pass can leave only protected images, or no image small enough for the floor's remaining headroom.
+    // dry_frame: no saver pass again this frame (an area load's hundreds of misses would each rescan and sort the live images for nothing)
+    if (saver_due && !cut && total_bytes > saver_target) { g_img_saver.dry_bytes = total_bytes; g_img_saver.dry_frame = cur_frame + 1; }
     g_img_evict_n += (uint64_t)pruned; g_img_evict_b += bytes_freed;
     if (pruned) {
         static _Atomic int n; static int was_cut;   // (a prune spread over frames is one line, its first)
@@ -2620,8 +2748,8 @@ static void vka_tex_prune_locked(void) {
                  pruned, (unsigned long long)last_age, bytes_freed / 1048576.0, g_nlive, total_bytes / 1048576.0, limit_bytes / 1048576.0,
                  cut ? "; the frame's budget is spent, the rest in the next frames (DM_VK_PRUNE_MS)" : "");
     }
+    if (total_bytes > g_img_base_lim && !cut) g_prune_dry = cur_frame;
     if (total_bytes > limit_bytes && !cut) {   // what is left is in use: kept over the limit (logged when the excess first appears and each time it grows by 256 MiB)
-        g_prune_dry = cur_frame;
         static uint64_t logged; static _Atomic int n;
         if (total_bytes >= logged + 256 * VKTL_MIB && atomic_fetch_add(&n, 1) < 8) {
             logged = total_bytes;
@@ -2743,6 +2871,9 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             im = img_create(t, &f, soft ? soft_levels(d_levels_of(t)) : base);
             g_zwant = 0;
             if (im && soft) soft_note(im, t);   // (a soft texture: from level 1, "Soft textures" above)
+            if (im && g_img_saver.cap && vktl_gone_take(g_saver_gone, vktl_gone_key(t->mem, t->d.width, t->d.height, t->d.format), vka_frame(), VKTL_SHIELD_WINDOW)) {
+                im->saver_recurs = 1; g_img_saver.remade++; g_img_saver.remade_bytes += im->bytes;   // (back soon after the saver took it)
+            }
             if (im && g_nnp) null_pend_note(t->mem);   // (slots of this storage written with the null view: vka_tex_null_flush)
             t_made = now_ns();
         }

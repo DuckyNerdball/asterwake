@@ -19,6 +19,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include "vka_mapbudget.h"
 
 enum { VKRS_DRIVER, VKRS_POOLS, VKRS_GUEST_NONE, VKRS_GUEST, VKRS_FILE, VKRS_ANON, VKRS_MALLOC, VKRS_NONAME, VKRS_N };
@@ -71,7 +73,7 @@ static inline void vkrs_text(vkrs_t *s, uint64_t glo, uint64_t ghi, const char *
     for (size_t i = 0; i < n; i++) if (t[i] == '\n') { vkrs_line(s, glo, ghi, t + st, i - st); st = i + 1; }
     if (st < n) vkrs_line(s, glo, ghi, t + st, n - st);
 }
-// The value of "Key:" (kB) at the start of a line of /proc/meminfo or /proc/self/smaps_rollup; 0 = not there
+// The value of "Key:" (kB) at the start of a line of /proc/meminfo, /proc/self/status or /proc/self/smaps_rollup; 0 = not there
 static inline uint64_t vkrs_kb(const char *t, const char *key) {
     size_t kl = strlen(key);
     for (const char *p = t; *p; ) {
@@ -80,6 +82,19 @@ static inline uint64_t vkrs_kb(const char *t, const char *key) {
         if (*p) p++;
     }
     return 0;
+}
+// Anonymous resident and swapped bytes from one status read. File-backed pages can be reclaimed.
+static inline int vkrs_status(uint64_t *anon, uint64_t *swap) {
+    char buf[2048];
+    int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    buf[n] = 0;
+    *anon = vkrs_kb(buf, "RssAnon") << 10;
+    *swap = vkrs_kb(buf, "VmSwap") << 10;
+    return 1;
 }
 // The line (after its "[mem] rss:" prefix): each category's RSS / PSS / swap in MiB, the totals, the guest memory the host gave back but the kernel still holds, MemAvailable
 // and zram swap in use. rollup: the kernel's own totals (smaps_rollup) as a check of the sum; meminfo: /proc/meminfo's text
